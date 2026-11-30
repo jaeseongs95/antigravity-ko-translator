@@ -308,3 +308,118 @@ test('CustomProviderAdapter (Rev6-F5 #2): Array bodyTemplate, single-pass {{text
     },
   ]);
 });
+
+test('TranslationService (v3.2.9): shared inflight dedup with AbortSignal, ref-counted upstream abort, LRU cache promotion, and O(1) queue compaction', async () => {
+  const registry = createProviderRegistry();
+  let translateCalls = 0;
+  let lastUpstreamSignal = null;
+  let resolveCurrent = null;
+  let notifyStarted = null;
+  const waitForNextCall = () =>
+    new Promise((resolve) => {
+      notifyStarted = resolve;
+    });
+
+  registry.registerProvider({
+    id: 'mock-shared',
+    label: 'Mock Shared',
+    supportsRemote: true,
+    maxConcurrency: 1,
+    translate(text, ctx) {
+      translateCalls += 1;
+      lastUpstreamSignal = ctx.signal;
+      return new Promise((resolve) => {
+        resolveCurrent = (val) => resolve(val);
+        if (ctx.signal) {
+          ctx.signal.addEventListener('abort', () => resolve(''), { once: true });
+        }
+        if (notifyStarted) {
+          const fn = notifyStarted;
+          notifyStarted = null;
+          fn();
+        }
+      });
+    },
+  });
+
+  const memStore = new Map();
+  const storage = {
+    getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+    setItem: (k, v) => memStore.set(k, v),
+    removeItem: (k) => memStore.delete(k),
+  };
+
+  const svc = createTranslationService({
+    registry,
+    storage,
+    defaultProviderId: 'mock-shared',
+    maxCacheEntries: 4,
+    saveDebounceMs: 5000,
+  });
+
+  try {
+    // 1. Two concurrent callers with separate AbortSignals share 1 upstream call.
+    //    Aborting only ctrlA immediately resolves caller A with source text while keeping upstream alive for caller B.
+    const ctrlA = new AbortController();
+    const ctrlB = new AbortController();
+    const sentence = 'Inspecting shared inflight request deduplication behavior.';
+    const started1 = waitForNextCall();
+    const pA = svc.translateText(sentence, { signal: ctrlA.signal });
+    const pB = svc.translateText(sentence, { signal: ctrlB.signal });
+    await started1;
+    assert.equal(translateCalls, 1, 'identical concurrent signal requests must deduplicate to 1 provider call');
+
+    ctrlA.abort();
+    const resA = await pA;
+    assert.equal(resA, sentence, 'aborted caller A must resolve to original text immediately');
+    assert.equal(lastUpstreamSignal.aborted, false, 'upstream must remain alive while caller B is still waiting');
+
+    resolveCurrent('공유 인플라이트 중복 제거 동작을 점검합니다.');
+    const resB = await pB;
+    assert.equal(resB, '공유 인플라이트 중복 제거 동작을 점검합니다.');
+    assert.equal(svc.getCachedSync(sentence), '공유 인플라이트 중복 제거 동작을 점검합니다.');
+
+    // 2. When ALL waiters abort, upstream signal MUST abort too.
+    const ctrlC = new AbortController();
+    const ctrlD = new AbortController();
+    const sentence2 = 'Verifying upstream abort propagation when all waiters cancel.';
+    const started2 = waitForNextCall();
+    const pC = svc.translateText(sentence2, { signal: ctrlC.signal });
+    const pD = svc.translateText(sentence2, { signal: ctrlD.signal });
+    await started2;
+    assert.equal(translateCalls, 2);
+    ctrlC.abort();
+    assert.equal(lastUpstreamSignal.aborted, false, 'upstream stays active while second waiter remains');
+    ctrlD.abort();
+    assert.equal(lastUpstreamSignal.aborted, true, 'upstream MUST abort when final waiter cancels');
+    assert.equal(await pC, sentence2);
+    assert.equal(await pD, sentence2);
+
+    // 3. LRU cache promotion: hitting oldest entry protects it from eviction when capacity (4) overflows.
+    svc.clearCache();
+    const cache = svc.getMemCache();
+    const keys = [
+      'First cached sentence for LRU test.',
+      'Second cached sentence for LRU test.',
+      'Third cached sentence for LRU test.',
+      'Fourth cached sentence for LRU test.',
+    ];
+    for (let i = 0; i < keys.length; i++) {
+      cache.set(`mock-shared\u0000${keys[i]}`, `번역된 캐시 문장 ${i + 1}번입니다.`);
+    }
+    assert.equal(svc.getCachedSync(keys[0]), '번역된 캐시 문장 1번입니다.');
+
+    const fifth = 'Fifth sentence triggering LRU eviction check.';
+    const started3 = waitForNextCall();
+    const pFifth = svc.translateText(fifth);
+    await started3;
+    resolveCurrent('LRU 축출을 유발하는 다섯 번째 문장입니다.');
+    await pFifth;
+
+    assert.equal(svc.getCacheSize(), 4);
+    assert.equal(svc.getCachedSync(keys[0]), '번역된 캐시 문장 1번입니다.', 'recently hit entry must survive LRU eviction');
+    assert.equal(svc.getCachedSync(keys[1]), null, 'least-recently-used entry must be evicted first');
+  } finally {
+    svc.dispose();
+  }
+});

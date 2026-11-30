@@ -28,6 +28,18 @@ const STATIC_UI_SUBTREE_PRUNE_SELECTOR = TEXT_EXCLUDED_SELECTOR;
 
 const EXCLUDED_CODE_DATA_ATTR_PREFIX_REGEX =
   /^data-(?:line-|quotable|diff-|code-|token-|syntax-|file-path|file-uri|symbol-|lsp-)/i;
+const ALWAYS_PRUNED_TAG_NAMES = new Set([
+  'STYLE',
+  'SCRIPT',
+  'CODE',
+  'PRE',
+  'KBD',
+  'SAMP',
+  'VAR',
+  'SVG',
+  'MATH',
+  'TEXTAREA',
+]);
 
 function hasExcludedCodeDataAttrPrefix(el, rootBoundary = null) {
   let cur = el;
@@ -36,7 +48,12 @@ function hasExcludedCodeDataAttrPrefix(el, rootBoundary = null) {
     if (attrs && typeof attrs.length === 'number') {
       for (let i = 0; i < attrs.length; i++) {
         const attrName = attrs[i] && attrs[i].name;
-        if (attrName && EXCLUDED_CODE_DATA_ATTR_PREFIX_REGEX.test(attrName)) {
+        if (
+          attrName &&
+          attrName.length >= 9 &&
+          (attrName.charCodeAt(0) === 100 || attrName.charCodeAt(0) === 68) &&
+          EXCLUDED_CODE_DATA_ATTR_PREFIX_REGEX.test(attrName)
+        ) {
           return true;
         }
       }
@@ -84,6 +101,7 @@ function createAntigravityUiLocalizer({
   const effectiveBaseExcludedSelector = mergeExcludedSelector(BASE_EXCLUDED_SELECTOR, extraExcludedSelector, doc);
   const effectiveTextExcludedSelector = `textarea, ${effectiveBaseExcludedSelector}`;
   const effectiveSubtreePruneSelector = effectiveTextExcludedSelector;
+  const hasCustomExtraSelector = effectiveBaseExcludedSelector !== BASE_EXCLUDED_SELECTOR;
 
   function isIgnoredByHost(el) {
     if (typeof isHostIgnoredElement !== 'function' || !el) return false;
@@ -98,16 +116,7 @@ function createAntigravityUiLocalizer({
     return catalog && typeof catalog.translateSync === 'function' ? catalog.translateSync(raw) : null;
   }
 
-  function isExcludedFromStaticUiLocalization(el, forAttributes = false, rootBoundary = null) {
-    if (!el || typeof el.closest !== 'function') return true;
-    if (isIgnoredByHost(el)) return true;
-    const selector = forAttributes ? effectiveBaseExcludedSelector : effectiveTextExcludedSelector;
-    if (el.closest(selector)) {
-      return true;
-    }
-    if (hasExcludedCodeDataAttrPrefix(el, rootBoundary)) {
-      return true;
-    }
+  function isExcludedByContextRules(el, forAttributes) {
     if (!forAttributes && isExcludedByFontMonoInheritance(el)) {
       return true;
     }
@@ -178,10 +187,14 @@ function createAntigravityUiLocalizer({
       }
     }
 
-    const testId =
-      (typeof el.getAttribute === 'function' && el.getAttribute('data-testid')) ||
-      (el.closest('[data-testid]') && el.closest('[data-testid]').getAttribute('data-testid')) ||
-      '';
+    let testId = typeof el.getAttribute === 'function' ? el.getAttribute('data-testid') : '';
+    let closestTestIdEl = testId ? el : null;
+    if (!testId) {
+      closestTestIdEl = el.closest('[data-testid]');
+      testId = closestTestIdEl && typeof closestTestIdEl.getAttribute === 'function'
+        ? closestTestIdEl.getAttribute('data-testid') || ''
+        : '';
+    }
 
     if (testId === 'conversation-row-sidebar' || testId === 'conversation-row-history') {
       if (forAttributes && el.tagName === 'BUTTON') return false;
@@ -192,9 +205,7 @@ function createAntigravityUiLocalizer({
       return true;
     }
     if (testId === 'project-header') {
-      const headerEl =
-        (typeof el.getAttribute === 'function' && el.getAttribute('data-testid') === 'project-header' ? el : null) ||
-        el.closest('[data-testid="project-header"]');
+      const headerEl = closestTestIdEl || el.closest('[data-testid="project-header"]');
       const projLabel =
         (headerEl && typeof headerEl.getAttribute === 'function' && headerEl.getAttribute('data-project-label')) ||
         String(el.textContent || '').trim();
@@ -219,34 +230,67 @@ function createAntigravityUiLocalizer({
     return false;
   }
 
+  function isExcludedFromStaticUiLocalization(el, forAttributes = false, rootBoundary = null) {
+    if (!el || typeof el.closest !== 'function') return true;
+    if (isIgnoredByHost(el)) return true;
+    const selector = forAttributes ? effectiveBaseExcludedSelector : effectiveTextExcludedSelector;
+    if (el.closest(selector)) {
+      return true;
+    }
+    if (hasExcludedCodeDataAttrPrefix(el, rootBoundary)) {
+      return true;
+    }
+    return isExcludedByContextRules(el, forAttributes);
+  }
+
   function localizeAttributesInRoot(rootNode) {
     if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
     const els = rootNode.querySelectorAll('input[placeholder], textarea[placeholder], [title], [aria-label]');
+    const attrs = ['placeholder', 'title', 'aria-label'];
     for (const el of els) {
-      if (isExcludedFromStaticUiLocalization(el, true, rootNode)) continue;
-      for (const attr of ['placeholder', 'title', 'aria-label']) {
+      const appliedMap = el.__agyAppliedAttrs || null;
+      let pendingPairs = null;
+      for (let i = 0; i < 3; i++) {
+        const attr = attrs[i];
         const val = el.getAttribute(attr);
         if (!val) continue;
         const trimmed = val.trim();
         if (!trimmed) continue;
+        if (appliedMap && appliedMap[attr] === trimmed) continue;
         const ko = translateSync(trimmed);
         if (ko && ko !== trimmed) {
-          let origMap = {};
-          let appliedMap = {};
+          if (!pendingPairs) pendingPairs = [];
+          pendingPairs.push([attr, val, trimmed, ko]);
+        }
+      }
+      if (!pendingPairs) continue;
+      if (isExcludedFromStaticUiLocalization(el, true, rootNode)) continue;
+
+      let origMap = null;
+      let origDirty = false;
+      let nextAppliedMap = appliedMap;
+      for (let i = 0; i < pendingPairs.length; i++) {
+        const [attr, val, trimmed, ko] = pendingPairs[i];
+        if (!origMap) {
           try {
             origMap = JSON.parse(el.getAttribute('data-agy-orig-attr') || '{}');
-          } catch (_err) {}
-          try {
-            appliedMap = el.__agyAppliedAttrs || {};
-          } catch (_err) {}
-          if (origMap[attr] === undefined || appliedMap[attr] !== trimmed) {
-            origMap[attr] = val;
-            el.setAttribute('data-agy-orig-attr', JSON.stringify(origMap));
+          } catch (_err) {
+            origMap = {};
           }
-          appliedMap[attr] = ko;
-          el.__agyAppliedAttrs = appliedMap;
-          el.setAttribute(attr, ko);
         }
+        if (!nextAppliedMap) {
+          nextAppliedMap = {};
+        }
+        if (origMap[attr] === undefined || nextAppliedMap[attr] !== trimmed) {
+          origMap[attr] = val;
+          origDirty = true;
+        }
+        nextAppliedMap[attr] = ko;
+        el.__agyAppliedAttrs = nextAppliedMap;
+        el.setAttribute(attr, ko);
+      }
+      if (origDirty && origMap) {
+        el.setAttribute('data-agy-orig-attr', JSON.stringify(origMap));
       }
     }
   }
@@ -340,92 +384,138 @@ function createAntigravityUiLocalizer({
 
     localizeAttributesInRoot(rootNode);
 
-    const walker = activeDoc.createTreeWalker(rootNode, 5, {
-      acceptNode(node) {
-        if (!node) return 2;
-        if (node.nodeType === 1) {
-          if (node !== rootNode) {
-            if (isIgnoredByHost(node)) {
-              return 2;
-            }
-            if (typeof node.matches === 'function' && node.matches(effectiveSubtreePruneSelector)) {
-              return 2;
-            }
-            if (hasExcludedCodeDataAttrPrefix(node, node)) {
-              return 2;
-            }
-          }
-          return 3;
-        }
-        return 1;
-      },
-    });
+    const rootAncestorTextExcluded =
+      rootNode.nodeType === 1 &&
+      ((typeof rootNode.closest === 'function' && Boolean(rootNode.closest(effectiveTextExcludedSelector))) ||
+        hasExcludedCodeDataAttrPrefix(rootNode, null));
 
-    let textNode;
-    while ((textNode = walker.nextNode())) {
-      if (textNode.nodeType && textNode.nodeType !== 3) continue;
-      const parent = textNode.parentElement;
-      if (!parent || isExcludedFromStaticUiLocalization(parent, false, rootNode)) continue;
-      if (
-        (typeof parent.getAttribute === 'function' && parent.getAttribute('data-agy-orig-label') === '1') ||
-        (parent.classList && parent.classList.contains('agy-ko-trigger-label'))
-      ) {
-        continue;
+    if (!rootAncestorTextExcluded) {
+      const prunedPassedElements = new Set();
+      if (rootNode.nodeType === 1) {
+        prunedPassedElements.add(rootNode);
       }
+      const parentExcludedCache = new Map();
 
-      const raw = textNode.nodeValue;
-      if (!raw) continue;
-      const trimmed = raw.trim();
-      if (!trimmed) continue;
+      const walker = activeDoc.createTreeWalker(rootNode, 5, {
+        acceptNode(node) {
+          if (!node) return 2;
+          if (node.nodeType === 1) {
+            if (node !== rootNode) {
+              if (ALWAYS_PRUNED_TAG_NAMES.has(node.tagName)) {
+                return 2;
+              }
+              if (isIgnoredByHost(node)) {
+                return 2;
+              }
+              const attrs = node.attributes;
+              const hasAttrs = !attrs || typeof attrs.length !== 'number' || attrs.length > 0;
+              if ((hasAttrs || hasCustomExtraSelector) && typeof node.matches === 'function' && node.matches(effectiveSubtreePruneSelector)) {
+                return 2;
+              }
+              if (hasAttrs && hasExcludedCodeDataAttrPrefix(node, node)) {
+                return 2;
+              }
+              prunedPassedElements.add(node);
+            }
+            return 3;
+          }
+          return 1;
+        },
+      });
 
-      if (textNode.__agyOrigValue && textNode.__agyOrigValue.trim() === 'New') {
-        const btn = parent.closest('button');
-        const btnText = btn ? String(btn.textContent || '').trim() : '';
-        const isStandaloneNewBtn =
-          Boolean(btn) &&
-          !btn.closest('[role="menu"], [role="listbox"], [role="menuitem"]') &&
-          (btnText === 'New' || btnText === '새로 만들기');
-        if (!isStandaloneNewBtn) {
-          textNode.nodeValue = textNode.__agyOrigValue;
-          delete textNode.__agyOrigValue;
-          delete textNode.__agyKoApplied;
+      const isParentExcludedFast = (parent) => {
+        const cached = parentExcludedCache.get(parent);
+        if (cached !== undefined) return cached;
+        let excluded;
+        if (prunedPassedElements.has(parent)) {
+          excluded = typeof parent.closest !== 'function' ? true : isExcludedByContextRules(parent, false);
+        } else {
+          excluded = isExcludedFromStaticUiLocalization(parent, false, rootNode);
+        }
+        parentExcludedCache.set(parent, excluded);
+        return excluded;
+      };
+
+      let textNode;
+      while ((textNode = walker.nextNode())) {
+        if (textNode.nodeType && textNode.nodeType !== 3) continue;
+        const raw = textNode.nodeValue;
+        if (!raw) continue;
+        const trimmed = raw.trim();
+        if (!trimmed) continue;
+
+        const hasOrigNew = Boolean(textNode.__agyOrigValue && textNode.__agyOrigValue.trim() === 'New');
+        if (
+          !hasOrigNew &&
+          textNode.__agyKoApplied === trimmed &&
+          !(trimmed.startsWith('(권장) ') && /[A-Za-z]/.test(trimmed[5] || ''))
+        ) {
           continue;
         }
-      }
 
-      if (textNode.__agyKoApplied === trimmed && !/^\(권장\)\s+[A-Za-z]/.test(trimmed)) continue;
-
-      let syncKo = null;
-      if (trimmed === 'New') {
-        const btn = parent.closest('button');
-        const btnText = btn ? String(btn.textContent || '').trim() : '';
-        const isStandaloneNewBtn =
-          Boolean(btn) &&
-          !btn.closest('[role="menu"], [role="listbox"], [role="menuitem"]') &&
-          (btnText === 'New' || btnText === '새로 만들기');
-        syncKo = isStandaloneNewBtn ? '새로 만들기' : null;
-      } else if (
-        trimmed === 'Type' &&
-        textNode.nextSibling &&
-        textNode.nextSibling.nodeType === 1 &&
-        (textNode.nextSibling.tagName === 'KBD' || textNode.nextSibling.tagName === 'CODE')
-      ) {
-        // D-0030: Contextual "Type <kbd>/<code>" -> "채팅창에" (never "유형")
-        syncKo = '채팅창에';
-      } else {
-        syncKo = translateSync(trimmed);
-      }
-
-      if (syncKo && syncKo !== trimmed) {
-        const leading = raw.slice(0, raw.length - raw.trimStart().length);
-        const trailing = raw.slice(raw.trimEnd().length);
-        const nextVal = leading + syncKo + trailing;
-        // NB5: Always update __agyOrigValue when React replaced the text node in-place with new source text.
-        if (!textNode.__agyOrigValue || textNode.__agyKoApplied !== trimmed) {
-          textNode.__agyOrigValue = raw;
+        const parent = textNode.parentElement;
+        if (!parent) continue;
+        if (
+          (typeof parent.getAttribute === 'function' && parent.getAttribute('data-agy-orig-label') === '1') ||
+          (parent.classList && parent.classList.contains('agy-ko-trigger-label'))
+        ) {
+          continue;
         }
-        textNode.__agyKoApplied = syncKo;
-        textNode.nodeValue = nextVal;
+
+        if (hasOrigNew) {
+          if (isParentExcludedFast(parent)) continue;
+          const btn = parent.closest('button');
+          const btnText = btn ? String(btn.textContent || '').trim() : '';
+          const isStandaloneNewBtn =
+            Boolean(btn) &&
+            !btn.closest('[role="menu"], [role="listbox"], [role="menuitem"]') &&
+            (btnText === 'New' || btnText === '새로 만들기');
+          if (!isStandaloneNewBtn) {
+            textNode.nodeValue = textNode.__agyOrigValue;
+            delete textNode.__agyOrigValue;
+            delete textNode.__agyKoApplied;
+            continue;
+          }
+          if (textNode.__agyKoApplied === trimmed) continue;
+        }
+
+        let syncKo = null;
+        if (trimmed === 'New') {
+          if (isParentExcludedFast(parent)) continue;
+          const btn = parent.closest('button');
+          const btnText = btn ? String(btn.textContent || '').trim() : '';
+          const isStandaloneNewBtn =
+            Boolean(btn) &&
+            !btn.closest('[role="menu"], [role="listbox"], [role="menuitem"]') &&
+            (btnText === 'New' || btnText === '새로 만들기');
+          syncKo = isStandaloneNewBtn ? '새로 만들기' : null;
+        } else if (
+          trimmed === 'Type' &&
+          textNode.nextSibling &&
+          textNode.nextSibling.nodeType === 1 &&
+          (textNode.nextSibling.tagName === 'KBD' || textNode.nextSibling.tagName === 'CODE')
+        ) {
+          if (isParentExcludedFast(parent)) continue;
+          // D-0030: Contextual "Type <kbd>/<code>" -> "채팅창에" (never "유형")
+          syncKo = '채팅창에';
+        } else {
+          const candidateKo = translateSync(trimmed);
+          if (!candidateKo || candidateKo === trimmed) continue;
+          if (isParentExcludedFast(parent)) continue;
+          syncKo = candidateKo;
+        }
+
+        if (syncKo && syncKo !== trimmed) {
+          const leading = raw.slice(0, raw.length - raw.trimStart().length);
+          const trailing = raw.slice(raw.trimEnd().length);
+          const nextVal = leading + syncKo + trailing;
+          // NB5: Always update __agyOrigValue when React replaced the text node in-place with new source text.
+          if (!textNode.__agyOrigValue || textNode.__agyKoApplied !== trimmed) {
+            textNode.__agyOrigValue = raw;
+          }
+          textNode.__agyKoApplied = syncKo;
+          textNode.nodeValue = nextVal;
+        }
       }
     }
 

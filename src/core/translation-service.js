@@ -33,7 +33,9 @@ function createTranslationService({
   const memCache = sharedMemCache instanceof Map ? sharedMemCache : new Map();
   const inflightMap = new Map();
   const queue = [];
+  let queueHead = 0;
   const subscribers = new Set();
+  const lruThreshold = Math.max(1, Math.floor(maxCacheEntries / 2));
   let activeRequests = 0;
   let epoch = 0;
   let disposed = false;
@@ -169,15 +171,16 @@ function createTranslationService({
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
       let purged = 0;
-      const validEntries = [];
-      for (const [k, v] of Object.entries(parsed)) {
+      const validKeys = [];
+      for (const k of Object.keys(parsed)) {
+        const v = parsed[k];
         if (typeof v === 'string' && v && !isInvalidCachedOrTranslatedText(v, k)) {
-          validEntries.push([k, v]);
+          validKeys.push(k);
         } else {
           purged++;
         }
       }
-      const sortedKeys = validEntries.map(([k]) => k).sort((a, b) => a.localeCompare(b));
+      const sortedKeys = validKeys.slice().sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
       const prefixFragments = new Set();
       for (let i = 0; i < sortedKeys.length - 1; i++) {
         const cur = sortedKeys[i];
@@ -186,11 +189,12 @@ function createTranslationService({
           prefixFragments.add(cur);
         }
       }
-      for (const [k, v] of validEntries) {
+      for (let i = 0; i < validKeys.length; i++) {
+        const k = validKeys[i];
         if (prefixFragments.has(k)) {
           purged++;
         } else {
-          memCache.set(k, v);
+          memCache.set(k, parsed[k]);
         }
       }
       enforceCacheBound();
@@ -303,12 +307,24 @@ function createTranslationService({
     if (disposed) return;
     const prov = resolveEffectiveProvider();
     const maxConc = prov ? prov.maxConcurrency : 2;
-    while (activeRequests < maxConc && queue.length > 0) {
-      const entry = queue.shift();
+    while (activeRequests < maxConc && queueHead < queue.length) {
+      const entry = queue[queueHead];
+      queue[queueHead] = undefined;
+      queueHead += 1;
+      if (queueHead === queue.length) {
+        queue.length = 0;
+        queueHead = 0;
+      } else if (queueHead >= 64 && queueHead * 2 >= queue.length) {
+        queue.splice(0, queueHead);
+        queueHead = 0;
+      }
+      if (!entry || entry.aborted) continue;
       if (entry.signal && entry.signal.aborted) {
+        entry.aborted = true;
         entry.reject(new Error('ABORTED'));
         continue;
       }
+      entry.started = true;
       activeRequests += 1;
       void Promise.resolve()
         .then(() => entry.fn())
@@ -328,14 +344,13 @@ function createTranslationService({
     if (disposed) return Promise.reject(new Error('DISPOSED'));
     if (signal && signal.aborted) return Promise.reject(new Error('ABORTED'));
     return new Promise((resolve, reject) => {
-      const entry = { fn, resolve, reject, signal };
+      const entry = { fn, resolve, reject, signal, started: false, aborted: false };
       if (signal && typeof signal.addEventListener === 'function') {
         signal.addEventListener(
           'abort',
           () => {
-            const idx = queue.indexOf(entry);
-            if (idx !== -1) {
-              queue.splice(idx, 1);
+            if (!entry.started && !entry.aborted) {
+              entry.aborted = true;
               reject(new Error('ABORTED'));
             }
           },
@@ -348,12 +363,18 @@ function createTranslationService({
   }
 
   function abortAllPending(reason = 'ABORTED') {
-    while (queue.length > 0) {
-      const item = queue.shift();
+    while (queueHead < queue.length) {
+      const item = queue[queueHead];
+      queue[queueHead] = undefined;
+      queueHead += 1;
+      if (!item || item.aborted) continue;
+      item.aborted = true;
       try {
         item.reject(new Error(reason));
       } catch (_err) {}
     }
+    queue.length = 0;
+    queueHead = 0;
   }
 
   function getCachedSync(rawText) {
@@ -363,13 +384,53 @@ function createTranslationService({
     const effId = getEffectiveProviderId();
     if (!effId) return null;
     const key = makeCacheKey(effId, clean);
-    if (!memCache.has(key)) return null;
     const cached = memCache.get(key);
+    if (cached === undefined) return null;
     if (isInvalidCachedOrTranslatedText(cached, clean)) {
       memCache.delete(key);
       return null;
     }
+    if (memCache.size >= lruThreshold) {
+      memCache.delete(key);
+      memCache.set(key, cached);
+    }
     return cached;
+  }
+
+  function attachToSharedInflight(entry, signal, fallbackText) {
+    if (!signal) {
+      entry.unabortable = true;
+      return entry.promise;
+    }
+    if (signal.aborted) {
+      return Promise.resolve(fallbackText);
+    }
+    entry.waiters += 1;
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        if (typeof signal.removeEventListener === 'function') {
+          signal.removeEventListener('abort', onAbort);
+        }
+        resolve(val);
+      };
+      const onAbort = () => {
+        entry.waiters -= 1;
+        if (!entry.unabortable && entry.waiters <= 0 && !entry.ctrl.signal.aborted) {
+          entry.ctrl.abort();
+        }
+        finish(fallbackText);
+      };
+      if (typeof signal.addEventListener === 'function') {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      entry.promise.then(
+        (val) => finish(val),
+        () => finish(fallbackText)
+      );
+    });
   }
 
   async function invokeProviderWithFallback(provider, cleanText, protectedText, savedTokens, signal) {
@@ -400,45 +461,58 @@ function createTranslationService({
     const cacheKey = makeCacheKey(reqEffectiveId, clean);
 
     const signal = options && options.signal ? options.signal : null;
-    if (!signal && inflightMap.has(cacheKey)) {
-      return inflightMap.get(cacheKey);
+    if (signal && signal.aborted) return text;
+
+    const existingInflight = inflightMap.get(cacheKey);
+    if (existingInflight && existingInflight.epoch === reqEpoch && !existingInflight.ctrl.signal.aborted) {
+      return attachToSharedInflight(existingInflight, signal, text);
     }
 
-    const runTask = () =>
-      enqueue(async () => {
-        if (disposed || (signal && signal.aborted)) return text;
-        if (epoch !== reqEpoch || getEffectiveProviderId() !== reqEffectiveId) {
-          return text;
-        }
-        const recheck = getCachedSync(clean);
-        if (recheck !== null) return recheck;
+    const upstreamCtrl = new AbortController();
+    const upstreamSignal = upstreamCtrl.signal;
+    const entry = {
+      epoch: reqEpoch,
+      ctrl: upstreamCtrl,
+      waiters: 0,
+      unabortable: false,
+      promise: null,
+    };
 
-        const provider = resolveEffectiveProvider();
-        if (!provider) return text;
-
-        const { protectedText, savedTokens } = protectIdentifiersInThoughtText(clean);
-        let candidate = null;
-        try {
-          candidate = await invokeProviderWithFallback(provider, clean, protectedText, savedTokens, signal);
-        } catch (err) {
-          candidate = null;
-          if (typeof onTranslationError === 'function') {
-            try {
-              onTranslationError(err, provider.id);
-            } catch (_ignored) {}
-          }
-        }
-
-        if (signal && signal.aborted) return text;
-        if (candidate && candidate !== clean && !isInvalidCachedOrTranslatedText(candidate, clean)) {
-          if (!disposed && epoch === reqEpoch && getEffectiveProviderId() === reqEffectiveId) {
-            memCache.set(cacheKey, candidate);
-            scheduleSaveCache(reqEpoch);
-          }
-          return candidate;
-        }
+    entry.promise = enqueue(async () => {
+      if (disposed || upstreamSignal.aborted) return text;
+      if (epoch !== reqEpoch || getEffectiveProviderId() !== reqEffectiveId) {
         return text;
-      }, signal).catch((err) => {
+      }
+      const recheck = getCachedSync(clean);
+      if (recheck !== null) return recheck;
+
+      const provider = resolveEffectiveProvider();
+      if (!provider) return text;
+
+      const { protectedText, savedTokens } = protectIdentifiersInThoughtText(clean);
+      let candidate = null;
+      try {
+        candidate = await invokeProviderWithFallback(provider, clean, protectedText, savedTokens, upstreamSignal);
+      } catch (err) {
+        candidate = null;
+        if (typeof onTranslationError === 'function') {
+          try {
+            onTranslationError(err, provider.id);
+          } catch (_ignored) {}
+        }
+      }
+
+      if (upstreamSignal.aborted) return text;
+      if (candidate && candidate !== clean && !isInvalidCachedOrTranslatedText(candidate, clean)) {
+        if (!disposed && epoch === reqEpoch && getEffectiveProviderId() === reqEffectiveId) {
+          memCache.set(cacheKey, candidate);
+          scheduleSaveCache(reqEpoch);
+        }
+        return candidate;
+      }
+      return text;
+    }, upstreamSignal)
+      .catch((err) => {
         if (
           err &&
           err.message !== 'ABORTED' &&
@@ -450,21 +524,15 @@ function createTranslationService({
           } catch (_ignored) {}
         }
         return text;
+      })
+      .finally(() => {
+        if (inflightMap.get(cacheKey) === entry) {
+          inflightMap.delete(cacheKey);
+        }
       });
 
-    if (signal) {
-      return runTask();
-    }
-
-    const p = runTask();
-    inflightMap.set(cacheKey, p);
-    try {
-      return await p;
-    } finally {
-      if (inflightMap.get(cacheKey) === p) {
-        inflightMap.delete(cacheKey);
-      }
-    }
+    inflightMap.set(cacheKey, entry);
+    return attachToSharedInflight(entry, signal, text);
   }
 
   function subscribe(listener) {

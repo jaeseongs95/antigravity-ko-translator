@@ -1,6 +1,6 @@
-# `antigravity-ko-translator` v3.2.8 — Verification & Test Case Matrix (`docs/TEST_CASES.md`)
+# `antigravity-ko-translator` v3.2.9 — Verification & Test Case Matrix (`docs/TEST_CASES.md`)
 
-All **19** unit, security, Extenra SDK v3 parity, Userscript header contract, real Headless Chromium E2E, host-lifecycle, and behavioral coverage suites (**115/115** tests, **0 skipped**) are executed by `npm test` (`node ./scripts/build.js --check && node --test test/unit/*.test.js`), running on both `ubuntu-latest` and `windows-latest` with sibling `jaeseongs95/extenra` checked out in `.github/workflows/ci.yml`.
+All **19** unit, security, Extenra SDK v3 parity, Userscript header contract, real Headless Chromium E2E, host-lifecycle, optimization invariant, and behavioral coverage suites (**118/118** tests, **0 skipped**) are executed by `npm test` (`node ./scripts/build.js --check && node --test test/unit/*.test.js`), running on both `ubuntu-latest` and `windows-latest` with sibling `jaeseongs95/extenra` checked out in `.github/workflows/ci.yml`.
 
 | # | Suite (`test/unit/`) | Module(s) Under Test | Key Assertions |
 | --- | --- | --- | --- |

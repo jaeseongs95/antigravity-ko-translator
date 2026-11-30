@@ -24,15 +24,27 @@ function isWholeProtectedCodeBlock(el) {
   if (typeof el.querySelector === 'function') {
     try {
       // Wrapper div whose sole substantive element is a <pre> or code-viewer container
-      const children = Array.from(el.children || []).filter(
-        (ch) => ch && ch.tagName !== 'STYLE' && ch.tagName !== 'SCRIPT'
-      );
-      if (children.length === 1 && children[0] !== el && isWholeProtectedCodeBlock(children[0])) {
-        const directText = Array.from(el.childNodes || [])
-          .filter((n) => n && n.nodeType === 3)
-          .map((n) => String(n.nodeValue || '').trim())
-          .join('');
-        if (!directText) return true;
+      const elChildren = el.children || [];
+      let soleChild = null;
+      let substantiveCount = 0;
+      for (let i = 0; i < elChildren.length; i++) {
+        const ch = elChildren[i];
+        if (!ch || ch.tagName === 'STYLE' || ch.tagName === 'SCRIPT') continue;
+        substantiveCount += 1;
+        if (substantiveCount > 1) break;
+        soleChild = ch;
+      }
+      if (substantiveCount === 1 && soleChild !== el && isWholeProtectedCodeBlock(soleChild)) {
+        const nodes = el.childNodes || [];
+        let hasDirectText = false;
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (n && n.nodeType === 3 && n.nodeValue && n.nodeValue.trim()) {
+            hasDirectText = true;
+            break;
+          }
+        }
+        if (!hasDirectText) return true;
       }
     } catch (_err) {}
   }
@@ -45,6 +57,14 @@ function tokenizeBlockElement(blockEl, targetDoc = null) {
   }
   if (isWholeProtectedCodeBlock(blockEl)) {
     return { tokenizedText: '', savedNodes: [], skipTranslation: true };
+  }
+  // Fast path: skip deep DOM cloning when no inline protected elements exist inside blockEl.
+  if (typeof blockEl.querySelector === 'function' && !blockEl.querySelector(INLINE_PROTECTED_DOM_SELECTOR)) {
+    return {
+      tokenizedText: String(blockEl.textContent || '').trim(),
+      savedNodes: [],
+      skipTranslation: false,
+    };
   }
   const doc = targetDoc || blockEl.ownerDocument;
   const clone = blockEl.cloneNode(true);

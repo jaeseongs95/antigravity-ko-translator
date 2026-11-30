@@ -15,6 +15,15 @@ const RESTORE_TOKEN_WITH_PARTICLE_REGEX =
 const QUOTED_KOREAN_PARTICLE_REGEX =
   /(?<![가-힣A-Za-z0-9_.-])([가-힣A-Za-z0-9_.-]+)(['"`”’⟧\]】]+)(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)])/g;
 const TRAILING_TOKEN_STRIP_CHARS = new Set(["'", '"', '`', '”', '’', '⟧', ']', '】', ')', '}', '/']);
+const TWO_LATIN_LETTERS_RE = /[A-Za-z]{2}/;
+const HANGUL_SYLLABLE_RE = /[가-힣]/;
+const CJK_KANA_TEST_RE = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
+const CJK_KANA_GLOBAL_RE = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g;
+const APOSTROPHE_CORRUPTION_RE = /'(?:s|m|re|ve|ll|d|t)\b[^'\n]+'/i;
+const LEAKED_T_TOKEN_RE = /(?:⟦|\[|【)\s*T\d+\s*(?:⟧|\]|】)/i;
+const SRC_CODE_TOKEN_NUM_RE = /⟦C(\d+)⟧/g;
+const TRANS_CODE_TOKEN_NUM_RE = /(?:⟦|\[|【)\s*C(\d+)\s*(?:⟧|\]|】)/gi;
+const EN_WORD_SCAN_RE = /[A-Za-z]{2,}/g;
 
 function selectKoreanParticleByJongseong(jong, particle) {
   if (jong === null || jong === undefined) {
@@ -136,19 +145,45 @@ function isAlreadyKoreanOrNonEnglish(text) {
   if (!text || typeof text !== 'string') return true;
   const trimmed = text.trim();
   if (!trimmed) return true;
+  if (!TWO_LATIN_LETTERS_RE.test(trimmed)) return true;
 
-  const stripped = trimmed
-    .replace(PLACEHOLDER_TOKEN_REGEX, ' ')
-    .replace(INLINE_BACKTICK_CODE_REGEX, ' ')
-    .replace(QUOTED_KO_AND_URL_REGEX, ' ')
-    .replace(FILE_EXT_PATH_REGEX, ' ')
-    .replace(CLI_AND_IDENTIFIER_REGEX, ' ');
+  let stripped = trimmed;
+  if (stripped.includes('⟦') || stripped.includes('[') || stripped.includes('【')) {
+    stripped = stripped.replace(PLACEHOLDER_TOKEN_REGEX, ' ');
+  }
+  if (stripped.includes('`')) {
+    stripped = stripped.replace(INLINE_BACKTICK_CODE_REGEX, ' ');
+  }
+  if (
+    stripped.includes('"') ||
+    stripped.includes('“') ||
+    stripped.includes("'") ||
+    stripped.includes('://')
+  ) {
+    stripped = stripped.replace(QUOTED_KO_AND_URL_REGEX, ' ');
+  }
+  if (stripped.includes('.')) {
+    stripped = stripped.replace(FILE_EXT_PATH_REGEX, ' ');
+  }
+  stripped = stripped.replace(CLI_AND_IDENTIFIER_REGEX, ' ');
 
-  const koCount = (stripped.match(/[가-힣]/g) || []).length;
-  const enWords = stripped.match(/[A-Za-z]{2,}/g) || [];
-  const enCharCount = enWords.reduce((acc, w) => acc + w.length, 0);
+  let enWordCount = 0;
+  let enCharCount = 0;
+  EN_WORD_SCAN_RE.lastIndex = 0;
+  let m;
+  while ((m = EN_WORD_SCAN_RE.exec(stripped)) !== null) {
+    enWordCount += 1;
+    enCharCount += m[0].length;
+  }
+  if (enWordCount < 2) return true;
 
-  if (enWords.length < 2) return true;
+  let koCount = 0;
+  for (let i = 0; i < stripped.length; i++) {
+    const code = stripped.charCodeAt(i);
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      koCount += 1;
+    }
+  }
   if (koCount >= 2 && koCount >= enCharCount * 0.25) return true;
   return false;
 }
@@ -156,24 +191,35 @@ function isAlreadyKoreanOrNonEnglish(text) {
 function isInvalidCachedOrTranslatedText(translated, sourceText) {
   if (!translated || typeof translated !== 'string') return true;
   const t = translated.trim();
-  if (!t || !/[가-힣]/.test(t)) return true;
+  if (!t || !HANGUL_SYLLABLE_RE.test(t)) return true;
   const src = String(sourceText || '');
-  const cjkKanaMatches = t.match(/[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g);
-  if (cjkKanaMatches && cjkKanaMatches.some((ch) => !src.includes(ch))) {
+  if (CJK_KANA_TEST_RE.test(t)) {
+    CJK_KANA_GLOBAL_RE.lastIndex = 0;
+    let cm;
+    while ((cm = CJK_KANA_GLOBAL_RE.exec(t)) !== null) {
+      if (!src.includes(cm[0])) return true;
+    }
+  }
+  if (APOSTROPHE_CORRUPTION_RE.test(t)) {
     return true;
   }
-  if (/'(?:s|m|re|ve|ll|d|t)\b[^'\n]+'/i.test(t)) {
+  if (LEAKED_T_TOKEN_RE.test(t)) {
     return true;
   }
-  if (/(?:⟦|\[|【)\s*T\d+\s*(?:⟧|\]|】)/i.test(t)) {
-    return true;
-  }
-  const srcCodeTokens = src.match(/⟦C\d+⟧/g);
-  if (srcCodeTokens) {
-    for (const tok of srcCodeTokens) {
-      const num = tok.slice(2, -1);
-      const tokRe = new RegExp(`(?:⟦|\\[|【)\\s*C${num}\\s*(?:⟧|\\]|】)`, 'i');
-      if (!tokRe.test(t)) return true;
+  if (src.includes('⟦C')) {
+    let foundNums = null;
+    SRC_CODE_TOKEN_NUM_RE.lastIndex = 0;
+    let sm;
+    while ((sm = SRC_CODE_TOKEN_NUM_RE.exec(src)) !== null) {
+      if (!foundNums) {
+        foundNums = new Set();
+        TRANS_CODE_TOKEN_NUM_RE.lastIndex = 0;
+        let tm;
+        while ((tm = TRANS_CODE_TOKEN_NUM_RE.exec(t)) !== null) {
+          foundNums.add(tm[1]);
+        }
+      }
+      if (!foundNums.has(sm[1])) return true;
     }
   }
   return false;
