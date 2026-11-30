@@ -78,3 +78,111 @@ test('Release notes & template comply with bilingual EN/KO parity, Keep a Change
     }
   }
 });
+
+function walkMarkdownFiles(dirPath, out = []) {
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      walkMarkdownFiles(full, out);
+    } else if (entry.isFile() && entry.name.endsWith('.md')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function stripFencedCodeBlocks(markdown) {
+  const lines = markdown.split(/\r?\n/);
+  const kept = [];
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (!inFence) kept.push(line);
+  }
+  assert.equal(inFence, false, 'Unclosed fenced code block detected');
+  return kept.join('\n');
+}
+
+const PUBLIC_DOCS_EXTRA_HYGIENE_PATTERNS = [
+  /\bD-00\d{2}\b/,
+  /\bT-00\d{2}\b/,
+  /[a-zA-Z]:\\gemini\\/i,
+  /sonar\.jaeseong\.dev/i,
+];
+
+test('README and docs/ suite satisfy bilingual EN/KO parity, relative link integrity, Diataxis hub reachability, and public hygiene', () => {
+  const readmeEn = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+  const readmeKo = fs.readFileSync(path.join(REPO_ROOT, 'README.ko.md'), 'utf8');
+
+  // README storefront checks: no hardcoded patch version in H1, mutual EN/KO links, LICENSE link
+  assert.equal(/^# .*\bv\d+\.\d+\.\d+/m.test(readmeEn), false, 'README.md H1 must not hardcode patch version');
+  assert.equal(/^# .*\bv\d+\.\d+\.\d+/m.test(readmeKo), false, 'README.ko.md H1 must not hardcode patch version');
+  assert.match(readmeEn, /\[한국어\]\(README\.ko\.md\)/);
+  assert.match(readmeKo, /\[English\]\(README\.md\)/);
+  assert.match(readmeEn, /\[LICENSE\]\(LICENSE\)/);
+  assert.match(readmeKo, /\[LICENSE\]\(LICENSE\)/);
+
+  // Bilingual 1:1 Diataxis pairs under docs/
+  const bilingualDocBases = [
+    'docs/guide',
+    'docs/tutorials/getting-started',
+    'docs/guides/installation',
+    'docs/guides/translation-engines',
+    'docs/guides/operations',
+    'docs/reference/cli',
+    'docs/reference/configuration',
+    'docs/reference/manifest',
+    'docs/architecture/concepts',
+    'docs/architecture/overview',
+  ];
+  for (const base of bilingualDocBases) {
+    const enPath = path.join(REPO_ROOT, `${base}.md`);
+    const koPath = path.join(REPO_ROOT, `${base}.ko.md`);
+    assert.equal(fs.existsSync(enPath), true, `Missing English doc: ${base}.md`);
+    assert.equal(fs.existsSync(koPath), true, `Missing Korean doc: ${base}.ko.md`);
+    const enName = path.basename(enPath);
+    const koName = path.basename(koPath);
+    assert.match(fs.readFileSync(enPath, 'utf8'), new RegExp(`\\(${koName.replaceAll('.', '\\.')}\\)`), `${base}.md missing Korean switch link`);
+    assert.match(fs.readFileSync(koPath, 'utf8'), new RegExp(`\\(${enName.replaceAll('.', '\\.')}\\)`), `${base}.ko.md missing English switch link`);
+  }
+
+  // Validate all markdown files in README + docs/ for hygiene, closed fences, and valid relative links
+  const allPublicDocs = [
+    path.join(REPO_ROOT, 'README.md'),
+    path.join(REPO_ROOT, 'README.ko.md'),
+    ...walkMarkdownFiles(path.join(REPO_ROOT, 'docs')),
+  ];
+  const mdLinkRe = /(?<!!)\[[^\]]+\]\(([^)]+)\)/g;
+
+  for (const filePath of allPublicDocs) {
+    const relLabel = path.relative(REPO_ROOT, filePath).replaceAll('\\', '/');
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const prose = stripFencedCodeBlocks(raw);
+
+    for (const re of [...FORBIDDEN_DISCLOSURE_PATTERNS, ...PUBLIC_DOCS_EXTRA_HYGIENE_PATTERNS]) {
+      assert.equal(re.test(raw), false, `Forbidden public-hygiene pattern ${re} found in ${relLabel}`);
+    }
+
+    const isKoDoc = filePath.endsWith('.ko.md');
+    for (const match of prose.matchAll(mdLinkRe)) {
+      const targetRaw = match[1].trim();
+      if (!targetRaw || /^(?:https?:|mailto:|#)/i.test(targetRaw)) continue;
+      const targetNoAnchor = targetRaw.split('#')[0];
+      if (!targetNoAnchor) continue;
+      const resolved = path.resolve(path.dirname(filePath), targetNoAnchor);
+      assert.equal(fs.existsSync(resolved), true, `Broken relative link "${targetRaw}" in ${relLabel}`);
+
+      // In *.ko.md files, internal links to docs with a Korean counterpart must point to *.ko.md (except the explicit top language switch)
+      if (isKoDoc && targetNoAnchor.endsWith('.md') && !targetNoAnchor.endsWith('.ko.md')) {
+        const koCounterpart = resolved.replace(/\.md$/, '.ko.md');
+        const isLanguageSwitch = path.resolve(path.dirname(filePath), path.basename(filePath).replace(/\.ko\.md$/, '.md')) === resolved;
+        if (!isLanguageSwitch && fs.existsSync(koCounterpart)) {
+          assert.fail(`Korean doc ${relLabel} links to English "${targetRaw}" instead of Korean counterpart`);
+        }
+      }
+    }
+  }
+});

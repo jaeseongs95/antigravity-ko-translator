@@ -1,0 +1,24 @@
+# 문서 목차
+
+[English](guide.md) · [README](../README.ko.md)
+
+이 목차는 **Antigravity 한국어 추론·UI 번역기**의 모든 기술 문서를 Diátaxis 4분면으로 분류해 각 문서가 하나의 목적에 집중하도록 구성합니다.
+
+## 튜토리얼 (따라 하며 배우기)
+- [시작하기](tutorials/getting-started.ko.md) — 설치부터 첫 Thinking 번역 및 정적 UI 한글화 확인까지 단계별 실습.
+
+## 실전 가이드 (특정 과업 해결)
+- [설치 가이드](guides/installation.ko.md) — 데스크톱(Extenra), 원격 웹 Userscript 설치 및 사용자 정의 Userscript 패키지 빌드.
+- [번역 엔진 설정 가이드](guides/translation-engines.ko.md) — 구글 번역, 로컬 LLM(Ollama / OpenAI 호환), 외부 Cloud API, 사용자 정의 HTTP 프로바이더 연결.
+- [운영 및 장애 대응 가이드](guides/operations.ko.md) — 업그레이드, 설정 백업, 손상 설정 복구, 제거·롤백 및 오류 진단.
+
+## 레퍼런스 (정확한 기술 명세)
+- [CLI 레퍼런스](reference/cli.ko.md) — `npm` 스크립트, `host/cli.js` 플래그, `scripts/build-userscript.js` 옵션, JSON 출력 및 종료 코드.
+- [설정 레퍼런스](reference/configuration.ko.md) — `ko_translator_settings.json` 스키마, 프로바이더 별칭, Cloud API·사용자 정의 프로바이더 제약 및 검증 오류 코드.
+- [매니페스트 레퍼런스](reference/manifest.ko.md) — `addon-manifest.v3.json` 권한, UI 슬롯, 격리 설정 및 호스트 계약 검증 코드.
+- [검증 테스트 매트릭스](TEST_CASES.md) — 단위·Extenra SDK 패리티·정책·Headless Chromium E2E 자동화 테스트 스위트.
+
+## 개념 및 아키텍처 (설계 배경 이해)
+- [핵심 개념](architecture/concepts.ko.md) — 읽기 전용 DOM 오버레이 모델, 토큰 보존 번역 파이프라인, 캐시 무효화 및 실행 표면 차이.
+- [아키텍처 및 신뢰 경계](architecture/overview.ko.md) — 헥사고날 계층 구조, 구성요소 경계, 보안 모델 및 설계 트레이드오프.
+- [아키텍처 결정 기록(ADR)](architecture/decisions/README.md) — 주요 설계 결정의 불변 이력.
