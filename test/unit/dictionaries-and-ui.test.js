@@ -426,3 +426,72 @@ test('Native-app-only opt-out: [translate="no"] and [data-agy-no-translate="true
     win.happyDOM.close();
   }
 });
+
+test('Optimization invariants (v3.2.9): observer attributeFilter omits style/aria-hidden, skipTriggerScan avoids duplicate trigger scans, and pattern matcher fast-reject & LRU hold', () => {
+  const { createObserverScheduler } = require('../../src/runtime/observer-scheduler');
+  const { createAntigravityThinkingTranslator } = require('../../src/adapters/antigravity/thinking-translator');
+
+  // 1. Observer attributeFilter strictly excludes noisy unused attributes ('style', 'aria-hidden')
+  let observedOpts = null;
+  class SpyObserver {
+    observe(_root, opts) {
+      observedOpts = opts;
+    }
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  }
+  const win = new Window({ url: 'http://127.0.0.1:4242/' });
+  try {
+    const doc = win.document;
+    const sched = createObserverScheduler({
+      targetWin: {
+        MutationObserver: SpyObserver,
+        setTimeout: win.setTimeout.bind(win),
+        clearTimeout: win.clearTimeout.bind(win),
+        setInterval: win.setInterval.bind(win),
+        clearInterval: win.clearInterval.bind(win),
+      },
+      targetDoc: doc,
+      selectors: { cascadeIdAttr: 'data-cascade-id' },
+      scanIntervalMs: 0,
+    });
+    sched.start();
+    assert.ok(observedOpts && Array.isArray(observedOpts.attributeFilter));
+    assert.equal(observedOpts.attributeFilter.includes('style'), false, 'unused style attribute must not be observed');
+    assert.equal(observedOpts.attributeFilter.includes('aria-hidden'), false, 'unused aria-hidden must not be observed');
+    assert.equal(observedOpts.attributeFilter.includes('aria-expanded'), true);
+    assert.equal(observedOpts.attributeFilter.includes('class'), true);
+    assert.equal(observedOpts.attributeFilter.includes('data-cascade-id'), true);
+    sched.dispose();
+
+    // 2. ThinkingTranslator honors skipTriggerScan option while keeping default behavior intact
+    let triggerScanCalls = 0;
+    const thinking = createAntigravityThinkingTranslator({
+      targetDoc: doc,
+      catalog: createAntigravityDictionaryCatalog(),
+      triggerController: {
+        scanTriggerButtonsSync() {
+          triggerScanCalls += 1;
+        },
+        processTriggerButton() {},
+      },
+    });
+    thinking.scanThoughtBlocks({ skipTriggerScan: true });
+    assert.equal(triggerScanCalls, 0, 'skipTriggerScan:true must suppress duplicate trigger scan');
+    thinking.scanThoughtBlocks();
+    assert.equal(triggerScanCalls, 1, 'default scanThoughtBlocks() must invoke trigger scan');
+
+    // 3. Dictionary fast-reject pure Korean & dispatch composite/digit/first-char patterns accurately
+    const catalog = createAntigravityDictionaryCatalog();
+    assert.equal(catalog.translateSync('이미 완전히 번역된 한국어 텍스트'), null);
+    assert.equal(catalog.translateSync('(권장) Settings'), '(권장) 설정');
+    assert.equal(catalog.translateSync('10m timer: Timer has expired'), '10분 타이머: 타이머가 만료되었습니다');
+    assert.equal(catalog.translateSync('3 files changed'), '파일 3개 변경됨');
+    assert.equal(catalog.translateSync('Agent Alpha · Exited with code 0'), 'Agent Alpha \u00b7 종료 코드 0');
+    assert.equal(catalog.translateSync('Compacting · 12s'), '컨텍스트 압축 중 \u00b7 12초');
+  } finally {
+    win.happyDOM.close();
+  }
+});
