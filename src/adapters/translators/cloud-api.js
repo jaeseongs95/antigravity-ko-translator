@@ -345,7 +345,7 @@ function buildCloudModelsUrl(validated) {
   const cleanBase = String(validated.baseUrl || '').replace(/\/+$/, '');
   if (validated.protocol === 'anthropic') {
     const stripped = cleanBase.replace(/\/v1\/messages$/i, '').replace(/\/v1$/i, '');
-    return `${stripped}/v1/models?limit=100&lifecycle=active`;
+    return `${stripped}/v1/models?limit=100&lifecycle[]=active`;
   }
   if (validated.protocol === 'gemini') {
     const stripped = cleanBase
