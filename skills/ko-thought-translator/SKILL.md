@@ -1,30 +1,40 @@
 ---
 name: ko-thought-translator
-description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Host v2.3.0+) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
+description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v3.3.0+, AddonManifest.v3) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
 ---
 
-# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v2.3.0 · AddonManifest.v2)
+# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v3.2.2 · AddonManifest.v3)
 
 ## 역할 및 안전 경계
 
-- **단일 책임**: Antigravity 데스크톱 네이티브 앱(`antigravity-desktop`) 및 원격 웹(`antigravity-remote-web`, Host v2.3.0+)의 영문 `Thinking` 블록과 고정 UI 텍스트를 순수 읽기 전용 DOM 오버레이로 한국어 표시합니다.
-- **호스트 불간섭**: `mainHook`과 `app.asar` 직접 패치가 전혀 없는 렌더러 전용(`capabilities: ["renderer"]`) 플러그인입니다. `fetch`, `lsClient`, Protobuf, `React Fiber`, `Angular`, `Worker`, `AudioWorklet`, `iframe`에 개입하지 않으며, 호스트 `app_storage.json`이나 타 플러그인 슬롯(`status-bar` 등)을 건드리지 않습니다.
-- **신뢰 경계 및 `settingsBridge`**: `antigravity-native-addon-host`의 호스트 격리 `settingsBridge`(`getSettings` / `onSettingsChange` / `saveSettings`)를 통해 데스크톱은 `~/.gemini/antigravity/ko_translator_settings.json`, 원격 웹은 `remote-host-bridge`에서 설정을 읽고 저장합니다. `localStorage`는 번역 캐시 전용이며 보안 설정(프로바이더·엔드포인트·활성 여부) 권한을 갖지 않습니다. 데스크톱 설정 누락 및 전 프로필 손상 설정은 Fail-Closed를 유지하며, 원격 웹 최초 기동(`getSettings() === null`)만 안전 기본값(`google-translate`)으로 시작합니다.
-- **코드·diff 및 호스트 UI 보호**: 표준 CSS 선택자, `hasExcludedCodeDataAttrPrefix`, `[data-addon-host-ignore]`, `addonHost.isElementInsideIgnored()`로 코드 블록, diff 뷰어, 터미널, 입력창, 에이전트 본문 응답 및 호스트 드로어·타 플러그인 Shadow DOM을 번역에서 제외합니다.
+- **단일 책임**: Antigravity 데스크톱 네이티브 앱(`antigravity-desktop`) 및 원격 웹(`antigravity-remote-web`, Extenra `>= v3.3.0`)의 영문 `Thinking` 블록과 고정 UI 텍스트를 순수 읽기 전용 DOM 오버레이로 한국어 표시합니다.
+- **호스트 불간섭**: `mainHook`과 `app.asar` 직접 패치, Sidecar `AUX_PANE`, `hooks.json`이 전혀 없는 순수 렌더러 전용(`capabilities: ["renderer"]`) 플러그인입니다. `lsClient`, Protobuf, `React Fiber`, `Angular`, `Worker`, `AudioWorklet`, `iframe`에 개입하지 않으며, 호스트 `app_storage.json`이나 `config.json`을 수정하지 않습니다.
+- **신뢰 경계 및 `ctx.secrets` / `settingsBridge`**:
+  - Extenra `AddonContextV3`의 `settingsBridge` / `ctx.storage`를 통해 데스크톱은 `~/.gemini/antigravity/ko_translator_settings.json`, 원격 웹은 호스트 브리지/스토리지에 설정을 저장·구독합니다.
+  - 외부 API 키는 `permissions.secrets: { maxKeys: 8, maxBytes: 16384, allowRead: false }` 계약으로 Extenra 호스트 시크릿 저장소(Desktop OS 암호화 / Remote Bridge / 단독 실행 시 세션 메모리)에만 격리 보관되고 `net.fetch({ secretHeaders })`로 주입됩니다. `ko_translator_settings.json`과 `localStorage`에는 평문 API 키를 절대 저장하지 않습니다.
+  - `localStorage`는 번역 캐시(`STORAGE_KEYS.cache`) 전용이며 보안 설정 권한을 갖지 않습니다. 데스크톱 설정 누락 및 전 표면 손상 설정은 Fail-Closed를 유지하며, 원격 웹 최초 기동(`getSettings() === null`)만 안전 기본값(`google-translate`)으로 시작합니다.
+- **코드·diff 및 호스트 UI 보호**: 표준 CSS 선택자, D-0042 11개 구문 강조 선택자, `hasExcludedCodeDataAttrPrefix`, `.font-mono`, `[data-addon-host-ignore]`, `dom.isElementInsideIgnored()`로 코드 블록, diff 뷰어, 터미널, 입력창, 에이전트 본문 응답 및 호스트 드로어·타 플러그인 Shadow DOM을 번역에서 제외합니다.
 
-## 인앱 상태바 버튼 · 호스트 설정 탭/액션 · 빠른 설정 모달
+## 번역 엔진 · 상태바 · 빠른 설정 모달 UX
 
-- 하단 상태바 버튼(`번역:구글` / `번역:LLM` / `번역:꺼짐`)과 호스트 설정 탭(`ko-translator.quick-settings`) 및 호스트 액션(`open-quick-settings`, `toggle-engine`)을 통해 번역 엔진과 옵션을 즉시 조작합니다(별도 Sidecar AUX_PANE 없음):
-  - **일반 클릭 / 호스트 설정 탭 / `open-quick-settings` 액션**: Shadow DOM 빠른 설정 모달(`ko-translator.quick-settings-modal`) 열기 (구글 번역 / 로컬 LLM 전환, 모델·주소·연결 테스트, 옵션 토글, 지금 다시 번역, 캐시 초기화)
-  - **`Shift+클릭` / `toggle-engine` 액션**: 구글 번역 ↔ 로컬 LLM 즉시 전환
-- 설정은 데스크톱 전용 파일 `~/.gemini/antigravity/ko_translator_settings.json` 또는 원격 웹 `remote-host-bridge`에 저장되며 호스트 `settingsBridge`가 실행 중인 창에 실시간 반영합니다.
+- **3종 내장 엔진 + 사용자 정의 HTTP 어댑터**:
+  - **구글 번역 (`google-translate`)**: Userscript 환경에서는 `gm-fetch.js`(`GM_xmlhttpRequest`)로 CSP/CORS를 안전하게 우회합니다.
+  - **로컬 LLM (`local-llm`)**: Ollama / OpenAI 호환 로컬 루프백(`127.0.0.1:11434`) 및 선택적 원격 HTTPS 엔드포인트 지원.
+  - **외부 API (`cloud-api`)**: OpenAI, Anthropic(Claude), Google Gemini, OpenAI 호환 HTTPS 엔드포인트 지원. 하드코딩 프리셋 없이 각 벤더 `/models` API에서 현재 서비스 중인 텍스트 모델만 라이브 조회하며, OpenAI 추론 모델(`max_completion_tokens`, `temperature: 0` 생략)과 비밀 토큰 마스킹 오류 진단을 제공합니다.
+- **진입점 및 조작**:
+  - 하단 상태바 버튼(`번역:구글` / `번역:LLM` / `번역:API` / `번역:꺼짐`), Extenra 통합 설정 페이지(`ko-translator.quick-settings`), 호스트 커맨드(`open-quick-settings`, `toggle-engine`) 제공.
+  - **일반 클릭**: 4개 `role="switch"` 슬라이드 토글이 적용된 정중앙 Shadow DOM 빠른 설정 모달(`ko-translator.quick-settings-modal`, `innerHTML` 0건) 열기.
+  - **`Shift+클릭`**: 구글 번역 ↔ 로컬 LLM 즉시 전환.
 
 ## 설치 및 명시적 CLI 명령
 
 - 실제 파일 설치 경로(심볼릭 링크 금지): `~/.gemini/config/plugins/ko-thought-translator/`
-- 호스트 요구 버전: `antigravity-native-addon-host >= v2.3.0`
-- 호스트 신뢰 승인(최초 설치/업데이트 후 1회): `addon-host trust approve ko-thought-translator`
-- 상태 확인 (읽기 전용): `node ./scripts/ensure_ko_thought_patch.js --status`
-- 매니페스트 등록 및 기본 설정 초기화: `node ./scripts/ensure_ko_thought_patch.js --install`
-- 매니페스트·설정 제거: `node ./scripts/ensure_ko_thought_patch.js --uninstall`
-- 매니페스트·설정 원복 (공유 호스트 보존): `node ./scripts/ensure_ko_thought_patch.js --rollback`
+- 호스트 요구 버전: **Extenra `>= v3.3.0`** (`addon-manifest.v3.json`)
+- Extenra 매니페스트 등록 및 SHA-256 신뢰 승인(최초 설치·업데이트 후 1회):
+  - `addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manifest.v3.json`
+  - `addon-host trust approve ko-thought-translator`
+- 플러그인 CLI 명령:
+  - 상태 확인 (읽기 전용): `node ./scripts/ensure_ko_thought_patch.js --status`
+  - 매니페스트 등록 및 누락 설정 초기화: `node ./scripts/ensure_ko_thought_patch.js --install`
+  - 매니페스트·설정 제거: `node ./scripts/ensure_ko_thought_patch.js --uninstall`
+  - 매니페스트·설정 원복 (공유 호스트 보존): `node ./scripts/ensure_ko_thought_patch.js --rollback`
