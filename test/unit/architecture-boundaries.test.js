@@ -56,11 +56,12 @@ test('Clean-Slate Zero-Interference & AddonManifest.v1: zero legacy patch, app.a
   }
 });
 
-test('AddonManifest.v3 invariant: legacy host/dropin-loader.js, host/main-hook.js, dist/main-hook.js, addon-manifest.v1.json, and Sidecar AUX_PANE are removed', () => {
+test('AddonManifest.v3 invariant: legacy host/dropin-loader.js, host/main-hook.js, dist/main-hook.js, addon-manifest.v1/v2.json, and Sidecar AUX_PANE are removed', () => {
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'host', 'dropin-loader.js')), false);
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'host', 'main-hook.js')), false);
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'dist', 'main-hook.js')), false);
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'addon-manifest.v1.json')), false);
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'addon-manifest.v2.json')), false);
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'sidecars')), false);
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'addon-manifest.v3.json')), true);
   const pluginJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));

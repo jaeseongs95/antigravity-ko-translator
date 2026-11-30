@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Vendor-Neutral Pure Read-Only DOM Overlay Runtime Bootstrap (v2.1.0).
+ * Vendor-Neutral Pure Read-Only DOM Overlay Runtime Bootstrap (AddonManifest.v3).
  *
  * Exports `createTranslatorRuntime({ win, doc, hostAdapter, providerBundle, hostCapability, settings, version, fetchFn, onStatus })`
  * -> `{ start(), updateSettings(next), registerCustomProvider(spec), unregisterCustomProvider(id), dispose(), getStatus(), scanAll() }`.
@@ -84,7 +84,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.0.0',
+  version = '3.2.2',
   fetchFn = null,
   onStatus = null,
 } = {}) {

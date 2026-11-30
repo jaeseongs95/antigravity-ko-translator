@@ -1,4 +1,4 @@
-// === Antigravity Korean Thought & UI Translator v3.2.1 (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===
+// === Antigravity Korean Thought & UI Translator v3.2.2 (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===
 "use strict";
 var __agyKoTranslatorBundleExports = (() => {
   var __defProp = Object.defineProperty;
@@ -1721,7 +1721,7 @@ var __agyKoTranslatorBundleExports = (() => {
         providerBundle = null,
         hostCapability = null,
         settings = null,
-        version = "3.0.0",
+        version = "3.2.2",
         fetchFn = null,
         onStatus = null
       } = {}) {
@@ -11027,7 +11027,7 @@ ${normalizedInput}`, {
       } = require_host_adapter();
       var { createDefaultProviderBundle } = require_default_providers();
       var { createUserscriptFetch } = require_gm_fetch();
-      var PLUGIN_VERSION = "3.2.0";
+      var PLUGIN_VERSION = "3.2.2";
       function createKoTranslator(options = {}) {
         const adaptedHostCap = createHostCapabilityAdapter(options.hostCapability || null);
         const baseFetch = typeof options.fetchFn === "function" ? options.fetchFn : createUserscriptFetch();
