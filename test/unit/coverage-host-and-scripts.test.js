@@ -67,18 +67,27 @@ function withIsolatedHomeEnv(homeDir, fn) {
   const prevUserProfile = process.env.USERPROFILE;
   const prevHome = process.env.HOME;
   const prevLocalAppData = process.env.LOCALAPPDATA;
-  process.env.USERPROFILE = homeDir;
-  process.env.HOME = homeDir;
-  process.env.LOCALAPPDATA = path.join(homeDir, 'AppData', 'Local');
-  try {
-    return fn();
-  } finally {
+  const restore = () => {
     if (prevUserProfile === undefined) delete process.env.USERPROFILE;
     else process.env.USERPROFILE = prevUserProfile;
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
     if (prevLocalAppData === undefined) delete process.env.LOCALAPPDATA;
     else process.env.LOCALAPPDATA = prevLocalAppData;
+  };
+  process.env.USERPROFILE = homeDir;
+  process.env.HOME = homeDir;
+  process.env.LOCALAPPDATA = path.join(homeDir, 'AppData', 'Local');
+  try {
+    const result = fn();
+    if (result && typeof result.then === 'function') {
+      return result.finally(restore);
+    }
+    restore();
+    return result;
+  } catch (err) {
+    restore();
+    throw err;
   }
 }
 
@@ -861,11 +870,15 @@ test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v
     // runCli with unsupported argument -> rejects
     await assert.rejects(() => runCli(['--unknown-flag'], layout), /Unsupported CLI arguments: --unknown-flag/);
 
-    // runCli with pathOverrides = null and isolated HOME for --status
+    // runCli with pathOverrides = null and isolated HOME for --status (async callback stays isolated across await)
+    const origHomeBefore = process.env.HOME;
     await withIsolatedHomeEnv(layout.HOME_DIR, async () => {
+      assert.equal(process.env.HOME, layout.HOME_DIR);
       const envCli = await withCapturedStdout(() => runCli(['--status'], null, null));
+      assert.equal(process.env.HOME, layout.HOME_DIR, 'async callback must keep isolated HOME until Promise settles');
       assert.equal(envCli.result.manifestRegistered, true);
     });
+    assert.equal(process.env.HOME, origHomeBefore, 'isolated HOME must be restored after async callback settles');
   });
 });
 
@@ -1219,5 +1232,46 @@ test('scripts/build: generateBundleSource, buildBundle check/write branches, and
     });
     assert.equal(cliFail.status, 1);
     assert.match(cliFail.stderr, /\[build\] esbuild produced no renderer output files/);
+  });
+});
+
+// ============================================================================
+// 7. scripts/ensure_ko_thought_patch.js (CLI entrypoint for npm scripts)
+// ============================================================================
+
+test('scripts/ensure_ko_thought_patch: re-exports host/cli API and executes --status / error exit via CLI', () => {
+  const entrypointPath = path.join(REPO_ROOT, 'scripts', 'ensure_ko_thought_patch.js');
+  const entrypointExports = require(entrypointPath);
+  const hostCliExports = require('../../host/cli');
+
+  assert.equal(entrypointExports, hostCliExports, 'entrypoint must re-export host/cli module');
+  assert.equal(typeof entrypointExports.runCli, 'function');
+  assert.equal(typeof entrypointExports.buildStatusReport, 'function');
+
+  withTempDir('ko-entry-cli-', (tmpHome) => {
+    const isolatedEnv = {
+      ...process.env,
+      HOME: tmpHome,
+      USERPROFILE: tmpHome,
+      LOCALAPPDATA: path.join(tmpHome, 'AppData', 'Local'),
+    };
+
+    const okRun = spawnSync(process.execPath, [entrypointPath, '--status'], {
+      cwd: REPO_ROOT,
+      env: isolatedEnv,
+      encoding: 'utf8',
+    });
+    assert.equal(okRun.status, 0, okRun.stderr);
+    const report = JSON.parse(okRun.stdout);
+    assert.equal(report.manifestSchema, 'AddonManifest.v3');
+    assert.equal(report.manifestRegistered, false);
+
+    const errRun = spawnSync(process.execPath, [entrypointPath, '--unsupported-entry-flag'], {
+      cwd: REPO_ROOT,
+      env: isolatedEnv,
+      encoding: 'utf8',
+    });
+    assert.equal(errRun.status, 1);
+    assert.match(errRun.stderr, /\[ko-thought-translator\] error: Unsupported CLI arguments: --unsupported-entry-flag/);
   });
 });

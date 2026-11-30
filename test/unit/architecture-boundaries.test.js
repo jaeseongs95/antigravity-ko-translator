@@ -85,7 +85,7 @@ test('No hooks.json exists (zero per-turn PreInvocation/PostInvocation host hook
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'hooks.json')), false);
 });
 
-test('DIP boundary: src/runtime/, host/addon-registry.js, and host/main-hook.js contain zero hardcoded vendor literals', () => {
+test('DIP boundary: src/runtime/ and host/addon-registry.js contain zero hardcoded vendor literals', () => {
   const runtimeFiles = walkJsFiles(path.join(REPO_ROOT, 'src', 'runtime'));
   assert.ok(runtimeFiles.length >= 2);
   const forbiddenRuntimePatterns = [
@@ -118,7 +118,7 @@ test('DIP boundary: src/runtime/, host/addon-registry.js, and host/main-hook.js 
   }
 });
 
-test('Quality gate invariant (I-0050): sonar-project.properties has zero exclusion/inclusion/ignore directives and source files have zero lint suppressions', () => {
+test('Quality gate invariant (I-0050): sonar-project.properties has zero exclusion/inclusion/ignore directives and all JS files (src, host, scripts, test) have zero lint suppressions', () => {
   const sonarProps = fs.readFileSync(path.join(REPO_ROOT, 'sonar-project.properties'), 'utf8');
   for (const rawLine of sonarProps.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -140,6 +140,7 @@ test('Quality gate invariant (I-0050): sonar-project.properties has zero exclusi
     ...walkJsFiles(path.join(REPO_ROOT, 'src')),
     ...walkJsFiles(path.join(REPO_ROOT, 'host')),
     ...walkJsFiles(path.join(REPO_ROOT, 'scripts')),
+    ...walkJsFiles(path.join(REPO_ROOT, 'test')),
   ];
   assert.ok(files.length > 0);
   for (const file of files) {
