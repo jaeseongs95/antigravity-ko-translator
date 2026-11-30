@@ -1,37 +1,57 @@
-# Antigravity Korean Thought & UI Translator v3.1.0 Release Notes
-
 ## English
 
-### Highlights
-- **External Cloud LLM Translation Adapter (`cloud-api`)**:
-  - Adds a 3rd built-in translation engine (**외부 API**) supporting API-key-authenticated cloud LLM providers:
-    - **OpenAI** (`https://api.openai.com/v1`, `Authorization: Bearer ...`)
-    - **Anthropic (Claude)** (`https://api.anthropic.com`, `x-api-key` + `anthropic-version: 2023-06-01`)
-    - **Google Gemini** (`https://generativelanguage.googleapis.com`, `x-goog-api-key`)
-    - **OpenAI-compatible HTTPS endpoints** (OpenRouter, DeepSeek, Groq, xAI, Mistral, Together, or user-approved HTTPS hosts)
-  - Preserves all code/path/identifier placeholder tokens (`⟦C0⟧`, `⟦T0⟧`, etc.) with automatic single-retry verification and strict HTTPS non-loopback SSRF validation.
-- **Extenra v3.3.0 `ctx.secrets` + `net.fetch({ secretHeaders })` Integration**:
-  - Declares `permissions.secrets: { maxKeys: 8, maxBytes: 16384, allowRead: false }` and `compatibility.minHostVersion: "3.3.0"` in `addon-manifest.v3.json`.
-  - API keys are stored strictly in the Extenra host secrets vault (OS-encrypted `Electron safeStorage` on Desktop, Desktop Remote Bridge when paired on Remote Web, or ephemeral session memory when standalone) and injected into outbound HTTPS headers by the host — plaintext API keys are NEVER written to `ko_translator_settings.json` or `localStorage`.
-- **Quick Settings UI**:
-  - Adds the 3rd engine selector card (**외부 API**), preset/model/HTTPS endpoint/timeout fields, password API Key input with live persistence-mode badge (`OS 암호화` / `Remote Bridge` / `세션 메모리` / `미등록`), `[키 삭제]`, and `[연결 테스트]` probe.
-  - Statusbar shows `번역:API` when active.
+# v3.1.0 (2026-11-26)
+
+This release adds external Cloud API translation support (OpenAI, Anthropic Claude, Google Gemini, and OpenAI-compatible HTTPS endpoints) backed by Extenra `v3.3.0` isolated host secret storage.
+
+## Highlights
+- Added a third built-in translation engine (**External API / 외부 API**) supporting OpenAI, Anthropic Claude, Google Gemini, and OpenAI-compatible HTTPS providers.
+- Integrated Extenra `v3.3.0` host-managed secret storage so API keys remain isolated outside plain settings files and `localStorage`.
+- Added Cloud API controls, persistence-mode badges, key deletion, and live connection testing in Quick Settings.
+
+## Upgrading & Breaking Changes
+- **Compatibility**: Requires `Extenra >= 3.3.0` (`AddonManifest.v3` secrets capability) to use host-managed Cloud API credentials.
+
+## What's Changed
+
+### Security
+- Stored Cloud API keys strictly inside the Extenra host secret vault (`allowRead: false`) with host-side header injection, never writing plaintext credentials to settings files or `localStorage`.
+- Enforced strict HTTPS non-loopback endpoint validation for all external Cloud API providers.
+
+### Added
+- Added the built-in External Cloud API translation engine supporting OpenAI, Anthropic (Claude), Google Gemini, and OpenAI-compatible HTTPS endpoints with full code/identifier placeholder preservation.
+- Added the **외부 API** card in Quick Settings with preset/model/endpoint/timeout fields, password-masked API key input, persistence-mode badges (`OS 암호화` / `Remote Bridge` / `세션 메모리` / `미등록`), `[키 삭제]`, `[연결 테스트]`, and `번역:API` statusbar label.
+
+## Compatibility & Full Changelog
+- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
+- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.0.0...v3.1.0`
 
 ---
 
 ## 한국어
 
-### 주요 변경 사항
-- **외부 클라우드 LLM 번역 어댑터 (`cloud-api`) 추가**:
-  - 기존 구글 번역·로컬 LLM에 이어 **외부 API** 3번째 기본 번역 엔진을 추가했습니다:
-    - **OpenAI** (`https://api.openai.com/v1`, `Authorization: Bearer ...`)
-    - **Anthropic (Claude)** (`https://api.anthropic.com`, `x-api-key` + `anthropic-version: 2023-06-01`)
-    - **Google Gemini** (`https://generativelanguage.googleapis.com`, `x-goog-api-key`)
-    - **OpenAI 호환 HTTPS 엔드포인트** (OpenRouter, DeepSeek, Groq, xAI, Mistral, Together 및 사용자 승인 HTTPS 호스트)
-  - 기존 로컬 LLM과 동일한 코드·경로·식별자 토큰(`⟦C0⟧`, `⟦T0⟧`) 100% 원형 보존, 누락 시 자동 1회 재시도, 엄격한 HTTPS 비-루프백 SSRF 차단을 적용했습니다.
-- **Extenra v3.3.0 `ctx.secrets` + `net.fetch({ secretHeaders })` 공식 연동**:
-  - `addon-manifest.v3.json`에 `permissions.secrets: { maxKeys: 8, maxBytes: 16384, allowRead: false }`와 `minHostVersion: "3.3.0"`을 선언했습니다.
-  - API 키는 `ko_translator_settings.json`이나 `localStorage`에 절대 저장되지 않으며, Extenra 호스트 시크릿 저장소(Desktop OS 암호화 / Remote Bridge / 단독 실행 시 세션 메모리)에 격리 보관되고 네트워크 요청 시 호스트가 직접 인증 헤더를 주입합니다.
-- **빠른 설정 모달 UI 확장**:
-  - 3번째 엔진 카드(**외부 API**)와 제공자 프리셋·모델명·HTTPS 주소·타임아웃·비밀번호형 API 키 입력창, 저장 모드 배지(`OS 암호화` / `Remote Bridge` / `세션 메모리` / `미등록`), `[키 삭제]`, `[연결 테스트]`를 추가했습니다.
-  - 활성화 시 상태바 버튼에 `번역:API`로 표시됩니다.
+# v3.1.0 (2026-11-26)
+
+Extenra `v3.3.0`의 호스트 격리 시크릿 저장소를 연동해 OpenAI, Anthropic Claude, Google Gemini 및 OpenAI 호환 HTTPS 외부 API 번역 엔진을 추가한 릴리즈입니다.
+
+## 핵심 변경사항
+- 3번째 내장 번역 엔진(**외부 API**)을 추가해 OpenAI, Anthropic Claude, Google Gemini 및 OpenAI 호환 HTTPS 제공자를 지원합니다.
+- Extenra `v3.3.0` 호스트 시크릿 저장소를 연동해 API 키가 설정 파일이나 `localStorage`에 평문으로 저장되지 않도록 격리했습니다.
+- 빠른 설정 UI에 외부 API 설정 카드, 키 저장 방식 배지, 키 삭제 및 연결 테스트 기능을 추가했습니다.
+
+## 업그레이드 안내 및 호환성 변경
+- **호환성**: 호스트 관리 외부 API 키 저장 기능을 사용하려면 `Extenra 3.3.0 이상`이 필요합니다.
+
+## 상세 변경 내역
+
+### 보안 강화
+- API 키를 Extenra 호스트 시크릿 저장소(`allowRead: false`)에만 격리 보관하고 호스트가 직접 요청 헤더를 주입하도록 구현해, 설정 파일이나 `localStorage`의 평문 키 저장을 원천 차단했습니다.
+- 모든 외부 Cloud API 엔드포인트에 엄격한 HTTPS 비-루프백 주소 검증을 적용했습니다.
+
+### 신규 기능
+- 코드·경로·식별자 토큰 원형 보존을 지원하는 OpenAI, Anthropic(Claude), Google Gemini, OpenAI 호환 HTTPS 외부 API 번역 엔진을 추가했습니다.
+- 빠른 설정 UI에 **외부 API** 카드(프리셋·모델·HTTPS 주소·타임아웃·API 키 입력창·저장 모드 배지·`[키 삭제]`·`[연결 테스트]`)와 상태바 `번역:API` 표시를 추가했습니다.
+
+## 호환성 및 전체 변경 이력
+- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Extenra 3.3.0 이상` (`AddonManifest.v3`)
+- **전체 변경 비교**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.0.0...v3.1.0`

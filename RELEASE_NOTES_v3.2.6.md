@@ -1,39 +1,53 @@
-# Antigravity Korean Thought & UI Translator v3.2.6 Release Notes
-
-> **Language**: English | [한국어](#한국어)
-
 ## English
 
-### Code Quality & Security Hardening (`I-0049`)
-- **SonarQube 0 Issues (108 → 0) & Triple-A Ratings**:
-  - **Security (`D` → `A`, 0 Vulnerabilities, 0 Hotspots)**: Removed `node:vm` `new vm.Script(...)` syntax check in `scripts/build.js` in favor of `esbuild.transformSync(..., { loader: 'js', target: 'es2020' })` (`S1523`, `S1848`).
-  - **Reliability (`D` → `A`, 0 Bugs)**:
-    - `src/core/translation-service.js`: Added explicit `localeCompare` comparator on cache key sort (`S2871`) and explicit rejection/catch handling on queue drain Promises (`S9383`).
-    - `src/adapters/antigravity/host-capability-adapter.js`: Replaced Promise truthiness check with explicit boolean `hasAbortSignal` (`S6544`).
-    - `src/runtime/observer-scheduler.js`: Added `.catch(reportError)` + `void` to coalesced scan microtask Promise (`S9383`).
-    - `src/adapters/antigravity/trigger-controller.js`: Replaced bitwise `&` flag test inside `if` condition with power-of-2 arithmetic mask check (`S1529`).
-  - **Maintainability (`A`, 101 → 0 Code Smells)**:
-    - Replaced all 99 super-linear `S8786` regular expressions across `workbench-ui.js`, `text-tokenizer.js`, `endpoint-validator.js`, `cloud-api.js`, `local-llm.js`, `quick-settings-ui.js`, `host-capability-adapter.js`, `ui-localizer.js`, `host/config-store.js`, and `scripts/build-userscript.js` with `O(n)` string/bounded helpers.
-    - Updated `parseInt(..., 10)` → `Number.parseInt(..., 10)` in `dom-tokenizer.js` and `text-tokenizer.js` (`S7773`).
-  - **Coverage & Tooling**:
-    - Added `sonar-project.properties` (`sonar.verbose=false`, `sonar.log.level=INFO`), `.gitignore` (`coverage/`, `.scannerwork/`), and `npm run test:coverage` / `npm run sonar` scripts.
-    - Added 4 dedicated coverage suites (`coverage-core-and-translators.test.js`, `coverage-host-and-scripts.test.js`, `coverage-antigravity-adapters.test.js`, `coverage-runtime-and-ui.test.js`) plus expanded `dictionaries-and-ui.test.js` (**113/113 tests passing, 0 skipped; 98.2% overall coverage [99.6% line / 94.5% branch / 99.7% new], 0.0% duplication, Quality Gate PASSED**).
+# v3.2.6 (2026-11-30)
+
+This hardening and quality release improves text-processing safety, build-time syntax verification, asynchronous error handling, and automated test coverage across all runtime modules. Users on versions prior to `v3.2.6` are advised to upgrade.
+
+## Highlights
+- Improved text and endpoint pattern-processing safety by replacing complex regular expressions with deterministic, linear-time parsing helpers.
+- Replaced dynamic script-compilation checks in the build pipeline with static bundler syntax validation.
+- Hardened asynchronous error handling, deterministic cache ordering, and expanded unit test coverage across core, adapter, host, and UI modules.
+
+## What's Changed
+
+### Security
+- Replaced dynamic script evaluation during build-time bundle validation with static syntax checking via the bundler toolchain.
+- Replaced complex text, UI-dictionary, and endpoint matching patterns with linear-time string parsing helpers to prevent excessive backtracking on long or unusual inputs.
+
+### Changed
+- Improved asynchronous promise error handling, abort-signal checks, flag checks, and explicit string comparison ordering across translation, scheduling, and UI components.
+- Standardized integer parsing across DOM and text tokenizers.
+- Added automated code-coverage reporting scripts and expanded unit test coverage across core, translator adapters, host storage/CLI, and runtime UI modules.
+
+## Compatibility & Full Changelog
+- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
+- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.5...v3.2.6`
 
 ---
 
 ## 한국어
 
-### 코드 품질 및 보안 강화 (`I-0049`)
-- **SonarQube 정적 분석 108건 → 0건 전량 해소 (A/A/A · Quality Gate PASSED)**:
-  - **보안 (`D` → `A`, Vulnerability 0건 · Security Hotspots 0건)**: `scripts/build.js`의 `node:vm` `new vm.Script(...)` 구문 검사를 `esbuild.transformSync`로 교체 (`S1523`, `S1848`).
-  - **신뢰성 (`D` → `A`, Bug 0건)**:
-    - `src/core/translation-service.js`: `localeCompare` 정렬 비교 함수 지정 (`S2871`) 및 큐 처리 Promise 예외 처리 보강 (`S9383`).
-    - `src/adapters/antigravity/host-capability-adapter.js`: 조건문 내 Promise 직접 평가를 명시적 boolean `hasAbortSignal`로 분리 (`S6544`).
-    - `src/runtime/observer-scheduler.js`: 마이크로태스크 Promise에 `.catch(reportError)` 및 `void` 명시 (`S9383`).
-    - `src/adapters/antigravity/trigger-controller.js`: `if` 조건문 내 비트 `&` 연산을 안전한 2의 거듭제곱 마스크 판별식으로 교체 (`S1529`).
-  - **유지보수성 (`A`, Code Smell 101건 → 0건)**:
-    - `workbench-ui.js`, `text-tokenizer.js`, `endpoint-validator.js`, `cloud-api.js`, `local-llm.js`, `quick-settings-ui.js`, `host-capability-adapter.js`, `ui-localizer.js`, `host/config-store.js`, `scripts/build-userscript.js`의 ReDoS 위험 정규식(`S8786`) 99건을 모두 선형 `O(n)` 문자열·유계 헬퍼로 전환.
-    - `dom-tokenizer.js`, `text-tokenizer.js`의 `parseInt` 2건을 `Number.parseInt`로 통일 (`S7773`).
-  - **커버리지 및 정적 분석 구성**:
-    - `sonar-project.properties`(`sonar.verbose=false`, `sonar.log.level=INFO`), `.gitignore`(`coverage/`, `.scannerwork/`), `package.json`(`test:coverage`, `sonar`) 추가.
-    - 4개 영역 집중 커버리지 테스트 스위트(`coverage-core-and-translators`, `coverage-host-and-scripts`, `coverage-antigravity-adapters`, `coverage-runtime-and-ui`) 및 `dictionaries-and-ui.test.js` 보강 (**113/113 PASS, 0 skipped; 전체 Coverage 98.2%[라인 99.6% / 분기 94.5% / 신규 99.7%], Duplication 0.0%, Quality Gate PASSED**).
+# v3.2.6 (2026-11-30)
+
+텍스트·패턴 처리 안전성, 빌드 시 구문 검증 방식, 비동기 예외 처리 및 전 계층 단위 테스트 커버리지를 전면 강화한 보안·품질 개선 릴리즈입니다. `v3.2.6` 미만 버전을 사용 중인 사용자에게 업그레이드를 권장합니다.
+
+## 핵심 변경사항
+- 복잡한 패턴 매칭 로직을 선형 시간 문자열 파싱 헬퍼로 전환해 긴 입력이나 예외적 입력에서도 안정적인 처리 성능을 보장합니다.
+- 빌드 검증 단계의 동적 스크립트 구문 검사를 정적 번들러 구문 검증으로 전환했습니다.
+- 비동기 예외 처리, 결정적 정렬 기준 및 전 계층 단위 테스트 커버리지를 대폭 보강했습니다.
+
+## 상세 변경 내역
+
+### 보안 강화
+- 빌드 시 번들 무결성 확인 과정에서 동적 스크립트 평가 대신 번들러 기반 정적 구문 검증을 사용하도록 개선했습니다.
+- 사전·토크나이저·엔드포인트 처리 전반의 복잡한 정규식 패턴을 선형 시간 문자열 헬퍼로 교체해 과도한 백트래킹 위험을 제거했습니다.
+
+### 개선 및 변경
+- 번역 서비스, 옵저버 스케줄러, 호스트 어댑터 및 트리거 제어 전반의 비동기 Promise 예외 처리, 취소 신호 판별, 플래그 검사 및 명시적 문자열 정렬을 개선했습니다.
+- DOM 및 텍스트 토크나이저의 정수 파싱 호출을 표준화했습니다.
+- 코드 커버리지 측정 스크립트와 코어·어댑터·호스트·UI 전 영역의 단위 테스트 스위트를 확충했습니다.
+
+## 호환성 및 전체 변경 이력
+- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Extenra 3.3.0 이상` (`AddonManifest.v3`)
+- **전체 변경 비교**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.5...v3.2.6`
