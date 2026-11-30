@@ -84,7 +84,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.2.11',
+  version = '3.2.12',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -285,6 +285,7 @@ function createTranslatorRuntime({
     const registered = providerRegistry.registerProvider(provider);
     if (registered && registered.id) {
       builtinProviderIds.add(registered.id);
+      providerRegistry.protectProvider(registered.id);
     }
   }
 
