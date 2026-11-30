@@ -21,7 +21,7 @@ test('addon-manifest.v3.json satisfies AddonManifest.v3 API-First + permissions 
   assert.equal(manifest.schemaVersion, 3);
   assert.equal(manifest.apiVersion, 3);
   assert.equal(manifest.pluginId, 'ko-thought-translator');
-  assert.equal(manifest.version, '3.2.7');
+  assert.equal(manifest.version, '3.2.8');
   assert.equal(manifest.trustLevel, 'trusted');
   assert.equal(manifest.compatibility.hostProfile, 'antigravity-desktop');
   assert.deepEqual(manifest.compatibility.hostProfiles, ['antigravity-desktop', 'antigravity-remote-web']);
@@ -265,13 +265,9 @@ test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.
   const pluginJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));
   const manifestV3 = loadSourceAddonManifest(SOURCE_MANIFEST_PATH);
   const { PLUGIN_VERSION, createHostCapabilityAdapter } = require('../../src/index');
-  const bootstrapSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'runtime', 'bootstrap.js'), 'utf8');
-  const capabilitySrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'src', 'adapters', 'antigravity', 'host-capability-adapter.js'),
-    'utf8'
-  );
-  const cliSrc = fs.readFileSync(path.join(REPO_ROOT, 'host', 'cli.js'), 'utf8');
-  const buildSrc = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'build.js'), 'utf8');
+  const { createTranslatorRuntime } = require('../../src/runtime/bootstrap');
+  const { createAntigravityHostAdapter } = require('../../src/adapters/antigravity/host-adapter');
+  const { createDefaultProviderBundle } = require('../../src/adapters/translators/default-providers');
   const bundleHeader = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8').split('\n')[0];
 
   const expected = pkg.version;
@@ -282,16 +278,21 @@ test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.
   assert.equal(manifestV3.version, expected, 'addon-manifest.v3.json version drift');
   assert.equal(PLUGIN_VERSION, expected, 'src/index.js PLUGIN_VERSION drift');
 
-  const bootstrapMatch = bootstrapSrc.match(/\bversion\s*=\s*'([^']+)'/);
-  assert.ok(bootstrapMatch, 'src/runtime/bootstrap.js default version parameter missing');
-  assert.equal(bootstrapMatch[1], expected, 'src/runtime/bootstrap.js default version drift');
+  // Runtime verification of src/runtime/bootstrap.js default `version` parameter
+  const defaultVerRuntime = createTranslatorRuntime({
+    win: {},
+    doc: {},
+    hostAdapter: createAntigravityHostAdapter(),
+    providerBundle: createDefaultProviderBundle(),
+    settings: { enabled: false, provider: 'google-translate' },
+  });
+  try {
+    assert.equal(defaultVerRuntime.getStatus().version, expected, 'src/runtime/bootstrap.js default version drift');
+  } finally {
+    defaultVerRuntime.dispose();
+  }
 
-  const capMatch = capabilitySrc.match(
-    /version:\s*\(rawHostCapability\.meta\s*&&\s*rawHostCapability\.meta\.version\)\s*\|\|\s*'([^']+)'/
-  );
-  assert.ok(capMatch, 'src/adapters/antigravity/host-capability-adapter.js fallback version missing');
-  assert.equal(capMatch[1], expected, 'src/adapters/antigravity/host-capability-adapter.js fallback version drift');
-
+  // Runtime verification of src/adapters/antigravity/host-capability-adapter.js fallback version
   const adaptedNoMetaVer = createHostCapabilityAdapter({
     apiVersion: 3,
     meta: { pluginId: 'ko-thought-translator' },
@@ -307,15 +308,62 @@ test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.
     storage: { get: async () => null, set: async () => {} },
     lifecycle: { onDispose: () => {} },
   });
-  assert.equal(adaptedNoMetaVer.version, expected, 'adapted capability fallback version drift');
+  assert.equal(adaptedNoMetaVer.version, expected, 'host-capability-adapter fallback version drift');
 
-  const cliFallbackMatch = cliSrc.match(/const\s+PKG_VERSION\s*=\s*require\('\.\.\/package\.json'\)\.version\s*\|\|\s*'([^']+)'/);
-  assert.ok(cliFallbackMatch, 'host/cli.js PKG_VERSION fallback missing');
-  assert.equal(cliFallbackMatch[1], expected, 'host/cli.js PKG_VERSION fallback drift');
+  // Runtime verification of host/cli.js fallback PKG_VERSION when package.json omits version
+  const pkgPath = require.resolve('../../package.json');
+  const cliPath = require.resolve('../../host/cli.js');
+  const origPkgCache = require.cache[pkgPath];
+  const origCliCache = require.cache[cliPath];
+  try {
+    require.cache[pkgPath] = { id: pkgPath, filename: pkgPath, loaded: true, exports: {} };
+    delete require.cache[cliPath];
+    const fallbackCli = require('../../host/cli.js');
+    const tmpCliDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-ver-cli-'));
+    try {
+      const status = fallbackCli.buildStatusReport({
+        MANIFEST_PATH: path.join(tmpCliDir, 'manifest.json'),
+        LOADER_SCRIPT_PATH: path.join(tmpCliDir, 'loader.js'),
+        PLUGINS_ROOT_DIR: tmpCliDir,
+        CONFIG_JSON_PATH: path.join(tmpCliDir, 'config.json'),
+        SETTINGS_JSON_PATH: path.join(tmpCliDir, 'settings.json'),
+      });
+      assert.equal(status.version, expected, 'host/cli.js PKG_VERSION fallback drift');
+    } finally {
+      fs.rmSync(tmpCliDir, { recursive: true, force: true });
+    }
+  } finally {
+    if (origPkgCache) require.cache[pkgPath] = origPkgCache;
+    else delete require.cache[pkgPath];
+    if (origCliCache) require.cache[cliPath] = origCliCache;
+    else delete require.cache[cliPath];
+  }
 
-  const buildFallbackMatch = buildSrc.match(/\.version\s*\|\|\s*'([^']+)'/);
-  assert.ok(buildFallbackMatch, 'scripts/build.js PLUGIN_VERSION fallback missing');
-  assert.equal(buildFallbackMatch[1], expected, 'scripts/build.js PLUGIN_VERSION fallback drift');
+  // Runtime verification of scripts/build.js fallback PLUGIN_VERSION when package.json omits version
+  const buildPath = require.resolve('../../scripts/build.js');
+  const origBuildCache = require.cache[buildPath];
+  const origReadFileSync = fs.readFileSync;
+  const resolvedPkgJson = path.resolve(REPO_ROOT, 'package.json');
+  try {
+    fs.readFileSync = (filePath, ...rest) => {
+      if (typeof filePath === 'string' && path.resolve(filePath) === resolvedPkgJson) {
+        return '{}';
+      }
+      return origReadFileSync.call(fs, filePath, ...rest);
+    };
+    delete require.cache[buildPath];
+    const fallbackBuild = require('../../scripts/build.js');
+    fs.readFileSync = origReadFileSync;
+    const fallbackBanner = fallbackBuild.generateBundleSource().split('\n')[0];
+    assert.ok(
+      fallbackBanner.includes(`v${expected} `),
+      `scripts/build.js PLUGIN_VERSION fallback drift: expected v${expected} in "${fallbackBanner}"`
+    );
+  } finally {
+    fs.readFileSync = origReadFileSync;
+    if (origBuildCache) require.cache[buildPath] = origBuildCache;
+    else delete require.cache[buildPath];
+  }
 
   assert.ok(
     bundleHeader.includes(`v${expected} `),
