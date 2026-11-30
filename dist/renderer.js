@@ -1,4 +1,4 @@
-// === Antigravity Korean Thought & UI Translator v3.2.3 (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===
+// === Antigravity Korean Thought & UI Translator v3.2.4 (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===
 "use strict";
 var __agyKoTranslatorBundleExports = (() => {
   var __defProp = Object.defineProperty;
@@ -1721,7 +1721,7 @@ var __agyKoTranslatorBundleExports = (() => {
         providerBundle = null,
         hostCapability = null,
         settings = null,
-        version = "3.2.3",
+        version = "3.2.4",
         fetchFn = null,
         onStatus = null
       } = {}) {
@@ -7342,7 +7342,7 @@ var __agyKoTranslatorBundleExports = (() => {
         const cleanBase = String(validated.baseUrl || "").replace(/\/+$/, "");
         if (validated.protocol === "anthropic") {
           const stripped2 = cleanBase.replace(/\/v1\/messages$/i, "").replace(/\/v1$/i, "");
-          return `${stripped2}/v1/models?limit=100&lifecycle=active`;
+          return `${stripped2}/v1/models?limit=100&lifecycle[]=active`;
         }
         if (validated.protocol === "gemini") {
           const stripped2 = cleanBase.replace(/\/v1beta\/models\/[^/]+(?::[A-Za-z]+)?$/i, "").replace(/\/v1beta\/models$/i, "").replace(/\/v1beta$/i, "");
@@ -8439,7 +8439,7 @@ ${normalizedInput}`, {
           surface,
           pluginId: rawHostCapability.meta && rawHostCapability.meta.pluginId || "ko-thought-translator",
           displayName: rawHostCapability.meta && rawHostCapability.meta.displayName || "ko-thought-translator",
-          version: rawHostCapability.meta && rawHostCapability.meta.version || "3.2.3",
+          version: rawHostCapability.meta && rawHostCapability.meta.version || "3.2.4",
           trustLevel: rawHostCapability.meta && rawHostCapability.meta.trustLevel || "trusted",
           hasSettingsBridge: true,
           secrets: secretsFacade,
@@ -11027,7 +11027,7 @@ ${normalizedInput}`, {
       } = require_host_adapter();
       var { createDefaultProviderBundle } = require_default_providers();
       var { createUserscriptFetch } = require_gm_fetch();
-      var PLUGIN_VERSION = "3.2.3";
+      var PLUGIN_VERSION = "3.2.4";
       function createKoTranslator(options = {}) {
         const adaptedHostCap = createHostCapabilityAdapter(options.hostCapability || null);
         const baseFetch = typeof options.fetchFn === "function" ? options.fetchFn : createUserscriptFetch();
