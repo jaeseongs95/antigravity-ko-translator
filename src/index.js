@@ -143,7 +143,7 @@ function mountIfBrowser(globalScope, hostCapabilityArg = null) {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  // Capture the per-plugin scoped capability handle supplied by antigravity-native-addon-host's
+  // Capture the per-plugin scoped capability handle supplied by Extenra's
   // `(function(addonHost){ ... })(__h)` wrapper when present.
   // eslint-disable-next-line no-undef
   const detectedHostCap = typeof addonHost !== 'undefined' ? addonHost : null;
