@@ -1,17 +1,17 @@
 'use strict';
 
 /**
- * Explicit, Zero-Daemon Addon CLI for `ko-thought-translator` (AddonManifest.v2).
+ * Explicit, Zero-Daemon Addon CLI for `ko-thought-translator` (AddonManifest.v3).
  *
  * Zero `app.asar` mutation: `app.asar` install/rollback belongs solely to
- * `antigravity-native-addon-host` (>= v2.1.0). This CLI manages ONLY this plugin's
+ * Extenra (`>= v3.3.0`). This CLI manages ONLY this plugin's
  * manifest registration in `<appDir>/addons.d/ko-thought-translator.json` and isolated settings.
  *
  * Commands:
  *   --status     Read-only JSON status report (0 file mutations)
- *   --install    Register `addons.d/ko-thought-translator.json` (AddonManifest.v2) and initialize missing settings
+ *   --install    Register `addons.d/ko-thought-translator.json` (AddonManifest.v3) and initialize missing settings
  *   --uninstall  Unregister manifest & clean `ko_translator_settings.json`
- *   --rollback   Unregister this plugin's manifest & settings (delegates `app.asar` rollback to addon-host)
+ *   --rollback   Unregister this plugin's manifest & settings (delegates `app.asar` rollback to Extenra addon-host)
  */
 
 const fs = require('node:fs');
@@ -33,7 +33,7 @@ const {
   unregisterAddonManifest,
 } = require('./addon-registry');
 
-const PKG_VERSION = require('../package.json').version || '3.2.0';
+const PKG_VERSION = require('../package.json').version || '3.2.2';
 const MIN_REQUIRED_HOST_VERSION = '3.3.0';
 const HOST_INSTALL_HINT =
   'Install/upgrade Extenra (>= v3.3.0) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
@@ -154,7 +154,7 @@ async function runCli(argv = process.argv.slice(2), pathOverrides = null, profil
       status: 'MANIFEST_REMOVED_HOST_PRESERVED',
       manifestRemoved,
       settingsRemoved,
-      note: 'To roll back app.asar itself, run `addon-host --rollback` in antigravity-native-addon-host.',
+      note: 'To roll back app.asar itself, run `addon-host --rollback` in Extenra.',
     };
     process.stdout.write(JSON.stringify(out, null, 2) + '\n');
     return out;
