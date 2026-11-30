@@ -1,40 +1,53 @@
-# `antigravity-ko-translator` v2.1.0 — AddonManifest.v2 Desktop Architecture (`docs/ARCHITECTURE.md`)
+# `antigravity-ko-translator` v3.2.2 — `AddonManifest.v3` API-First Architecture (`docs/ARCHITECTURE.md`)
 
 ## 1. Overview & Design Principles
 
-`antigravity-ko-translator` `v2.1.0` is a **Desktop Native App–only**, **renderer-only** Korean translation plugin hosted by **`antigravity-native-addon-host` (`>= v2.1.0`)** under the **`AddonManifest.v2`** contract. Remote Control web support is intentionally excluded from this repository (handled separately by `antigravity-remote-plugin`).
+`antigravity-ko-translator` `v3.2.2` is a **renderer-only** (`capabilities: ["renderer"]`) Korean Thinking & static UI localization plugin hosted by **[Extenra](https://github.com/jaeseongs95/extenra) (`>= v3.3.0`)** under the **`AddonManifest.v3`** API-First contract. It supports both **Antigravity Desktop (`antigravity-desktop`)** and **Antigravity Remote Web (`antigravity-remote-web`)** from a single deterministic browser bundle (`dist/renderer.js`) with zero `app.asar` direct patching, zero `mainHook`, zero Sidecar `AUX_PANE`, and zero `hooks.json`.
 
-```
-+-----------------------------------------------------------------------------+
-| Antigravity Desktop Native App + antigravity-native-addon-host (>= v2.1.1)  |
-|                                                                             |
-|  1) Renderer (Isolated World 998) — dist/renderer.js (IIFE)                 |
-|     - Closure-scoped `addonHost` (ZERO window.__agyKoTranslator)            |
-|     - Statusbar engine button (`window.statusbarAddons.register`)           |
-|       · Click: opens Shadow DOM Quick Settings Modal (`addonHost.openModal`)|
-|       · Shift+click: instant Google Translate <-> Local LLM toggle          |
-|     - Consumes host `settingsBridge`: `getSettings()`, `onSettingsChange()`,|
-|       and trusted `saveSettings()`                                          |
-|     - `localStorage` restricted strictly to translation cache ONLY          |
-|     - Respects `addonHost.isElementInsideIgnored()` across Shadow DOM       |
-|                                                                             |
-|  2) Host Confined `settingsBridge` (owned by antigravity-native-addon-host) |
-|     - Zero plugin `mainHook` code, zero Sidecar AUX_PANE                    |
-|     - Atomic confined read/write/watch on `ko_translator_settings.json`     |
-|     - Immediate multi-window snapshot broadcast on save                     |
-+-----------------------------------------------------------------------------+
+```text
++---------------------------------------------------------------------------------+
+| Antigravity Desktop & Remote Web + Extenra (>= v3.3.0, AddonManifest.v3)        |
+|                                                                                 |
+|  1) Renderer Bundle — dist/renderer.js (esbuild IIFE, World 998 / Remote Web)   |
+|     - Composition Root (`src/index.js`) closure-scoped under AddonContextV3 /   |
+|       addonHost (ZERO mutable `window.__agyKoTranslator` in host mode)          |
+|     - `host-capability-adapter.js`: wraps Extenra `AddonContextV3`              |
+|       · `ui.registerStatusItem`, `ui.registerSettingsPage`, `ui.registerCommand`|
+|       · `ui.openModal` (`ko-translator.quick-settings-modal`, `shadow: true`)   |
+|       · `ctx.secrets` (`allowRead: false`) + `net.fetch({ secretHeaders })`     |
+|       · `dom.isElementInsideIgnored()` across Shadow DOM                        |
+|       · `settingsBridge` / `ctx.storage` + `lifecycle.onDispose`                |
+|     - 3 Built-in Translation Engines + Custom HTTP Providers:                   |
+|       · `google-translate` (HTTPS, Userscript `gm-fetch.js` CSP/CORS resilient) |
+|       · `local-llm` (Ollama / OpenAI-compatible loopback 127.0.0.1:11434)       |
+|       · `cloud-api` (OpenAI, Anthropic, Gemini, OpenAI-compatible + live        |
+|         `/models` active-only discovery, zero hardcoded model presets)          |
+|     - Read-Only DOM Overlay (`ui-localizer`, `thinking-translator`,             |
+|       `trigger-controller`, `dom-tokenizer`) respecting all 11 D-0042 selectors |
+|     - `localStorage` strictly confined to translation cache ONLY (`storage-port`)|
+|                                                                                 |
+|  2) Host Manifest Registry & Isolated Settings Store (`host/*`)                 |
+|     - `addon-manifest.v3.json` (`schemaVersion: 3`, `apiVersion: 3`,            |
+|       `minHostVersion: "3.3.0"`, `permissions.secrets.allowRead: false`)        |
+|     - Fail-closed `proper-lockfile` + atomic rename `ko_translator_settings.json`|
+|     - Plaintext API keys strictly rejected from `ko_translator_settings.json`   |
++---------------------------------------------------------------------------------+
 ```
 
-### Strict Zero-Interference & Security Invariants (`test/unit/architecture-boundaries.test.js`)
-1. **Zero `app.asar` Access & Zero `mainHook`**: `host/main-hook.js` and `dist/main-hook.js` are deleted. Only `antigravity-native-addon-host` owns `app.asar` and read-only `settingsBridge` file watching.
-2. **`src/core/*`**: Pure domain logic (`disposable-registry`, `dictionary-port`, `text-tokenizer`, `provider-registry`, `translation-service`). Zero `window`, `document`, `Node`, `localStorage`, `fetch`, or vendor Antigravity imports.
-3. **`src/adapters/*`**:
-   - `storage-port.js`: strictly confines `window.localStorage` to `STORAGE_KEYS.cache`; ignores all security-sensitive settings keys.
-   - `custom-provider.js`: defense-in-depth rejection of secret headers (`Authorization`, `X-API-Key`, etc.) and secret query parameters.
-   - `ui-localizer.js`, `trigger-controller.js`, `thinking-translator.js`: integrate `addonHost.isElementInsideIgnored()` across Shadow DOM boundaries plus `[data-addon-host-owner]`, `[data-addon-host-slot]`, `[data-addon-host-no-translate]`.
-4. **`src/runtime/*` & `src/index.js`**: Vendor-neutral runtime subscribing to `addonHost.getSettings()` / `addonHost.onSettingsChange()` / `addonHost.saveSettings()` with fail-closed `missing`/`error` handling and zero mutable `window.*` exposure under `addonHost`.
-5. **In-App Statusbar & Shadow DOM Quick Settings (`src/adapters/antigravity/quick-settings-ui.js`)**: Registers live statusbar button (`번역:구글` / `번역:LLM` / `번역:꺼짐`, `Shift+click` instant toggle) via `window.statusbarAddons.register`, and mounts an isolated Shadow DOM Quick Settings Modal via `addonHost.openModal('ko-translator.quick-settings-modal', { shadow: true })` (legacy Sidecar AUX_PANE removed).
-6. **Isolated Host Layer (`addon-manifest.v2.json`, `host/*`, `scripts/build.js`)**:
-   - Single deterministic renderer bundle `dist/renderer.js` (`scripts/build.js --check`).
-   - Zero `hooks.json`, zero standalone watcher daemons, zero writes to Antigravity host internal storage or `config.json`.
-   - `host/addon-registry.js` enforces `AddonManifest.v2` (`schemaVersion: 2`, `trustLevel: "trusted"`, `settingsBridge`, `shadow: false` on `document-transform`, zero `mainHook`) and `<pluginsRoot>/<pluginId>` realpath containment.
+## 2. Hexagonal Layer Structure
+
+| Layer | Directory / Files | Responsibility |
+| --- | --- | --- |
+| **Core Domain** | `src/core/{disposable-registry,dictionary-port,provider-registry,text-tokenizer,translation-service}.js` | Pure vendor- and DOM-independent domain logic: LIFO disposal, dictionary port, provider normalization, multi-backtick/CLI/path token protection (`⟦C0⟧`/`⟦T0⟧`), Korean particle normalization, quality guards (Kana/Hanja/leaked token rejection), and cache epoch invalidation. |
+| **Translator Adapters** | `src/adapters/translators/{google-translate,local-llm,cloud-api,custom-provider,default-providers,endpoint-validator,gm-fetch}.js` | Built-in and custom translation engines, `ipaddr.js` SSRF/loopback/HTTPS validation, Extenra `ctx.secrets` + `secretHeaders` cloud requests, live vendor `/models` fetching with active-only filtering, OpenAI reasoning compatibility (`max_completion_tokens`), and Userscript `GM_xmlhttpRequest` transport. |
+| **Antigravity UI & Capability Adapters** | `src/adapters/antigravity/{host-adapter,host-capability-adapter,ui-localizer,thinking-translator,trigger-controller,dom-tokenizer,quick-settings-ui,storage-port,dictionaries/*}.js` | `AddonContextV3` capability adapter (with v2/standalone fallback), read-only Thinking overlay (`.cursor-edit` → `.agy-ko-thought-wrap`), React-preserving trigger labels, workbench static UI dictionary, D-0042 & Shadow DOM exclusion guards, cache-only `StoragePort`, and 4-switch Shadow DOM Quick Settings Modal (`role="switch"`, zero `innerHTML`). |
+| **Vendor-Neutral Runtime** | `src/runtime/{bootstrap,observer-scheduler}.js`, `src/index.js` | Runtime lifecycle, `MutationObserver` coalescing, session-switch `.no-animations` cleanup, fail-closed Desktop missing/corrupted settings handling, and Remote Web first-boot default resolution. |
+| **Host CLI & Build** | `addon-manifest.v3.json`, `plugin.json`, `host/{addon-registry,config-store,paths,cli,profiles/antigravity}.js`, `scripts/{build,ensure_ko_thought_patch}.js` | Manifest contract validation (path confinement, DOS device names, reserved filenames, `mainHook`/`restricted` guards), atomic locked settings store, read-only `--status` CLI, and deterministic `esbuild` single-bundle builder. |
+
+## 3. Security, Isolation & Quality Invariants
+
+1. **Zero `app.asar` Access, Zero `mainHook`, Zero Sidecar, Zero `hooks.json`**: Enforced continuously by `test/unit/architecture-boundaries.test.js`. All host patching belongs exclusively to Extenra (`addon-host`).
+2. **Strict Hexagonal & DIP Boundaries**: `src/core/` has zero `document`, `window`, or vendor imports; `src/runtime/` and `host/addon-registry.js` contain zero hardcoded vendor literals.
+3. **Zero-Plaintext API Keys (`ctx.secrets`)**: `addon-manifest.v3.json` declares `permissions.secrets: { maxKeys: 8, maxBytes: 16384, allowRead: false }`. Outbound cloud API calls use `net.fetch({ secretHeaders })` so plaintext keys never touch `ko_translator_settings.json`, `localStorage`, or renderer settings snapshots; error diagnostics redact secret token patterns (`[REDACTED]`).
+4. **Zero-Sink & Shadow DOM Protection**: Zero `innerHTML` or `eval` usage (passes Extenra MV3 / Trusted Types Acorn AST checks). Code viewers, diff lines (all 11 D-0042 selectors), `data-line-*`/`data-diff-*`/`data-file-uri`, `.font-mono`, terminals, inputs, assistant bodies, `[data-addon-host-ignore]`, and `isElementInsideIgnored()` are strictly excluded from static UI localization.
+5. **Fail-Closed Persistence & Deterministic Build**: Missing Desktop settings or corrupted settings on any surface fail closed (`enabled: false`, `provider: null`, 0 external calls). `npm run build:check` guarantees deterministic byte parity for `dist/renderer.js`, and `test/unit/addon-manifest.test.js` enforces version parity across manifests, runtime, CLI, and bundle banner.

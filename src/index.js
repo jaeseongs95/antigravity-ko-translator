@@ -1,14 +1,14 @@
 'use strict';
 
 /**
- * Clean-Slate Composition Root for Antigravity Desktop Korean Thought & UI Translator (v2.1.0).
+ * Clean-Slate Composition Root for Antigravity Desktop & Remote Web Korean Thought & UI Translator (AddonManifest.v3).
  *
- * Security Invariant (V2 — World 998 Isolation):
- * - When executed inside `antigravity-native-addon-host` (`addonHost` capability handle present),
+ * Security Invariant (World 998 & Remote Web Isolation):
+ * - When executed inside Extenra (`AddonContextV3` / `addonHost` capability handle present),
  *   the runtime instance is strictly closure-scoped: ZERO mutable globals (`window.__agyKoTranslator`
  *   / `window.__agyCreateKoTranslator`) are exposed on shared World 998 `window`, and settings come
- *   exclusively from `addonHost.getSettings()` / `addonHost.onSettingsChange(...)`.
- * - Standalone browser/VM invocations without `addonHost` retain `window.__agyCreateKoTranslator`
+ *   exclusively from `settingsBridge` / `ctx.storage`.
+ * - Standalone browser/VM invocations without a host handle retain `window.__agyCreateKoTranslator`
  *   and `window.__agyKoTranslator` for isolated tests.
  */
 
@@ -30,7 +30,7 @@ const {
 const { createDefaultProviderBundle } = require('./adapters/translators/default-providers');
 const { createUserscriptFetch } = require('./adapters/translators/gm-fetch');
 
-const PLUGIN_VERSION = '3.2.0';
+const PLUGIN_VERSION = '3.2.2';
 
 function createKoTranslator(options = {}) {
   const adaptedHostCap = createHostCapabilityAdapter(options.hostCapability || null);
