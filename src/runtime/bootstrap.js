@@ -84,7 +84,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.2.8',
+  version = '3.2.9',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -402,6 +402,8 @@ function createTranslatorRuntime({
   });
 
   let scheduler = null;
+  let cachedOverlayCss = null;
+  let hostStyleInjected = false;
 
   function emitStatus() {
     if (typeof onStatus !== 'function' && statusListeners.size === 0) return;
@@ -428,10 +430,15 @@ function createTranslatorRuntime({
 
   function ensureStyleElement() {
     if (disposed || !targetDoc || !hostAdapter.styleId) return;
-    const cssText = typeof hostAdapter.buildOverlayCss === 'function' ? hostAdapter.buildOverlayCss() : '';
-    if (!cssText) return;
+    if (cachedOverlayCss === null) {
+      cachedOverlayCss = typeof hostAdapter.buildOverlayCss === 'function' ? hostAdapter.buildOverlayCss() : '';
+    }
+    if (!cachedOverlayCss) return;
     if (hostCapability && typeof hostCapability.injectStyle === 'function') {
-      hostCapability.injectStyle(hostAdapter.styleId, cssText);
+      if (!hostStyleInjected) {
+        hostCapability.injectStyle(hostAdapter.styleId, cachedOverlayCss);
+        hostStyleInjected = true;
+      }
       return;
     }
     const existing = targetDoc.getElementById && targetDoc.getElementById(hostAdapter.styleId);
@@ -440,7 +447,7 @@ function createTranslatorRuntime({
     if (!parent || typeof targetDoc.createElement !== 'function') return;
     const styleEl = targetDoc.createElement('style');
     styleEl.id = hostAdapter.styleId;
-    styleEl.textContent = cssText;
+    styleEl.textContent = cachedOverlayCss;
     parent.appendChild(styleEl);
   }
 
@@ -458,7 +465,7 @@ function createTranslatorRuntime({
       ensureStyleElement();
       triggerController.scanTriggerButtonsSync(false);
       if (state.translateThinking) {
-        thinkingTranslator.scanThoughtBlocks();
+        thinkingTranslator.scanThoughtBlocks({ skipTriggerScan: true });
       } else {
         restoreThoughtBlocks();
       }
@@ -739,6 +746,7 @@ function createTranslatorRuntime({
         hostCapability.removeStyle(hostAdapter.styleId);
       } catch (_err) {}
     }
+    hostStyleInjected = false;
     const styleEl = hostAdapter.styleId && targetDoc.getElementById && targetDoc.getElementById(hostAdapter.styleId);
     if (styleEl && typeof styleEl.remove === 'function') {
       styleEl.remove();

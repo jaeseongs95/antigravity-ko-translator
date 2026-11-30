@@ -48,6 +48,8 @@ function createDictionaryCatalog({ exactEntries = [], patternMatcher = null, max
 
   const patternCache = new Map();
 
+  const lruThreshold = Math.max(1, Math.floor(cap / 2));
+
   function setPatternCache(key, value) {
     if (patternCache.has(key)) {
       patternCache.delete(key);
@@ -64,12 +66,18 @@ function createDictionaryCatalog({ exactEntries = [], patternMatcher = null, max
     if (typeof rawText !== 'string' || !rawText) return null;
     const trimmed = rawText.trim();
     if (!trimmed) return null;
-    if (exactMap.has(trimmed)) {
-      return exactMap.get(trimmed);
+    const exact = exactMap.get(trimmed);
+    if (exact !== undefined) {
+      return exact;
     }
     if (!patternMatcher) return null;
     if (patternCache.has(trimmed)) {
-      return patternCache.get(trimmed);
+      const hit = patternCache.get(trimmed);
+      if (patternCache.size >= lruThreshold) {
+        patternCache.delete(trimmed);
+        patternCache.set(trimmed, hit);
+      }
+      return hit;
     }
     const matched = patternMatcher(trimmed);
     const resolved = typeof matched === 'string' && matched ? matched : null;

@@ -15,7 +15,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const SRC_ROOT = path.join(REPO_ROOT, 'src');
 const ENTRY_FILE = path.join(SRC_ROOT, 'index.js');
 const OUTPUT_BUNDLE_REL_PATH = 'dist/renderer.js';
-const PLUGIN_VERSION = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version || '3.2.8';
+const PLUGIN_VERSION = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version || '3.2.9';
 
 function generateBundleSource(entryAbs = ENTRY_FILE) {
   const result = esbuild.buildSync({
@@ -26,7 +26,7 @@ function generateBundleSource(entryAbs = ENTRY_FILE) {
     format: 'iife',
     globalName: '__agyKoTranslatorBundleExports',
     write: false,
-    minify: false,
+    minify: true,
     keepNames: true,
     charset: 'utf8',
     legalComments: 'none',

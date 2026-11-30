@@ -228,3 +228,23 @@ test('DomTokenizer (Rev6-F4 #2): nested <a href="..."><code>foo.js</code></a> to
   assert.equal(restoredAnchors[0].getAttribute('href'), 'https://example.com/docs');
   assert.equal(restoredAnchors[0].childNodes[0].tagName, 'CODE');
 });
+
+test('DomTokenizer (v3.2.9): plain paragraph without inline code/links takes zero-clone fast path', () => {
+  const { doc } = createMiniDom();
+  const p = doc.createElement('p');
+  p.appendChild(doc.createTextNode('Checking plain reasoning text without inline code elements.'));
+
+  let cloneCalls = 0;
+  const origClone = p.cloneNode.bind(p);
+  p.cloneNode = (deep) => {
+    cloneCalls += 1;
+    return origClone(deep);
+  };
+  p.querySelector = () => null;
+
+  const result = tokenizeBlockElement(p, doc);
+  assert.equal(cloneCalls, 0, 'plain paragraph with no protected inline elements must skip cloneNode(true)');
+  assert.equal(result.skipTranslation, false);
+  assert.deepEqual(result.savedNodes, []);
+  assert.equal(result.tokenizedText, 'Checking plain reasoning text without inline code elements.');
+});

@@ -10,7 +10,8 @@
 
 function extractTriggerSpanRawText(origSpan) {
   if (!origSpan) return '';
-  if (typeof origSpan.querySelector === 'function' && origSpan.querySelector('[data-slot-out]')) {
+  const hasChildElements = origSpan.children ? origSpan.children.length > 0 : true;
+  if (hasChildElements && typeof origSpan.querySelector === 'function' && origSpan.querySelector('[data-slot-out]')) {
     const clone = origSpan.cloneNode(true);
     if (typeof clone.querySelectorAll === 'function') {
       clone.querySelectorAll('[data-slot-out]').forEach((el) => el.remove());
@@ -20,21 +21,29 @@ function extractTriggerSpanRawText(origSpan) {
   return String(origSpan.textContent || '').trim();
 }
 
-function isElementInLatestTurn(btn, doc, NodeCtor) {
+function isElementInLatestTurn(btn, doc, NodeCtor, latestCtx = null) {
   if (!btn || !doc) return false;
-  if (typeof doc.querySelector === 'function') {
-    const latestTurnEl = doc.querySelector('[data-turn-content="latest"]');
-    if (latestTurnEl && typeof latestTurnEl.contains === 'function') {
-      return Boolean(latestTurnEl.contains(btn));
-    }
+  const latestTurnEl =
+    latestCtx && Object.prototype.hasOwnProperty.call(latestCtx, 'latestTurnEl')
+      ? latestCtx.latestTurnEl
+      : typeof doc.querySelector === 'function'
+        ? doc.querySelector('[data-turn-content="latest"]')
+        : null;
+  if (latestTurnEl && typeof latestTurnEl.contains === 'function') {
+    return Boolean(latestTurnEl.contains(btn));
   }
   if (
-    typeof doc.querySelectorAll === 'function' &&
     typeof btn.compareDocumentPosition === 'function' &&
     NodeCtor &&
     typeof NodeCtor.DOCUMENT_POSITION_FOLLOWING === 'number'
   ) {
-    const userBubbles = doc.querySelectorAll('[data-testid="user-message-bubble"]');
+    const userBubbles =
+      latestCtx && Array.isArray(latestCtx.userBubbles)
+        ? latestCtx.userBubbles
+        : typeof doc.querySelectorAll === 'function'
+          ? doc.querySelectorAll('[data-testid="user-message-bubble"]')
+          : null;
+    if (!userBubbles) return false;
     const followingMask = NodeCtor.DOCUMENT_POSITION_FOLLOWING;
     for (const ub of userBubbles) {
       if (ub && followingMask > 0 && Math.floor(btn.compareDocumentPosition(ub) / followingMask) % 2 === 1) {
@@ -44,6 +53,37 @@ function isElementInLatestTurn(btn, doc, NodeCtor) {
     return true;
   }
   return false;
+}
+
+function findDirectTriggerSpans(btn) {
+  let origSpan = null;
+  let koSpan = null;
+  const children = btn.children;
+  if (children && typeof children.length === 'number') {
+    for (let i = 0; i < children.length; i++) {
+      const ch = children[i];
+      if (!ch || ch.tagName !== 'SPAN') continue;
+      const isKo = Boolean(ch.classList && ch.classList.contains('agy-ko-trigger-label'));
+      if (isKo) {
+        if (!koSpan) koSpan = ch;
+      } else if (!origSpan) {
+        origSpan = ch;
+      }
+      if (origSpan && koSpan) break;
+    }
+    if (origSpan || koSpan) return { origSpan, koSpan };
+  }
+  const spans = Array.from(btn.querySelectorAll(':scope > span'));
+  for (let i = 0; i < spans.length; i++) {
+    const s = spans[i];
+    const isKo = Boolean(s.classList && s.classList.contains('agy-ko-trigger-label'));
+    if (isKo) {
+      if (!koSpan) koSpan = s;
+    } else if (!origSpan) {
+      origSpan = s;
+    }
+  }
+  return { origSpan, koSpan };
 }
 
 const BASE_TRIGGER_NO_TRANSLATE_SELECTOR =
@@ -105,12 +145,24 @@ function createAntigravityTriggerController({
   function processTriggerButton(btn) {
     if (!btn || !doc || typeof btn.querySelectorAll !== 'function') return;
     if (isInsideNoTranslateSubtree(btn)) return;
-    const spans = Array.from(btn.querySelectorAll(':scope > span'));
-    const origSpan = spans.find((s) => !s.classList || !s.classList.contains('agy-ko-trigger-label'));
+    const { origSpan, koSpan: existingKoSpan } = findDirectTriggerSpans(btn);
     if (!origSpan) return;
 
     const liveText = extractTriggerSpanRawText(origSpan);
     const rawText = liveText || String(origSpan.__agyOrigLabelText || '').trim();
+    if (!rawText) return;
+
+    const expectedKoClass = (origSpan.className ? `${origSpan.className} ` : '') + 'agy-ko-trigger-label';
+    if (
+      existingKoSpan &&
+      existingKoSpan.__lastRawText === rawText &&
+      existingKoSpan.className === expectedKoClass &&
+      origSpan.getAttribute('data-agy-orig-label') === '1' &&
+      (!origSpan.style || origSpan.style.display === 'none')
+    ) {
+      return;
+    }
+
     const koText = translateSync(rawText);
     if (!koText) return;
 
@@ -122,8 +174,7 @@ function createAntigravityTriggerController({
       origSpan.style.display = 'none';
     }
 
-    const expectedKoClass = (origSpan.className ? `${origSpan.className} ` : '') + 'agy-ko-trigger-label';
-    let koSpan = spans.find((s) => s.classList && s.classList.contains('agy-ko-trigger-label'));
+    let koSpan = existingKoSpan;
     if (!koSpan) {
       koSpan = doc.createElement('span');
       koSpan.className = expectedKoClass;
@@ -204,20 +255,31 @@ function createAntigravityTriggerController({
     syncShowThinkingDomAttribute();
     const showThinking = Boolean(getShowThinkingEnabled());
 
-    const workedBtns = Array.from(doc.querySelectorAll('button[data-testid="worked-for-collapsible"]'));
-    for (const btn of workedBtns) {
-      processTriggerButton(btn);
+    const staticTriggerBtns = doc.querySelectorAll(
+      'button[data-testid="worked-for-collapsible"], ' +
+        'button[data-testid="tool-group-collapsible"], ' +
+        '[data-testid="side-question-answer"] button[aria-expanded]'
+    );
+    for (let i = 0; i < staticTriggerBtns.length; i++) {
+      processTriggerButton(staticTriggerBtns[i]);
     }
 
-    const toolGroupBtns = Array.from(doc.querySelectorAll('button[data-testid="tool-group-collapsible"]'));
-    for (const btn of toolGroupBtns) {
-      processTriggerButton(btn);
+    const thinkingBtns = doc.querySelectorAll('button[data-testid="thinking-collapsible-trigger"]');
+    let activeLatestThinkingBtn = null;
+    if (thinkingBtns.length > 0) {
+      const latestTurnEl =
+        typeof doc.querySelector === 'function' ? doc.querySelector('[data-turn-content="latest"]') : null;
+      const latestCtx = {
+        latestTurnEl,
+        userBubbles: latestTurnEl ? null : Array.from(doc.querySelectorAll('[data-testid="user-message-bubble"]')),
+      };
+      for (let i = thinkingBtns.length - 1; i >= 0; i--) {
+        if (isElementInLatestTurn(thinkingBtns[i], doc, NodeCtor, latestCtx)) {
+          activeLatestThinkingBtn = thinkingBtns[i];
+          break;
+        }
+      }
     }
-
-    const thinkingBtns = Array.from(doc.querySelectorAll('button[data-testid="thinking-collapsible-trigger"]'));
-    const latestTurnThinkingBtns = thinkingBtns.filter((b) => isElementInLatestTurn(b, doc, NodeCtor));
-    const activeLatestThinkingBtn =
-      latestTurnThinkingBtns.length > 0 ? latestTurnThinkingBtns[latestTurnThinkingBtns.length - 1] : null;
     for (let i = 0; i < thinkingBtns.length; i++) {
       const btn = thinkingBtns[i];
       processTriggerButton(btn);
@@ -229,13 +291,6 @@ function createAntigravityTriggerController({
       } else if (!showThinking && btn.getAttribute('aria-expanded') === 'true') {
         collapseIfNeeded(btn);
       }
-    }
-
-    const sideQuestionBtns = Array.from(
-      doc.querySelectorAll('[data-testid="side-question-answer"] button[aria-expanded]')
-    );
-    for (const btn of sideQuestionBtns) {
-      processTriggerButton(btn);
     }
   }
 

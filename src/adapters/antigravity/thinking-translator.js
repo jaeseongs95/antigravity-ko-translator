@@ -106,6 +106,7 @@ function createAntigravityThinkingTranslator({
     }
     delete el.__agyLastSnapshot;
     delete el.__agyPendingSnapshot;
+    delete el.__agyNoEnglishSnapshot;
     const wrap = el.querySelector && el.querySelector(':scope > .agy-ko-thought-wrap');
     if (wrap) wrap.remove();
     if (typeof el.removeAttribute === 'function') {
@@ -142,7 +143,7 @@ function createAntigravityThinkingTranslator({
     return Boolean(el.closest(noTranslateSelector));
   }
 
-  function processCursorEdit(cursorEdit, triggerBtn = null) {
+  function processCursorEdit(cursorEdit, triggerBtn = null, { triggerAlreadyScanned = false } = {}) {
     if (!cursorEdit || !doc) return;
     if (isInsideNoTranslateSubtree(cursorEdit)) return;
     if (!getTranslateThinkingEnabled()) {
@@ -152,28 +153,47 @@ function createAntigravityThinkingTranslator({
       ) {
         resetThoughtHost(cursorEdit);
       }
-      if (triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
+      if (!triggerAlreadyScanned && triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
       return;
     }
 
-    const origContainer = Array.from(cursorEdit.children || []).find(
-      (ch) => ch.tagName === 'DIV' && (!ch.classList || !ch.classList.contains('agy-ko-thought-wrap'))
-    );
+    let origContainer = null;
+    const hostChildren = cursorEdit.children || [];
+    for (let i = 0; i < hostChildren.length; i++) {
+      const ch = hostChildren[i];
+      if (ch && ch.tagName === 'DIV' && (!ch.classList || !ch.classList.contains('agy-ko-thought-wrap'))) {
+        origContainer = ch;
+        break;
+      }
+    }
     if (!origContainer) return;
 
-    const blockChildren = Array.from(origContainer.children || []).filter(
-      (el) => el.tagName !== 'STYLE' && el.tagName !== 'SCRIPT'
-    );
+    const blockChildren = [];
+    const snapshotParts = [];
+    const containerChildren = origContainer.children || [];
+    for (let i = 0; i < containerChildren.length; i++) {
+      const el = containerChildren[i];
+      if (!el || el.tagName === 'STYLE' || el.tagName === 'SCRIPT') continue;
+      blockChildren.push(el);
+      const part = String(el.textContent || '').trim();
+      if (part) snapshotParts.push(part);
+    }
 
     const rawSnapshot = (
-      blockChildren.length > 0
-        ? blockChildren
-            .map((ch) => String(ch.textContent || '').trim())
-            .filter(Boolean)
-            .join('\n\n')
-        : String(origContainer.textContent || '').trim()
+      blockChildren.length > 0 ? snapshotParts.join('\n\n') : String(origContainer.textContent || '').trim()
     ).trim();
     if (!rawSnapshot) return;
+
+    // Fast path: skip expensive language/code-block detection when the snapshot is unchanged.
+    if (
+      (cursorEdit.__agyLastSnapshot === rawSnapshot &&
+        (cursorEdit.getAttribute('data-agy-ko-ready') === '1' ||
+          cursorEdit.__agyNoEnglishSnapshot === rawSnapshot)) ||
+      cursorEdit.__agyPendingSnapshot === rawSnapshot
+    ) {
+      if (!triggerAlreadyScanned && triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
+      return;
+    }
 
     const hasEnglishBlock =
       blockChildren.length > 0
@@ -183,17 +203,11 @@ function createAntigravityThinkingTranslator({
     if (!hasEnglishBlock) {
       resetThoughtHost(cursorEdit);
       cursorEdit.__agyLastSnapshot = rawSnapshot;
+      cursorEdit.__agyNoEnglishSnapshot = rawSnapshot;
       if (triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
       return;
     }
-
-    if (
-      (cursorEdit.__agyLastSnapshot === rawSnapshot && cursorEdit.getAttribute('data-agy-ko-ready') === '1') ||
-      cursorEdit.__agyPendingSnapshot === rawSnapshot
-    ) {
-      if (triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
-      return;
-    }
+    delete cursorEdit.__agyNoEnglishSnapshot;
 
     if (cursorEdit.__agyAbortCtrl) {
       try {
@@ -484,19 +498,21 @@ function createAntigravityThinkingTranslator({
     }
   }
 
-  function scanThoughtBlocks() {
+  function scanThoughtBlocks(options = null) {
     if (!doc || typeof doc.querySelectorAll !== 'function') return;
-    if (triggerController) {
+    const skipTriggerScan = Boolean(options && typeof options === 'object' && options.skipTriggerScan);
+    if (!skipTriggerScan && triggerController) {
       triggerController.scanTriggerButtonsSync();
     }
     const allCursorEdits = doc.querySelectorAll('.cursor-edit');
+    const triggerAlreadyScanned = Boolean(triggerController);
     for (const cursorEdit of allCursorEdits) {
       const container =
         (typeof cursorEdit.closest === 'function' && cursorEdit.closest('.relative')) || cursorEdit.parentElement;
       const btn = container
         ? container.querySelector('button[data-testid="thinking-collapsible-trigger"]')
         : null;
-      processCursorEdit(cursorEdit, btn);
+      processCursorEdit(cursorEdit, btn, { triggerAlreadyScanned });
     }
     scanSideQuestionAndBrowserSubagentThoughts();
     if (typeof onTriggerPretranslate === 'function') {
@@ -525,6 +541,7 @@ function createAntigravityThinkingTranslator({
         }
         delete el.__agyLastSnapshot;
         delete el.__agyPendingSnapshot;
+        delete el.__agyNoEnglishSnapshot;
         const wrap = el.querySelector && el.querySelector(':scope > .agy-ko-thought-wrap');
         if (wrap) {
           Array.from(wrap.children || []).forEach((ch) => ch.removeAttribute('data-agy-src'));

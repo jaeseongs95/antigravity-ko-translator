@@ -1,8 +1,16 @@
-# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.8`)
+# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.9`)
 
-[한국어 README](./README.ko.md) | [Release Notes (`v3.2.8` EN/KO)](./RELEASE_NOTES_v3.2.8.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
+[한국어 README](./README.ko.md) | [Release Notes (`v3.2.9` EN/KO)](./RELEASE_NOTES_v3.2.9.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
 
 Clean-slate, renderer-only Korean localization plugin for **Antigravity 2.0 Desktop Native App & Remote Web (`antigravity.google.com/r/...`)**, built for **[Extenra](https://github.com/jaeseongs95/extenra) `v3.3.0+`** under the **`AddonManifest.v3`** API-First architecture (zero `mainHook`, zero `app.asar` direct patching, zero Sidecar `AUX_PANE`, Desktop & Remote Web parity via `AddonContextV3`).
+
+### Highlights in v3.2.9
+- **End-to-End Runtime, DOM, Dictionary, Network & Bundle Optimization**:
+  - **Bundle size -44.7%**: Enabled deterministic `esbuild` minification (`keepNames: true`), reducing `dist/renderer.js` from `540.5 KB` to `~298.7 KB` with `0` Extenra AST violations.
+  - **4.2× faster UI localization steady-state scans**: Cheap-first ordering, per-pass parent exclusion memoization, TreeWalker tag/no-attribute fast pruning, and `localizeAttributesInRoot` pre-lookup skipping.
+  - **4.9× faster pattern-miss / 2.8× faster pattern-hit dictionary matching**: Pure-Korean fast-reject guard, digit/first-character dispatch, `Map` O(1) tool-clause lookup, precompiled regex constants, and LRU promotion in `dictionary-port`.
+  - **10.7× faster plain-paragraph DOM tokenization**: Zero-clone fast-path in `dom-tokenizer.js`, zero-`new RegExp` / symbol-guarded `text-tokenizer.js`, and snapshot-first early exit in `thinking-translator.js`.
+  - **Lower observer & network overhead**: Removed unused `'style'`/`'aria-hidden'` from `MutationObserver.attributeFilter`, eliminated duplicate `scanTriggerButtonsSync` calls across `observer-scheduler`/`bootstrap`/`thinking-translator`, cached `ensureStyleElement`, and added reference-counted `AbortSignal`-aware shared inflight deduplication, O(1) queue compaction, LRU cache promotion, and codepoint-sorted `hydrateCache` in `translation-service.js` (**19 suites / 118 tests, 0 skipped**).
 
 ### Highlights in v3.2.8
 - **Rule 7 Test Rigor & Behavioral Verification Hardening (`I-0051`)**: Replaced all coverage-padding, tautological assertions, substring mocks, and silent CI skip paths with strict behavioral invariant tests across `observer-scheduler`, `thinking-translator`, `trigger-controller`, `ui-localizer`, `disposable-registry`, `host-capability-adapter`, `bootstrap`, `quick-settings-ui`, `desktop-dom-chromium`, `addon-manifest`, `architecture-boundaries`, and `scripts/ensure_ko_thought_patch.js`, plus updated `docs/TEST_CASES.md` to all **19 suites / 115 tests (0 skipped, 5/5 mutation spot-checks killed, SonarQube 0 issues / A/A/A / 98.5% coverage)**.

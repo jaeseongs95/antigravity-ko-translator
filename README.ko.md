@@ -1,8 +1,16 @@
-# Antigravity 2.0 한국어 번역기 (`v3.2.8` · Desktop & Remote Web)
+# Antigravity 2.0 한국어 번역기 (`v3.2.9` · Desktop & Remote Web)
 
-[English README](./README.md) | [릴리스 노트 (`v3.2.8` 영문/국문)](./RELEASE_NOTES_v3.2.8.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
+[English README](./README.md) | [릴리스 노트 (`v3.2.9` 영문/국문)](./RELEASE_NOTES_v3.2.9.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
 
 공용 네이티브 애드온 호스트([Extenra](https://github.com/jaeseongs95/extenra) `>= v3.3.0`, `AddonManifest.v3` API-First) 위에서 **Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(`antigravity.google.com/r/...`)** 양쪽을 지원하는 순수 렌더러 전용 한국어 번역 플러그인입니다(`mainHook`·`app.asar` 직접 패치·Sidecar `AUX_PANE`·`hooks.json` 0건).
+
+### v3.2.9 주요 업데이트
+- **플러그인 전 계층 성능·메모리·네트워크·번들 최적화**:
+  - **번들 크기 44.7% 절감**: 결정적 `esbuild` minification(`keepNames: true`) 적용으로 `dist/renderer.js`를 `540.5 KB` → `~298.7 KB`로 축소(Extenra AST 위반 0건).
+  - **정적 UI 스캔 4.2배 가속**: 이미 번역/미매칭 노드의 O(1) 선제 스킵, 스캔 패스 내 부모 제외 판정 메모이제이션, TreeWalker 태그·무속성 fast pruning, `localizeAttributesInRoot` 선제 사전 조회 적용.
+  - **사전 패턴 매칭 미스 4.9배 · 히트 2.8배 가속**: 순수 한글 즉시 탈출 가드, 숫자·첫 글자 기반 분기 디스패치, `Map` O(1) 도구 구문 조회, 정규식 사전 컴파일 및 `dictionary-port` LRU 승격 적용.
+  - **추론/DOM 토크나이징 10.7배 가속**: 일반 문단 zero-clone fast-path(`dom-tokenizer.js`), 동적 `new RegExp` 제거 및 기호 가드(`text-tokenizer.js`), 스냅샷 선제 스킵(`thinking-translator.js`).
+  - **옵저버·네트워크·캐시 최적화**: 미사용 `'style'`/`'aria-hidden'` MutationObserver 감시 제거, `scanTriggerButtonsSync` 중복 호출 및 스타일 재주입 제거, `translation-service.js`의 `AbortSignal` 지원 참조 카운트 공유 Inflight 중복 요청 차단·O(1) 큐·LRU 캐시 승격·코드포인트 정렬 `hydrateCache` 적용(**19스위트 / 118테스트, 0 skipped**).
 
 ### v3.2.8 주요 업데이트
 - **Rule 7 테스트 코드 목적 적합성 전면 보강 (`I-0051`)**: `observer-scheduler`·`thinking-translator`·`trigger-controller`·`ui-localizer`·`disposable-registry`·`host-capability-adapter`·`bootstrap`·`quick-settings-ui`·`dictionaries-and-ui`의 무단언 커버리지 패딩, 동어반복 단언, 부분문자열 가짜 목을 실제 행위 불변조건 검증으로 전면 교체하고, Chromium E2E 테스트에 `CI=true` fail-closed 가드를 추가했으며, `scripts/ensure_ko_thought_patch.js` CLI 테스트·비동기 안전 `withIsolatedHomeEnv`·런타임 폴백 버전 검증·`test/` 억제 마커 전수 스캔·`docs/TEST_CASES.md`(19스위트/115테스트) 현행화를 완료했습니다.
