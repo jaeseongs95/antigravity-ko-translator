@@ -9,9 +9,16 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 const FORBIDDEN_DISCLOSURE_PATTERNS = [
   /\bI-00\d{2}\b/,
+  /\bD-00\d{2}\b/,
+  /\bT-00\d{2}\b/,
   /\bSEC-0\d\b/,
   /\bW6-0\d\b/,
   /\bWave\s+\d+\b/i,
+  /\bRev\d+-F\d+\b/i,
+  /\bTC-SEC-\d+\b/i,
+  new RegExp('\\bNO' + 'SONAR\\b', 'i'),
+  /\bKO-BUG-\d+\b/i,
+  /\bKOTRANS-[A-Z]\d+\b/i,
   /\bS(?:1523|1529|1848|2871|6544|7773|8786|9383)\b/,
   /\bvm\.Script\b/,
   /\bReDoS\b/i,
@@ -26,6 +33,7 @@ const FORBIDDEN_DISCLOSURE_PATTERNS = [
   /\bRule\s+[67]\b/,
   /\[(HIGH|MEDIUM|LOW|CRITICAL)\]/,
   /Security\s*\(D\s*[→>-]/i,
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/,
 ];
 
 test('Release notes & template comply with bilingual EN/KO parity, Keep a Changelog 1.1.0 format, and strict security non-disclosure policy', () => {
@@ -107,8 +115,6 @@ function stripFencedCodeBlocks(markdown) {
 }
 
 const PUBLIC_DOCS_EXTRA_HYGIENE_PATTERNS = [
-  /\bD-00\d{2}\b/,
-  /\bT-00\d{2}\b/,
   /[a-zA-Z]:\\gemini\\/i,
   /sonar\.jaeseong\.dev/i,
 ];
