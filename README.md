@@ -1,8 +1,11 @@
-# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.7`)
+# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.8`)
 
-[한국어 README](./README.ko.md) | [Release Notes (`v3.2.7` EN/KO)](./RELEASE_NOTES_v3.2.7.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
+[한국어 README](./README.ko.md) | [Release Notes (`v3.2.8` EN/KO)](./RELEASE_NOTES_v3.2.8.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
 
 Clean-slate, renderer-only Korean localization plugin for **Antigravity 2.0 Desktop Native App & Remote Web (`antigravity.google.com/r/...`)**, built for **[Extenra](https://github.com/jaeseongs95/extenra) `v3.3.0+`** under the **`AddonManifest.v3`** API-First architecture (zero `mainHook`, zero `app.asar` direct patching, zero Sidecar `AUX_PANE`, Desktop & Remote Web parity via `AddonContextV3`).
+
+### Highlights in v3.2.8
+- **Rule 7 Test Rigor & Behavioral Verification Hardening (`I-0051`)**: Replaced all coverage-padding, tautological assertions, substring mocks, and silent CI skip paths with strict behavioral invariant tests across `observer-scheduler`, `thinking-translator`, `trigger-controller`, `ui-localizer`, `disposable-registry`, `host-capability-adapter`, `bootstrap`, `quick-settings-ui`, `desktop-dom-chromium`, `addon-manifest`, `architecture-boundaries`, and `scripts/ensure_ko_thought_patch.js`, plus updated `docs/TEST_CASES.md` to all **19 suites / 115 tests (0 skipped, 5/5 mutation spot-checks killed, SonarQube 0 issues / A/A/A / 98.5% coverage)**.
 
 ### Highlights in v3.2.7
 - **Zero-Exclusion SonarQube Policy & Guard Test (`I-0050`, `I-0046`)**: Removed all exclusion/inclusion filter directives from `sonar-project.properties`, removed all 4 residual lint-suppression comments (`src/adapters/translators/gm-fetch.js`, `src/index.js`), updated remaining legacy host comment references (`test/unit/v3-sdk-parity.test.js`, `src/index.js`), and added an automated invariant test in `test/unit/architecture-boundaries.test.js` (**114/114 tests PASS, 0 skipped, SonarQube 0 issues / A/A/A / 98.4% coverage**).

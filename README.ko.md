@@ -1,8 +1,11 @@
-# Antigravity 2.0 한국어 번역기 (`v3.2.7` · Desktop & Remote Web)
+# Antigravity 2.0 한국어 번역기 (`v3.2.8` · Desktop & Remote Web)
 
-[English README](./README.md) | [릴리스 노트 (`v3.2.7` 영문/국문)](./RELEASE_NOTES_v3.2.7.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
+[English README](./README.md) | [릴리스 노트 (`v3.2.8` 영문/국문)](./RELEASE_NOTES_v3.2.8.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
 
 공용 네이티브 애드온 호스트([Extenra](https://github.com/jaeseongs95/extenra) `>= v3.3.0`, `AddonManifest.v3` API-First) 위에서 **Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(`antigravity.google.com/r/...`)** 양쪽을 지원하는 순수 렌더러 전용 한국어 번역 플러그인입니다(`mainHook`·`app.asar` 직접 패치·Sidecar `AUX_PANE`·`hooks.json` 0건).
+
+### v3.2.8 주요 업데이트
+- **Rule 7 테스트 코드 목적 적합성 전면 보강 (`I-0051`)**: `observer-scheduler`·`thinking-translator`·`trigger-controller`·`ui-localizer`·`disposable-registry`·`host-capability-adapter`·`bootstrap`·`quick-settings-ui`·`dictionaries-and-ui`의 무단언 커버리지 패딩, 동어반복 단언, 부분문자열 가짜 목을 실제 행위 불변조건 검증으로 전면 교체하고, Chromium E2E 테스트에 `CI=true` fail-closed 가드를 추가했으며, `scripts/ensure_ko_thought_patch.js` CLI 테스트·비동기 안전 `withIsolatedHomeEnv`·런타임 폴백 버전 검증·`test/` 억제 마커 전수 스캔·`docs/TEST_CASES.md`(19스위트/115테스트) 현행화를 완료했습니다.
 
 ### v3.2.7 주요 업데이트
 - **SonarQube 무제외(Zero-Exclusion) 정책 준수 및 회귀 방지 (`I-0050`, `I-0046`)**: `sonar-project.properties`의 제외/필터 지시어 2건과 소스 내 잔여 린트 억제 주석 4건(`src/adapters/translators/gm-fetch.js`, `src/index.js`)을 전량 제거하고, 잔여 구 호스트 주석(`test/unit/v3-sdk-parity.test.js`, `src/index.js`)을 정리했으며, `test/unit/architecture-boundaries.test.js`에 자동 불변성 테스트를 추가했습니다(**114/114 PASS, 0 skipped, SonarQube 0 이슈 · A/A/A · 커버리지 98.4%**).

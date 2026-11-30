@@ -63,12 +63,22 @@ function runChromeDumpDom(chromeBin, url) {
 }
 
 const CHROME_BIN = findChromiumBinary();
-const CHROME_SKIP_REASON = CHROME_BIN ? false : 'Chrome/Chromium binary not available in this environment';
+const IS_CI = process.env.CI === 'true';
+// Rule 7 fail-closed guard: NEVER silently skip real Chromium E2E tests in CI
+const CHROME_SKIP_REASON = CHROME_BIN
+  ? false
+  : IS_CI
+    ? false
+    : 'Chrome/Chromium binary not available in this local environment';
 
 test(
   'Defect-1+F2 (Real Chromium Blink CSS + V8): dist/renderer.js translates Thinking + UI while preserving ALL 11 D-0042 selectors',
   { skip: CHROME_SKIP_REASON },
   async () => {
+    assert.ok(
+      CHROME_BIN,
+      'Chrome/Chromium binary is required in CI (fail-closed: set CHROME_PATH or install chromium)'
+    );
     const bundleSrc = fs.readFileSync(BUNDLE_PATH, 'utf8');
     const html = `<!doctype html>
 <html>
@@ -161,6 +171,10 @@ test(
     'Defect-1+F2 (Real Chromium): Built dist/renderer.js statusbar button, Shadow DOM quick modal saveSettings, and Shift+click instant toggle',
     { skip: CHROME_SKIP_REASON },
     async () => {
+    assert.ok(
+      CHROME_BIN,
+      'Chrome/Chromium binary is required in CI (fail-closed: set CHROME_PATH or install chromium)'
+    );
     const bundleSrc = fs.readFileSync(BUNDLE_PATH, 'utf8');
     const html = `<!doctype html>
 <html>
