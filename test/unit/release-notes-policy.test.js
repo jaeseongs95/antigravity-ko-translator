@@ -124,6 +124,20 @@ test('README and docs/ suite satisfy bilingual EN/KO parity, relative link integ
   assert.match(readmeKo, /\[English\]\(README\.md\)/);
   assert.match(readmeEn, /\[LICENSE\]\(LICENSE\)/);
   assert.match(readmeKo, /\[LICENSE\]\(LICENSE\)/);
+  assert.match(readmeEn, /\[SECURITY\.md\]\(SECURITY\.md\)/);
+  assert.match(readmeKo, /\[SECURITY\.ko\.md\]\(SECURITY\.ko\.md\)/);
+
+  // SECURITY.md & SECURITY.ko.md policy checks
+  const secEn = fs.readFileSync(path.join(REPO_ROOT, 'SECURITY.md'), 'utf8');
+  const secKo = fs.readFileSync(path.join(REPO_ROOT, 'SECURITY.ko.md'), 'utf8');
+  assert.match(secEn, /\[한국어\]\(SECURITY\.ko\.md\)/);
+  assert.match(secKo, /\[English\]\(SECURITY\.md\)/);
+  assert.match(secEn, /do not report security vulnerabilities through public GitHub issues/i);
+  assert.match(secKo, /공개 GitHub Issue/);
+  assert.match(secEn, /https:\/\/github\.com\/jaeseongs95\/antigravity-ko-translator\/security\/advisories\/new/);
+  assert.match(secKo, /https:\/\/github\.com\/jaeseongs95\/antigravity-ko-translator\/security\/advisories\/new/);
+  assert.match(secEn, /^## Supported Versions$/m);
+  assert.match(secKo, /^## 지원 버전$/m);
 
   // Bilingual 1:1 Diataxis pairs under docs/
   const bilingualDocBases = [
@@ -149,10 +163,12 @@ test('README and docs/ suite satisfy bilingual EN/KO parity, relative link integ
     assert.match(fs.readFileSync(koPath, 'utf8'), new RegExp(`\\(${enName.replaceAll('.', '\\.')}\\)`), `${base}.ko.md missing English switch link`);
   }
 
-  // Validate all markdown files in README + docs/ for hygiene, closed fences, and valid relative links
+  // Validate all markdown files in README + SECURITY + docs/ for hygiene, closed fences, and valid relative links
   const allPublicDocs = [
     path.join(REPO_ROOT, 'README.md'),
     path.join(REPO_ROOT, 'README.ko.md'),
+    path.join(REPO_ROOT, 'SECURITY.md'),
+    path.join(REPO_ROOT, 'SECURITY.ko.md'),
     ...walkMarkdownFiles(path.join(REPO_ROOT, 'docs')),
   ];
   const mdLinkRe = /(?<!!)\[[^\]]+\]\(([^)]+)\)/g;
