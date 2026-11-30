@@ -14,12 +14,28 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout antigravity-ko-translator
+        uses: actions/checkout@v4
+        with:
+          path: ko-thought-translator
+      - name: Checkout sibling Extenra host SDK (0-skip SDK & Userscript parity)
+        uses: actions/checkout@v4
+        with:
+          repository: jaeseongs95/extenra
+          path: extenra
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
-      - name: Install dependencies
+          cache-dependency-path: |
+            ko-thought-translator/package-lock.json
+            extenra/package-lock.json
+      - name: Install Extenra dependencies
+        working-directory: extenra
         run: npm ci
-      - name: Verify deterministic bundle and run full test suite
+      - name: Install plugin dependencies
+        working-directory: ko-thought-translator
+        run: npm ci
+      - name: Verify deterministic bundle and run full test suite (0 skipped)
+        working-directory: ko-thought-translator
         run: npm test
