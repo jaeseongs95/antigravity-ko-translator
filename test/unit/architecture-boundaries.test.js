@@ -117,3 +117,36 @@ test('DIP boundary: src/runtime/, host/addon-registry.js, and host/main-hook.js 
     assert.equal(re.test(registrySrc), false, `Hardcoded host literal ${re} leaked into host/addon-registry.js`);
   }
 });
+
+test('Quality gate invariant (I-0050): sonar-project.properties has zero exclusion/inclusion/ignore directives and source files have zero lint suppressions', () => {
+  const sonarProps = fs.readFileSync(path.join(REPO_ROOT, 'sonar-project.properties'), 'utf8');
+  for (const rawLine of sonarProps.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIdx = line.indexOf('=');
+    const key = (eqIdx >= 0 ? line.slice(0, eqIdx) : line).trim().toLowerCase();
+    assert.equal(
+      key.includes('exclusion') || key.includes('inclusion') || key.includes('ignore'),
+      false,
+      `Forbidden SonarQube filter/exclusion directive found in sonar-project.properties: ${line}`
+    );
+  }
+
+  const forbiddenMarkers = [
+    ['NO', 'SONAR'].join(''),
+    ['eslint', 'disable'].join('-'),
+  ];
+  const files = [
+    ...walkJsFiles(path.join(REPO_ROOT, 'src')),
+    ...walkJsFiles(path.join(REPO_ROOT, 'host')),
+    ...walkJsFiles(path.join(REPO_ROOT, 'scripts')),
+  ];
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    const src = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(REPO_ROOT, file);
+    for (const marker of forbiddenMarkers) {
+      assert.equal(src.includes(marker), false, `Forbidden suppression marker "${marker}" found in ${rel}`);
+    }
+  }
+});
