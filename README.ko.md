@@ -1,8 +1,13 @@
-# Antigravity 2.0 한국어 번역기 (`v3.2.2` · Desktop & Remote Web)
+# Antigravity 2.0 한국어 번역기 (`v3.2.3` · Desktop & Remote Web)
 
-[English README](./README.md) | [릴리스 노트 (`v3.2.2` 영문/국문)](./RELEASE_NOTES_v3.2.2.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
+[English README](./README.md) | [릴리스 노트 (`v3.2.3` 영문/국문)](./RELEASE_NOTES_v3.2.3.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
 
 공용 네이티브 애드온 호스트([Extenra](https://github.com/jaeseongs95/extenra) `>= v3.3.0`, `AddonManifest.v3` API-First) 위에서 **Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(`antigravity.google.com/r/...`)** 양쪽을 지원하는 순수 렌더러 전용 한국어 번역 플러그인입니다(`mainHook`·`app.asar` 직접 패치·Sidecar `AUX_PANE`·`hooks.json` 0건).
+
+### v3.2.3 주요 업데이트
+- **재현 가능한 Userscript 빌더 및 헤더 완전 복원 (`F2`)**: `scripts/build-userscript.js`(`npm run build:userscript`)를 추가해 `@grant GM_xmlhttpRequest`, `addon-manifest.v3.json`의 10개 `@connect` 호스트 전체, `@updateURL`/`@downloadURL`을 빠짐없이 생성(`astViolations: 0`)하고 자동 계약 테스트로 고정했습니다.
+- **전 계층 버전 정합성 완결 (`I-0043` / `F3`)**: `src/adapters/antigravity/host-capability-adapter.js`와 `scripts/build.js`까지 `test/unit/addon-manifest.test.js` 버전 정합성 회귀 테스트에 포함했습니다.
+- **0-Skip 2-OS Extenra SDK CI (`F6`)**: `.github/workflows/ci.yml`에 형제 `jaeseongs95/extenra` 체크아웃을 추가해 Ubuntu·Windows 양 OS에서 실제 Extenra SDK 및 Userscript 테스트까지 64/64 무스킵 통과를 보장합니다.
 
 ### v3.2.2 주요 업데이트
 - **런타임·CLI·매니페스트 버전 단일화 및 자동 회귀 테스트 (`I-0043`)**: `package.json`, `package-lock.json`, `plugin.json`, `addon-manifest.v3.json`, `src/index.js`, `src/runtime/bootstrap.js`, `host/cli.js`, `dist/renderer.js` 배너를 `3.2.2`로 동기화하고 `test/unit/addon-manifest.test.js`에 버전 불일치 방지 테스트를 추가했습니다.
