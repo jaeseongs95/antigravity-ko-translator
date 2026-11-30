@@ -3,17 +3,18 @@
 const PLACEHOLDER_TOKEN_REGEX = /(?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】)/gi;
 const INLINE_BACKTICK_CODE_REGEX = /(`+)([^\n]*?)\1/g;
 const QUOTED_KO_AND_URL_REGEX =
-  /"(?=[^"\n]*[가-힣])[^"\n]{1,140}"|“(?=[^”\n]*[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]*[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+/g;
+  /"(?=[^"\n]{0,139}[가-힣])[^"\n]{1,140}"|“(?=[^”\n]{0,139}[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]{0,79}[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+/g;
 const FILE_EXT_PATH_REGEX =
   /\b[A-Za-z0-9_.-]+\.(?:md|js|mjs|cjs|ts|tsx|json|jsonl|py|sh|ps1|yaml|yml|toml|html|css|asar|exe|lock)\b/g;
 const CLI_AND_IDENTIFIER_REGEX =
   /(?:--[a-z0-9-]+)|\b(?:[A-Z0-9]+-[A-Za-z0-9-]+|[a-z]+-[0-9][a-z0-9-]*)\b|\b[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b/g;
 const PROTECT_NON_CODE_IDENTIFIERS_REGEX =
-  /("(?=[^"\n]*[가-힣])[^"\n]{1,140}"|“(?=[^”\n]*[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]*[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+|\b[A-Za-z0-9_.-]+\.(?:md|js|mjs|cjs|ts|tsx|json|jsonl|py|sh|ps1|yaml|yml|toml|html|css|asar|exe|lock)\b|(?:--[a-z0-9-]+)|\b(?:[A-Z0-9]+-[A-Za-z0-9-]+|[a-z]+-[0-9][a-z0-9-]*)\b|\b[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b)/g;
+  /("(?=[^"\n]{0,139}[가-힣])[^"\n]{1,140}"|“(?=[^”\n]{0,139}[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]{0,79}[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+|\b[A-Za-z0-9_.-]+\.(?:md|js|mjs|cjs|ts|tsx|json|jsonl|py|sh|ps1|yaml|yml|toml|html|css|asar|exe|lock)\b|(?:--[a-z0-9-]+)|\b(?:[A-Z0-9]+-[A-Za-z0-9-]+|[a-z]+-[0-9][a-z0-9-]*)\b|\b[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b)/g;
 const RESTORE_TOKEN_WITH_PARTICLE_REGEX =
   /(?:⟦|\[|【)\s*T(\d+)\s*(?:⟧|\]|】)(?:(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)]))?/gi;
 const QUOTED_KOREAN_PARTICLE_REGEX =
-  /([가-힣A-Za-z0-9_.-]+)(['"`”’⟧\]】]+)(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)])/g;
+  /(?<![가-힣A-Za-z0-9_.-])([가-힣A-Za-z0-9_.-]+)(['"`”’⟧\]】]+)(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)])/g;
+const TRAILING_TOKEN_STRIP_CHARS = new Set(["'", '"', '`', '”', '’', '⟧', ']', '】', ')', '}', '/']);
 
 function selectKoreanParticleByJongseong(jong, particle) {
   if (jong === null || jong === undefined) {
@@ -94,7 +95,17 @@ function resolveEnglishWordJongseong(word) {
 
 function resolveLastHangulJongseong(tokenText) {
   if (!tokenText) return null;
-  const stripped = String(tokenText).replace(/['"`”’⟧\]】)}\/\s]+$/g, '');
+  const raw = String(tokenText);
+  let end = raw.length;
+  while (end > 0) {
+    const ch = raw[end - 1];
+    if (TRAILING_TOKEN_STRIP_CHARS.has(ch) || ch.trim() === '') {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+  const stripped = end === raw.length ? raw : raw.slice(0, end);
   if (!stripped) return null;
   const lastCh = stripped[stripped.length - 1];
   const code = lastCh.charCodeAt(0);
@@ -106,9 +117,17 @@ function resolveLastHangulJongseong(tokenText) {
     if (lastCh === '0' || lastCh === '3' || lastCh === '6') return 1;
     return 0;
   }
-  const alphaMatch = stripped.match(/([A-Za-z]+)$/);
-  if (alphaMatch) {
-    return resolveEnglishWordJongseong(alphaMatch[1]);
+  let alphaStart = stripped.length;
+  while (alphaStart > 0) {
+    const cc = stripped.charCodeAt(alphaStart - 1);
+    if ((cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122)) {
+      alphaStart -= 1;
+    } else {
+      break;
+    }
+  }
+  if (alphaStart < stripped.length) {
+    return resolveEnglishWordJongseong(stripped.slice(alphaStart));
   }
   return null;
 }
@@ -189,7 +208,7 @@ function restoreIdentifiersInThoughtText(translatedText, savedTokens) {
   const tokens = Array.isArray(savedTokens) ? savedTokens : [];
   const restored = tokens.length
     ? String(translatedText).replace(RESTORE_TOKEN_WITH_PARTICLE_REGEX, (full, num, particle) => {
-        const idx = parseInt(num, 10);
+        const idx = Number.parseInt(num, 10);
         if (tokens[idx] === undefined) return full;
         const tokenStr = tokens[idx];
         if (!particle) return tokenStr;

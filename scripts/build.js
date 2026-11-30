@@ -8,7 +8,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const crypto = require('node:crypto');
 const esbuild = require('esbuild');
 
@@ -16,7 +15,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const SRC_ROOT = path.join(REPO_ROOT, 'src');
 const ENTRY_FILE = path.join(SRC_ROOT, 'index.js');
 const OUTPUT_BUNDLE_REL_PATH = 'dist/renderer.js';
-const PLUGIN_VERSION = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version || '3.2.5';
+const PLUGIN_VERSION = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version || '3.2.6';
 
 function generateBundleSource(entryAbs = ENTRY_FILE) {
   const result = esbuild.buildSync({
@@ -45,7 +44,7 @@ function generateBundleSource(entryAbs = ENTRY_FILE) {
   }
 
   const bundleSource = result.outputFiles[0].text.replace(/\r\n/g, '\n');
-  new vm.Script(bundleSource, { filename: OUTPUT_BUNDLE_REL_PATH });
+  esbuild.transformSync(bundleSource, { loader: 'js', target: 'es2020' });
   return bundleSource;
 }
 

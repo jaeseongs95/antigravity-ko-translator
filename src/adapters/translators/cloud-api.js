@@ -17,6 +17,7 @@ const {
 } = require('../../core/text-tokenizer');
 const {
   isHttpsNonLoopbackEndpoint,
+  stripTrailingSlashes,
   validateTranslationEndpointUrl,
 } = require('./endpoint-validator');
 const { createLinkedAbort } = require('./google-translate');
@@ -179,7 +180,7 @@ function validateCloudApiConfig(rawCfg = {}, { requireModel = false } = {}) {
     secretKey: preset.secretKey,
     headerName: preset.headerName,
     headerPrefix: preset.headerPrefix,
-    baseUrl: `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`,
+    baseUrl: `${parsed.origin}${stripTrailingSlashes(parsed.pathname)}`,
     hostname: parsed.hostname,
     model: rawModel,
     timeoutMs,
@@ -187,7 +188,7 @@ function validateCloudApiConfig(rawCfg = {}, { requireModel = false } = {}) {
 }
 
 function buildCloudApiUrl(validated) {
-  const cleanBase = String(validated.baseUrl || '').replace(/\/+$/, '');
+  const cleanBase = stripTrailingSlashes(validated.baseUrl);
   if (validated.protocol === 'anthropic') {
     if (/\/v1\/messages$/i.test(cleanBase)) return cleanBase;
     return `${cleanBase.replace(/\/v1$/i, '')}/v1/messages`;
@@ -365,7 +366,7 @@ function formatCloudApiError(errOrStatus, detail = '') {
 }
 
 function buildCloudModelsUrl(validated) {
-  const cleanBase = String(validated.baseUrl || '').replace(/\/+$/, '');
+  const cleanBase = stripTrailingSlashes(validated.baseUrl);
   if (validated.protocol === 'anthropic') {
     const stripped = cleanBase.replace(/\/v1\/messages$/i, '').replace(/\/v1$/i, '');
     return `${stripped}/v1/models?limit=100&lifecycle[]=active`;

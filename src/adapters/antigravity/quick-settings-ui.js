@@ -21,7 +21,7 @@
  * - Zero `innerHTML` usage; all nodes are constructed with `createElement` + `textContent`.
  */
 
-const { validateTranslationEndpointUrl } = require('../translators/endpoint-validator');
+const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../translators/endpoint-validator');
 const {
   DEFAULT_LLM_CONFIG,
   DEFAULT_CLOUD_API_CONFIG,
@@ -625,7 +625,7 @@ function computeStatusbarMeta(status) {
 }
 
 function buildProbeUrl(baseUrl, apiFormat) {
-  const cleanBase = String(baseUrl || '').replace(/\/+$/, '');
+  const cleanBase = stripTrailingSlashes(baseUrl);
   if (apiFormat === 'openai') {
     return /\/v1$/i.test(cleanBase) ? `${cleanBase}/models` : `${cleanBase}/v1/models`;
   }
@@ -1777,7 +1777,7 @@ function createQuickSettingsUi({
       const model = String(modelInput.value || '').trim().slice(0, 128) || 'gemma3:4b';
       const apiFormat = formatSelect.value === 'openai' ? 'openai' : 'ollama';
       return {
-        baseUrl: parsedUrl.href.replace(/\/+$/, ''),
+        baseUrl: stripTrailingSlashes(parsedUrl.href),
         model,
         apiFormat,
         allowRemoteHttps,
