@@ -1,4 +1,4 @@
-// === Antigravity Korean Thought & UI Translator v3.2.5 (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===
+// === Antigravity Korean Thought & UI Translator v3.2.6 (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===
 "use strict";
 var __agyKoTranslatorBundleExports = (() => {
   var __defProp = Object.defineProperty;
@@ -487,12 +487,13 @@ var __agyKoTranslatorBundleExports = (() => {
       "use strict";
       var PLACEHOLDER_TOKEN_REGEX = /(?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】)/gi;
       var INLINE_BACKTICK_CODE_REGEX = /(`+)([^\n]*?)\1/g;
-      var QUOTED_KO_AND_URL_REGEX = /"(?=[^"\n]*[가-힣])[^"\n]{1,140}"|“(?=[^”\n]*[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]*[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+/g;
+      var QUOTED_KO_AND_URL_REGEX = /"(?=[^"\n]{0,139}[가-힣])[^"\n]{1,140}"|“(?=[^”\n]{0,139}[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]{0,79}[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+/g;
       var FILE_EXT_PATH_REGEX = /\b[A-Za-z0-9_.-]+\.(?:md|js|mjs|cjs|ts|tsx|json|jsonl|py|sh|ps1|yaml|yml|toml|html|css|asar|exe|lock)\b/g;
       var CLI_AND_IDENTIFIER_REGEX = /(?:--[a-z0-9-]+)|\b(?:[A-Z0-9]+-[A-Za-z0-9-]+|[a-z]+-[0-9][a-z0-9-]*)\b|\b[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b/g;
-      var PROTECT_NON_CODE_IDENTIFIERS_REGEX = /("(?=[^"\n]*[가-힣])[^"\n]{1,140}"|“(?=[^”\n]*[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]*[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+|\b[A-Za-z0-9_.-]+\.(?:md|js|mjs|cjs|ts|tsx|json|jsonl|py|sh|ps1|yaml|yml|toml|html|css|asar|exe|lock)\b|(?:--[a-z0-9-]+)|\b(?:[A-Z0-9]+-[A-Za-z0-9-]+|[a-z]+-[0-9][a-z0-9-]*)\b|\b[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b)/g;
+      var PROTECT_NON_CODE_IDENTIFIERS_REGEX = /("(?=[^"\n]{0,139}[가-힣])[^"\n]{1,140}"|“(?=[^”\n]{0,139}[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]{0,79}[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+|\b[A-Za-z0-9_.-]+\.(?:md|js|mjs|cjs|ts|tsx|json|jsonl|py|sh|ps1|yaml|yml|toml|html|css|asar|exe|lock)\b|(?:--[a-z0-9-]+)|\b(?:[A-Z0-9]+-[A-Za-z0-9-]+|[a-z]+-[0-9][a-z0-9-]*)\b|\b[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b)/g;
       var RESTORE_TOKEN_WITH_PARTICLE_REGEX = /(?:⟦|\[|【)\s*T(\d+)\s*(?:⟧|\]|】)(?:(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)]))?/gi;
-      var QUOTED_KOREAN_PARTICLE_REGEX = /([가-힣A-Za-z0-9_.-]+)(['"`”’⟧\]】]+)(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)])/g;
+      var QUOTED_KOREAN_PARTICLE_REGEX = /(?<![가-힣A-Za-z0-9_.-])([가-힣A-Za-z0-9_.-]+)(['"`”’⟧\]】]+)(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)])/g;
+      var TRAILING_TOKEN_STRIP_CHARS = /* @__PURE__ */ new Set(["'", '"', "`", "”", "’", "⟧", "]", "】", ")", "}", "/"]);
       function selectKoreanParticleByJongseong(jong, particle) {
         if (jong === null || jong === void 0) {
           switch (particle) {
@@ -569,7 +570,17 @@ var __agyKoTranslatorBundleExports = (() => {
       __name(resolveEnglishWordJongseong, "resolveEnglishWordJongseong");
       function resolveLastHangulJongseong(tokenText) {
         if (!tokenText) return null;
-        const stripped = String(tokenText).replace(/['"`”’⟧\]】)}\/\s]+$/g, "");
+        const raw = String(tokenText);
+        let end = raw.length;
+        while (end > 0) {
+          const ch = raw[end - 1];
+          if (TRAILING_TOKEN_STRIP_CHARS.has(ch) || ch.trim() === "") {
+            end -= 1;
+          } else {
+            break;
+          }
+        }
+        const stripped = end === raw.length ? raw : raw.slice(0, end);
         if (!stripped) return null;
         const lastCh = stripped[stripped.length - 1];
         const code = lastCh.charCodeAt(0);
@@ -581,9 +592,17 @@ var __agyKoTranslatorBundleExports = (() => {
           if (lastCh === "0" || lastCh === "3" || lastCh === "6") return 1;
           return 0;
         }
-        const alphaMatch = stripped.match(/([A-Za-z]+)$/);
-        if (alphaMatch) {
-          return resolveEnglishWordJongseong(alphaMatch[1]);
+        let alphaStart = stripped.length;
+        while (alphaStart > 0) {
+          const cc = stripped.charCodeAt(alphaStart - 1);
+          if (cc >= 65 && cc <= 90 || cc >= 97 && cc <= 122) {
+            alphaStart -= 1;
+          } else {
+            break;
+          }
+        }
+        if (alphaStart < stripped.length) {
+          return resolveEnglishWordJongseong(stripped.slice(alphaStart));
         }
         return null;
       }
@@ -655,7 +674,7 @@ var __agyKoTranslatorBundleExports = (() => {
         if (!translatedText) return translatedText;
         const tokens = Array.isArray(savedTokens) ? savedTokens : [];
         const restored = tokens.length ? String(translatedText).replace(RESTORE_TOKEN_WITH_PARTICLE_REGEX, (full, num, particle) => {
-          const idx = parseInt(num, 10);
+          const idx = Number.parseInt(num, 10);
           if (tokens[idx] === void 0) return full;
           const tokenStr = tokens[idx];
           if (!particle) return tokenStr;
@@ -883,7 +902,7 @@ var __agyKoTranslatorBundleExports = (() => {
                 purged++;
               }
             }
-            const sortedKeys = validEntries.map(([k]) => k).sort();
+            const sortedKeys = validEntries.map(([k]) => k).sort((a, b) => a.localeCompare(b));
             const prefixFragments = /* @__PURE__ */ new Set();
             for (let i = 0; i < sortedKeys.length - 1; i++) {
               const cur = sortedKeys[i];
@@ -1016,9 +1035,13 @@ var __agyKoTranslatorBundleExports = (() => {
               continue;
             }
             activeRequests += 1;
-            Promise.resolve().then(() => entry.fn()).then(entry.resolve, entry.reject).finally(() => {
+            void Promise.resolve().then(() => entry.fn()).then(
+              (val) => entry.resolve(val),
+              (err) => entry.reject(err)
+            ).finally(() => {
               activeRequests -= 1;
               drainQueue();
+            }).catch(() => {
             });
           }
         }
@@ -1468,11 +1491,13 @@ var __agyKoTranslatorBundleExports = (() => {
           if (disposed || !running || !isEnabled()) return;
           if (!fastScanMicrotaskScheduled) {
             fastScanMicrotaskScheduled = true;
-            Promise.resolve().then(() => {
+            void Promise.resolve().then(() => {
               fastScanMicrotaskScheduled = false;
               if (!disposed && running) {
                 runFastPass();
               }
+            }).catch((err) => {
+              reportError(err);
             });
           }
           if (!fullScanTimer) {
@@ -1721,7 +1746,7 @@ var __agyKoTranslatorBundleExports = (() => {
         providerBundle = null,
         hostCapability = null,
         settings = null,
-        version = "3.2.5",
+        version = "3.2.6",
         fetchFn = null,
         onStatus = null
       } = {}) {
@@ -3887,30 +3912,81 @@ var __agyKoTranslatorBundleExports = (() => {
         ["Got it", "확인"],
         ["Try again", "다시 시도"]
       ]);
-      var DYNAMIC_TOOL_VERB_PATTERNS = [
-        [/^Reading\s+(.+)$/i, "읽는 중"],
-        [/^Read\s+(.+)$/i, "읽음"],
-        [/^Editing\s+(.+)$/i, "수정 중"],
-        [/^Edited\s+(.+)$/i, "수정함"],
-        [/^Creating\s+(.+)$/i, "생성 중"],
-        [/^Created\s+(.+)$/i, "생성함"],
-        [/^Deleting\s+(.+)$/i, "삭제 중"],
-        [/^Deleted\s+(.+)$/i, "삭제함"],
-        [/^Listing\s+(.+)$/i, "목록 조회 중"],
-        [/^Listed\s+(.+)$/i, "목록 조회함"],
-        [/^Searching\s+(?:for\s+)?(.+)$/i, "검색 중"],
-        [/^Searched\s+(?:for\s+)?(.+)$/i, "검색함"],
-        [/^Analyzing\s+(.+)$/i, "분석 중"],
-        [/^Analyzed\s+(.+)$/i, "분석함"],
-        [/^Running\s+(.+)$/i, "실행 중"],
-        [/^Ran\s+(.+)$/i, "실행함"],
-        [/^Viewing\s+(.+)$/i, "확인 중"],
-        [/^Viewed\s+(.+)$/i, "확인함"],
-        [/^Fetching\s+(.+)$/i, "가져오는 중"],
-        [/^Fetched\s+(.+)$/i, "가져옴"],
-        [/^Exploring\s+(.+)$/i, "탐색 중"],
-        [/^Explored\s+(.+)$/i, "탐색함"]
+      var DYNAMIC_TOOL_VERB_PREFIXES = [
+        ["reading ", "읽는 중"],
+        ["read ", "읽음"],
+        ["editing ", "수정 중"],
+        ["edited ", "수정함"],
+        ["creating ", "생성 중"],
+        ["created ", "생성함"],
+        ["deleting ", "삭제 중"],
+        ["deleted ", "삭제함"],
+        ["listing ", "목록 조회 중"],
+        ["listed ", "목록 조회함"],
+        ["searching for ", "검색 중"],
+        ["searching ", "검색 중"],
+        ["searched for ", "검색함"],
+        ["searched ", "검색함"],
+        ["analyzing ", "분석 중"],
+        ["analyzed ", "분석함"],
+        ["running ", "실행 중"],
+        ["ran ", "실행함"],
+        ["viewing ", "확인 중"],
+        ["viewed ", "확인함"],
+        ["fetching ", "가져오는 중"],
+        ["fetched ", "가져옴"],
+        ["exploring ", "탐색 중"],
+        ["explored ", "탐색함"]
       ];
+      function normalizeHorizontalSpaces(str) {
+        return String(str || "").trim().replace(/[ \t]+/g, " ");
+      }
+      __name(normalizeHorizontalSpaces, "normalizeHorizontalSpaces");
+      function matchAfterPrefix(norm, lower, prefixes) {
+        const list = Array.isArray(prefixes) ? prefixes : [prefixes];
+        for (const p of list) {
+          if (lower.startsWith(p)) {
+            const rest = norm.slice(p.length).trim();
+            if (rest) return rest;
+          }
+        }
+        return null;
+      }
+      __name(matchAfterPrefix, "matchAfterPrefix");
+      function matchBetween(norm, lower, prefixes, suffixes) {
+        const pList = Array.isArray(prefixes) ? prefixes : [prefixes];
+        const sList = Array.isArray(suffixes) ? suffixes : [suffixes];
+        for (const p of pList) {
+          if (!lower.startsWith(p)) continue;
+          for (const s of sList) {
+            if (lower.endsWith(s) && norm.length > p.length + s.length) {
+              const inner = norm.slice(p.length, norm.length - s.length).trim();
+              if (inner) return inner;
+            }
+          }
+        }
+        return null;
+      }
+      __name(matchBetween, "matchBetween");
+      function matchBulletTail(norm, lower, prefixLower) {
+        if (!lower.startsWith(prefixLower)) return null;
+        const after = norm.slice(prefixLower.length).trimStart();
+        if (!after) return null;
+        const first = after[0];
+        if (first !== "·" && first !== "•") return null;
+        const rest = after.slice(1).trim();
+        return rest || null;
+      }
+      __name(matchBulletTail, "matchBulletTail");
+      function splitLastBullet(norm) {
+        const idx = Math.max(norm.lastIndexOf("·"), norm.lastIndexOf("•"));
+        if (idx <= 0) return null;
+        const left = norm.slice(0, idx).trim();
+        const right = norm.slice(idx + 1).trim();
+        if (!left || !right) return null;
+        return [left, right];
+      }
+      __name(splitLastBullet, "splitLastBullet");
       var SEARCH_NO_MATCH_NOUN_MAP = {
         automations: "자동화",
         "scheduled tasks": "예약 작업",
@@ -3931,13 +4007,13 @@ var __agyKoTranslatorBundleExports = (() => {
       };
       function formatDurationKo(rawDur) {
         if (!rawDur) return rawDur;
-        let s = rawDur.trim();
+        let s = normalizeHorizontalSpaces(rawDur);
         if (s === "<1s" || s === "< 1s") return "1초 미만";
-        s = s.replace(/(\d+)\s*w(?:eeks?|k)?\b/gi, "$1주");
-        s = s.replace(/(\d+)\s*d(?:ays?)?\b/gi, "$1일");
-        s = s.replace(/(\d+)\s*h(?:ours?|r)?\b/gi, "$1시간");
-        s = s.replace(/(\d+)\s*m(?:in(?:ute)?s?)?\b/gi, "$1분");
-        s = s.replace(/(\d+)\s*s(?:ec(?:ond)?s?)?\b/gi, "$1초");
+        s = s.replace(/(?<!\d)(\d+) ?w(?:eeks?|k)?\b/gi, "$1주");
+        s = s.replace(/(?<!\d)(\d+) ?d(?:ays?)?\b/gi, "$1일");
+        s = s.replace(/(?<!\d)(\d+) ?h(?:ours?|r)?\b/gi, "$1시간");
+        s = s.replace(/(?<!\d)(\d+) ?m(?:in(?:ute)?s?)?\b/gi, "$1분");
+        s = s.replace(/(?<!\d)(\d+) ?s(?:ec(?:ond)?s?)?\b/gi, "$1초");
         return s;
       }
       __name(formatDurationKo, "formatDurationKo");
@@ -3987,10 +4063,12 @@ var __agyKoTranslatorBundleExports = (() => {
         if (m) return `파일 ${m[1]}개 분석함`;
         m = c.match(/^Listed\s+(\d+)\s+(?:files?|directories|folders?)$/i);
         if (m) return `항목 ${m[1]}개 목록 조회함`;
-        for (const [re, koVerb] of DYNAMIC_TOOL_VERB_PATTERNS) {
-          const dm = c.match(re);
-          if (dm && dm[1]) {
-            return `${koVerb}: ${dm[1].trim()}`;
+        const normClause = normalizeHorizontalSpaces(c);
+        const lowerClause = normClause.toLowerCase();
+        for (const [prefix, koVerb] of DYNAMIC_TOOL_VERB_PREFIXES) {
+          const rest = matchAfterPrefix(normClause, lowerClause, prefix);
+          if (rest) {
+            return `${koVerb}: ${rest}`;
           }
         }
         return null;
@@ -4001,41 +4079,48 @@ var __agyKoTranslatorBundleExports = (() => {
           if (t.startsWith("Controls whether terminal commands require your approval before running.")) {
             return "터미널 명령어 실행 전 사용자 승인 필요 여부를 제어합니다.\n\n참고: 이 설정 변경은 새로 보내는 메시지부터 적용되며, 진행 중인 응답에는 이전 설정값이 사용됩니다.";
           }
-          let m = t.match(/^Allow\s+(.+?)\?$/i);
-          if (m) return `${m[1]} 작업을 허용하시겠습니까?`;
-          m = t.match(/^Yes,\s*allow\s+this\s+time$/i);
-          if (m) return "예, 이번에만 허용";
-          m = t.match(/^Yes,\s*and\s+always\s+allow\s+access\s+to\s+(.+?)\s+in\s+this\s+conversation$/i);
-          if (m) return `예, 이 대화에서 ${m[1]} 접근을 항상 허용`;
-          m = t.match(/^Yes,\s*and\s+always\s+allow\s+access\s+to\s+(.+?)\s+in\s+this\s+project$/i);
-          if (m) return `예, 이 프로젝트에서 ${m[1]} 접근을 항상 허용`;
-          m = t.match(/^Yes,\s*and\s+always\s+allow\s+access\s+to\s+(.+?)\s+globally$/i);
-          if (m) return `예, 모든 작업에서 ${m[1]} 접근을 항상 허용`;
-          m = t.match(/^Yes,\s*and\s+always\s+allow\s+access\s+to\s+(.+)$/i);
-          if (m) return `예, ${m[1]} 접근을 항상 허용`;
-          m = t.match(/^Yes,\s*and\s+always\s+allow\s+(.+?)\s+in\s+this\s+conversation$/i);
-          if (m) return `예, 이 대화에서 ${m[1]} 실행을 항상 허용`;
-          m = t.match(/^Yes,\s*and\s+always\s+allow\s+(.+?)\s+in\s+this\s+project$/i);
-          if (m) return `예, 이 프로젝트에서 ${m[1]} 실행을 항상 허용`;
-          m = t.match(/^Yes,\s*and\s+always\s+allow\s+(.+?)\s+globally$/i);
-          if (m) return `예, 모든 작업에서 ${m[1]} 실행을 항상 허용`;
-          m = t.match(/^Yes,\s*and\s+always\s+allow\s+(.+)$/i);
-          if (m) return `예, ${m[1]} 실행을 항상 허용`;
-          m = t.match(/^Always\s+allow\s+(.+?)\s+in\s+this\s+conversation$/i);
-          if (m) return `이 대화에서 ${m[1]} 항상 허용`;
-          m = t.match(/^Always\s+allow\s+(.+?)\s+in\s+this\s+project$/i);
-          if (m) return `이 프로젝트에서 ${m[1]} 항상 허용`;
-          m = t.match(/^Always\s+allow\s+(.+)$/i);
-          if (m) return `${m[1]} 항상 허용`;
-          m = t.match(/^Inherits your Global Permissions when working\s+(.+)\.$/i);
-          if (m) return `작업 시 전역 권한 설정을 그대로 상속합니다 (${m[1]}).`;
+          const norm = normalizeHorizontalSpaces(t);
+          const lower = norm.toLowerCase();
+          let s;
+          let m;
+          s = matchBetween(norm, lower, "allow ", "?");
+          if (s) return `${s} 작업을 허용하시겠습니까?`;
+          if (lower === "yes, allow this time" || lower === "yes,allow this time") return "예, 이번에만 허용";
+          const yesAllowAccessPrefixes = ["yes, and always allow access to ", "yes,and always allow access to "];
+          s = matchBetween(norm, lower, yesAllowAccessPrefixes, " in this conversation");
+          if (s) return `예, 이 대화에서 ${s} 접근을 항상 허용`;
+          s = matchBetween(norm, lower, yesAllowAccessPrefixes, " in this project");
+          if (s) return `예, 이 프로젝트에서 ${s} 접근을 항상 허용`;
+          s = matchBetween(norm, lower, yesAllowAccessPrefixes, " globally");
+          if (s) return `예, 모든 작업에서 ${s} 접근을 항상 허용`;
+          s = matchAfterPrefix(norm, lower, yesAllowAccessPrefixes);
+          if (s) return `예, ${s} 접근을 항상 허용`;
+          const yesAllowPrefixes = ["yes, and always allow ", "yes,and always allow "];
+          s = matchBetween(norm, lower, yesAllowPrefixes, " in this conversation");
+          if (s) return `예, 이 대화에서 ${s} 실행을 항상 허용`;
+          s = matchBetween(norm, lower, yesAllowPrefixes, " in this project");
+          if (s) return `예, 이 프로젝트에서 ${s} 실행을 항상 허용`;
+          s = matchBetween(norm, lower, yesAllowPrefixes, " globally");
+          if (s) return `예, 모든 작업에서 ${s} 실행을 항상 허용`;
+          s = matchBetween(norm, lower, "yes, and always allow '", "' when not in a project");
+          if (s) return `예, 프로젝트 외부일 때 '${s}' 실행을 항상 허용합니다`;
+          s = matchAfterPrefix(norm, lower, yesAllowPrefixes);
+          if (s) return `예, ${s} 실행을 항상 허용`;
+          s = matchBetween(norm, lower, "always allow ", " in this conversation");
+          if (s) return `이 대화에서 ${s} 항상 허용`;
+          s = matchBetween(norm, lower, "always allow ", " in this project");
+          if (s) return `이 프로젝트에서 ${s} 항상 허용`;
+          s = matchAfterPrefix(norm, lower, "always allow ");
+          if (s) return `${s} 항상 허용`;
+          s = matchBetween(norm, lower, "inherits your global permissions when working ", ".");
+          if (s) return `작업 시 전역 권한 설정을 그대로 상속합니다 (${s}).`;
           m = t.match(
-            /^Once enabled,\s*['"](.+?)['"]\s*will run in a project that inherits global permissions and presets,\s*and all other non-approved commands will be auto-denied\.\s*Would you like me to execute a test run now to configure its permissions properly so it can proceed successfully\?$/i
+            /^Once enabled,\s*['"]([^'"]+)['"]\s*will run in a project that inherits global permissions and presets,\s*and all other non-approved commands will be auto-denied\.\s*Would you like me to execute a test run now to configure its permissions properly so it can proceed successfully\?$/i
           );
           if (m) {
             return `활성화하면 '${m[1]}' 자동화는 전역 권한 및 프리셋을 상속하는 프로젝트에서 실행되며, 승인되지 않은 다른 모든 명령은 자동 거부됩니다. 원활하게 실행될 수 있도록 지금 테스트 실행을 진행하여 권한을 설정하시겠습니까?`;
           }
-          m = t.match(/^No,\s*I'll review permissions and enable\s*['"](.+?)['"]\s*in the Automations dashboard\.?$/i);
+          m = t.match(/^No,\s*I'll review permissions and enable\s*['"]([^'"]+)['"]\s*in the Automations dashboard\.?$/i);
           if (m) return `아니요, 자동화 대시보드에서 직접 권한을 검토하고 '${m[1]}' 자동화를 활성화하겠습니다`;
           m = t.match(/^Yes,\s*execute a test run now to configure permissions\.?$/i);
           if (m) return "예, 지금 테스트 실행을 진행하여 권한을 설정합니다";
@@ -4054,22 +4139,22 @@ var __agyKoTranslatorBundleExports = (() => {
             const koNoun = ADD_ITEM_NOUN_MAP[m[1].toLowerCase()] || m[1];
             return `${koNoun} 추가`;
           }
-          m = t.match(/^Are you sure you want to delete\s+(.+?)\??$/i);
-          if (m) return `정말 ${m[1]} 항목을 삭제하시겠습니까?`;
-          m = t.match(/^Agents created by\s+(.+)$/i);
-          if (m) return `${m[1]}에서 생성한 에이전트`;
-          m = t.match(/^Message from\s+(.+)$/i);
-          if (m) return `${m[1]}의 메시지`;
-          m = t.match(/^Message to\s+(.+)$/i);
-          if (m) return `${m[1]}에게 보낸 메시지`;
-          m = t.match(/^(.+?)\s+\(Experimental\)$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[1]) || m[1];
+          s = matchBetween(norm, lower, "are you sure you want to delete ", "?") || matchAfterPrefix(norm, lower, "are you sure you want to delete ");
+          if (s) return `정말 ${s} 항목을 삭제하시겠습니까?`;
+          s = matchAfterPrefix(norm, lower, "agents created by ");
+          if (s) return `${s}에서 생성한 에이전트`;
+          s = matchAfterPrefix(norm, lower, "message from ");
+          if (s) return `${s}의 메시지`;
+          s = matchAfterPrefix(norm, lower, "message to ");
+          if (s) return `${s}에게 보낸 메시지`;
+          s = matchBetween(norm, lower, "", " (experimental)");
+          if (s) {
+            const inner = translateStaticUiSync(s) || s;
             return `${inner} (실험적 기능)`;
           }
-          m = t.match(/^(?:\(Recommended\)|\(권장\))\s*(.+)$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[1]) || m[1];
+          s = matchAfterPrefix(norm, lower, ["(recommended)", "(권장)"]);
+          if (s) {
+            const inner = translateStaticUiSync(s) || s;
             return `(권장) ${inner}`;
           }
           m = t.match(/^See all \((\d+)\)$/i);
@@ -4078,48 +4163,52 @@ var __agyKoTranslatorBundleExports = (() => {
           if (m) return `서브에이전트 ${m[1]}개 실행 중`;
           m = t.match(/^(\d+)\s+tasks?\s+running$/i);
           if (m) return `작업 ${m[1]}개 실행 중`;
-          m = t.match(/^Triggered\s+(.+)$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[1]) || m[1];
+          s = matchAfterPrefix(norm, lower, "triggered ");
+          if (s) {
+            const inner = translateStaticUiSync(s) || s;
             return `${inner} 트리거됨`;
           }
-          m = t.match(/^Set up\s+(.+)$/i);
-          if (m) return `${m[1]} 설정`;
-          m = t.match(/^Review permissions for\s+(.+)$/i);
-          if (m) return `${m[1]} 권한 검토`;
-          m = t.match(/^(.+?)\s+needs a few details from you before it can run\.$/i);
-          if (m) return `${m[1]} 실행 전에 몇 가지 추가 정보가 필요합니다.`;
-          m = t.match(/^On top of those defaults,\s+(.+?)\s+requests the access below\.$/i);
-          if (m) return `기본 권한 외에 ${m[1]}에서 아래 접근 권한을 추가로 요청합니다.`;
+          s = matchAfterPrefix(norm, lower, "set up ");
+          if (s) return `${s} 설정`;
+          s = matchAfterPrefix(norm, lower, "review permissions for ");
+          if (s) return `${s} 권한 검토`;
+          s = matchBetween(norm, lower, "", " needs a few details from you before it can run.");
+          if (s) return `${s} 실행 전에 몇 가지 추가 정보가 필요합니다.`;
+          s = matchBetween(norm, lower, ["on top of those defaults, ", "on top of those defaults,"], " requests the access below.");
+          if (s) return `기본 권한 외에 ${s}에서 아래 접근 권한을 추가로 요청합니다.`;
           m = t.match(/^Enable\s+(automation|scheduled task)$/i);
           if (m) return `${m[1].toLowerCase() === "automation" ? "자동화" : "예약 작업"} 활성화`;
           m = t.match(/^Delete\s+(automation|scheduled task)$/i);
           if (m) return `${m[1].toLowerCase() === "automation" ? "자동화" : "예약 작업"} 삭제`;
-          m = t.match(/^Enter\s+(.+)\.\.\.$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[1]) || m[1];
+          s = matchBetween(norm, lower, "enter ", "...");
+          if (s) {
+            const inner = translateStaticUiSync(s) || s;
             return `${inner} 입력...`;
           }
-          m = t.match(/^Save rule to always allow\s+(.+)\?$/i);
-          if (m) return `${m[1]} 작업을 항상 허용하도록 규칙을 저장하시겠습니까?`;
-          m = t.match(/^Yes, save rule for '(.+)' in this conversation$/i);
-          if (m) return `예, 이 대화에서 '${m[1]}' 규칙을 저장합니다`;
-          m = t.match(/^Yes, save rule for '(.+)' in this project$/i);
-          if (m) return `예, 이 프로젝트에서 '${m[1]}' 규칙을 저장합니다`;
-          m = t.match(/^Yes, save rule for '(.+)' when not in a project$/i);
-          if (m) return `예, 프로젝트 외부일 때 '${m[1]}' 규칙을 저장합니다`;
-          m = t.match(/^Yes, save rule for '(.+)' globally$/i);
-          if (m) return `예, '${m[1]}' 규칙을 전역으로 저장합니다`;
-          m = t.match(/^Yes, and always allow '(.+)' when not in a project$/i);
-          if (m) return `예, 프로젝트 외부일 때 '${m[1]}' 실행을 항상 허용합니다`;
-          m = t.match(/^Conflicts with your configured Ask permission:\s*(.+)$/i);
-          if (m) return `설정된 확인(Ask) 권한과 충돌합니다: ${m[1]}`;
-          m = t.match(/^Requires manual confirmation:\s*(.+)$/i);
-          if (m) return `수동 확인이 필요합니다: ${m[1]}`;
-          m = t.match(/^(.+),\s*(\d+)\s+grants?$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[1]) || m[1];
-            return `${inner}, 권한 ${m[2]}개`;
+          s = matchBetween(norm, lower, "save rule to always allow ", "?");
+          if (s) return `${s} 작업을 항상 허용하도록 규칙을 저장하시겠습니까?`;
+          s = matchBetween(norm, lower, "yes, save rule for '", "' in this conversation");
+          if (s) return `예, 이 대화에서 '${s}' 규칙을 저장합니다`;
+          s = matchBetween(norm, lower, "yes, save rule for '", "' in this project");
+          if (s) return `예, 이 프로젝트에서 '${s}' 규칙을 저장합니다`;
+          s = matchBetween(norm, lower, "yes, save rule for '", "' when not in a project");
+          if (s) return `예, 프로젝트 외부일 때 '${s}' 규칙을 저장합니다`;
+          s = matchBetween(norm, lower, "yes, save rule for '", "' globally");
+          if (s) return `예, '${s}' 규칙을 전역으로 저장합니다`;
+          s = matchAfterPrefix(norm, lower, "conflicts with your configured ask permission:");
+          if (s) return `설정된 확인(Ask) 권한과 충돌합니다: ${s}`;
+          s = matchAfterPrefix(norm, lower, "requires manual confirmation:");
+          if (s) return `수동 확인이 필요합니다: ${s}`;
+          if (lower.endsWith(" grant") || lower.endsWith(" grants")) {
+            const commaIdx = norm.lastIndexOf(",");
+            if (commaIdx > 0) {
+              const gm = norm.slice(commaIdx + 1).trim().match(/^(\d+)\s+grants?$/i);
+              if (gm) {
+                const left = norm.slice(0, commaIdx).trim();
+                const inner = translateStaticUiSync(left) || left;
+                return `${inner}, 권한 ${gm[1]}개`;
+              }
+            }
           }
           m = t.match(/^(\d+)\s+tools?\s+enabled$/i);
           if (m) return `도구 ${m[1]}개 활성화됨`;
@@ -4129,20 +4218,20 @@ var __agyKoTranslatorBundleExports = (() => {
           if (m) return `도구 ${m[1]}개 사용 가능`;
           m = t.match(/^(\d+)\s+servers?\s+enabled$/i);
           if (m) return `서버 ${m[1]}개 활성화됨`;
-          m = t.match(/^Error:\s*(.+)$/i);
-          if (m) return `오류: ${m[1]}`;
-          m = t.match(/^Connect\s+(.+)$/i);
-          if (m) return `${m[1]} 연결`;
-          m = t.match(/^Thought for\s+(.+)$/i);
-          if (m) return `${formatDurationKo(m[1])} 동안 생각함`;
-          m = t.match(/^Thinking for\s+(.+)$/i);
-          if (m) return `${formatDurationKo(m[1])} 동안 생각하는 중`;
-          m = t.match(/^Worked for\s+(.+)$/i);
-          if (m) return `${formatDurationKo(m[1])} 동안 작업함`;
-          m = t.match(/^Working for\s+(.+)$/i);
-          if (m) return `${formatDurationKo(m[1])} 동안 작업 중`;
-          if (t.toLowerCase() === "now" || t.toLowerCase() === "just now") return "방금";
-          if (t.toLowerCase() === "updated just now") return "방금 업데이트됨";
+          s = matchAfterPrefix(norm, lower, "error:");
+          if (s) return `오류: ${s}`;
+          s = matchAfterPrefix(norm, lower, "connect ");
+          if (s) return `${s} 연결`;
+          s = matchAfterPrefix(norm, lower, "thought for ");
+          if (s) return `${formatDurationKo(s)} 동안 생각함`;
+          s = matchAfterPrefix(norm, lower, "thinking for ");
+          if (s) return `${formatDurationKo(s)} 동안 생각하는 중`;
+          s = matchAfterPrefix(norm, lower, "worked for ");
+          if (s) return `${formatDurationKo(s)} 동안 작업함`;
+          s = matchAfterPrefix(norm, lower, "working for ");
+          if (s) return `${formatDurationKo(s)} 동안 작업 중`;
+          if (lower === "now" || lower === "just now") return "방금";
+          if (lower === "updated just now") return "방금 업데이트됨";
           m = t.match(/^Updated\s+(\d+)\s*s(?:ec(?:ond)?s?)?\s+ago$/i);
           if (m) return `${m[1]}초 전 업데이트됨`;
           m = t.match(/^Updated\s+(\d+)\s*m(?:in(?:ute)?s?)?\s+ago$/i);
@@ -4151,11 +4240,11 @@ var __agyKoTranslatorBundleExports = (() => {
           if (m) return `${m[1]}시간 전 업데이트됨`;
           m = t.match(/^Updated\s+(\d+)\s*d(?:ays?)?\s+ago$/i);
           if (m) return `${m[1]}일 전 업데이트됨`;
-          m = t.match(/^Remove\s+(.+?)\s+from your instances\?$/i);
-          if (m) return `인스턴스 목록에서 ${m[1]} 항목을 제거하시겠습니까?`;
-          m = t.match(/^Last active[:\s]+(.+)$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[1]) || m[1];
+          s = matchBetween(norm, lower, "remove ", " from your instances?");
+          if (s) return `인스턴스 목록에서 ${s} 항목을 제거하시겠습니까?`;
+          s = matchAfterPrefix(norm, lower, ["last active:", "last active "]);
+          if (s) {
+            const inner = translateStaticUiSync(s) || s;
             return `마지막 활동: ${inner}`;
           }
           m = t.match(/^Version\s+([0-9A-Za-z._-]+)$/i);
@@ -4186,31 +4275,39 @@ var __agyKoTranslatorBundleExports = (() => {
           if (m) return `파일 ${m[1]}개 변경됨`;
           m = t.match(/^Load older messages,\s*showing\s+(\d+)\s+of\s+(\d+)$/i);
           if (m) return `이전 메시지 불러오기 (${m[2]}개 중 ${m[1]}개 표시)`;
-          m = t.match(/^Hi\s+(.+?),\s*what can we get done today\?$/i);
-          if (m) return `안녕하세요 ${m[1]}님, 오늘 어떤 작업을 도와드릴까요?`;
-          m = t.match(/^Select project,\s*current:\s*(.+)$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[1]) || m[1];
+          s = matchBetween(norm, lower, "hi ", [", what can we get done today?", ",what can we get done today?"]);
+          if (s) return `안녕하세요 ${s}님, 오늘 어떤 작업을 도와드릴까요?`;
+          s = matchAfterPrefix(norm, lower, ["select project, current:", "select project,current:"]);
+          if (s) {
+            const inner = translateStaticUiSync(s) || s;
             return `프로젝트 선택, 현재: ${inner}`;
           }
-          m = t.match(/^Select model,\s*current:\s*(.+)$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[1]) || m[1];
+          s = matchAfterPrefix(norm, lower, ["select model, current:", "select model,current:"]);
+          if (s) {
+            const inner = translateStaticUiSync(s) || s;
             return `모델 선택, 현재: ${inner}`;
           }
           m = t.match(/^Queued messages\s*\((\d+)\)$/i);
           if (m) return `대기 중인 메시지 (${m[1]}개)`;
           m = t.match(/^(\d+)\s+comments?$/i);
           if (m) return `댓글 ${m[1]}개`;
-          m = t.match(/^(.+?)\s+timer:\s*Timer has expired$/i);
-          if (m) return `${formatDurationKo(m[1])} 타이머: 타이머가 만료되었습니다`;
-          m = t.match(/^(.+?)\s+timer:\s*(.+)$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[2]) || m[2];
-            return `${formatDurationKo(m[1])} 타이머: ${inner}`;
+          const timerIdx = lower.indexOf(" timer:");
+          if (timerIdx > 0) {
+            const timerDur = norm.slice(0, timerIdx).trim();
+            const timerRest = norm.slice(timerIdx + " timer:".length).trim();
+            if (timerDur && timerRest) {
+              if (timerRest.toLowerCase() === "timer has expired") {
+                return `${formatDurationKo(timerDur)} 타이머: 타이머가 만료되었습니다`;
+              }
+              const inner = translateStaticUiSync(timerRest) || timerRest;
+              return `${formatDurationKo(timerDur)} 타이머: ${inner}`;
+            }
           }
-          m = t.match(/^(.+?)\s*(?:·|\u00b7|\u2022)\s*Exited with code\s+(-?\d+)$/i);
-          if (m) return `${m[1].trim()} · 종료 코드 ${m[2]}`;
+          const bulletPair = splitLastBullet(norm);
+          if (bulletPair) {
+            const exitM = bulletPair[1].match(/^Exited with code\s+(-?\d+)$/i);
+            if (exitM) return `${bulletPair[0]} · 종료 코드 ${exitM[1]}`;
+          }
           m = t.match(/^Exited with code\s+(-?\d+)$/i);
           if (m) return `종료 코드 ${m[1]}`;
           m = t.match(/^(\d+)\s+subagents\/tasks\s+running,\s*(\d+)\s+(?:subagents?\s+)?blocked$/i);
@@ -4227,9 +4324,9 @@ var __agyKoTranslatorBundleExports = (() => {
           if (m) return `${m[1]}개 차단됨`;
           m = t.match(/^Using browser\s*(?:·|\u00b7|\u2022)\s*Thinking\s*\((\d+)s\)\s*(?:…|\.\.\.)?$/i);
           if (m) return `브라우저 사용 중 · 생각하는 중 (${m[1]}초)…`;
-          m = t.match(/^Using browser\s*(?:·|\u00b7|\u2022)\s*(.+)$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[1]) || m[1];
+          s = matchBulletTail(norm, lower, "using browser");
+          if (s) {
+            const inner = translateStaticUiSync(s) || s;
             return `브라우저 사용 중 · ${inner}`;
           }
           m = t.match(/^Thinking\s*\((\d+)s\)\s*(?:…|\.\.\.)?$/i);
@@ -4242,18 +4339,34 @@ var __agyKoTranslatorBundleExports = (() => {
           if (m) return `${m[1]}번째 턴`;
           m = t.match(/^(\d+)\s+turns?$/i);
           if (m) return `${m[1]}개 턴`;
-          m = t.match(/^(.+?),\s*(\d+)\s+turns?$/i);
-          if (m) return `${m[1]}, ${m[2]}개 턴`;
-          m = t.match(/^(.+?)\s*(?:·|\u00b7|\u2022)\s*(\d+)\s+turns?$/i);
-          if (m) return `${m[1].trim()} · ${m[2]}개 턴`;
-          m = t.match(/^cron\s*\(every\s+(.+?)\):\s*Cron trigger\s+#(\d+)$/i);
-          if (m) return `크론 (${formatDurationKo(m[1])}마다): 크론 트리거 #${m[2]}`;
-          m = t.match(/^cron\s*\(every\s+(.+?)\)$/i);
-          if (m) return `크론 (${formatDurationKo(m[1])}마다)`;
-          m = t.match(/^cron\s*\((.+?)\):\s*Cron trigger\s+#(\d+)$/i);
-          if (m) return `크론 (${m[1]}): 크론 트리거 #${m[2]}`;
-          m = t.match(/^cron\s*\((.+?)\)$/i);
-          if (m) return `크론 (${m[1]})`;
+          if (lower.endsWith(" turn") || lower.endsWith(" turns")) {
+            const commaIdx = norm.lastIndexOf(",");
+            if (commaIdx > 0) {
+              const tm = norm.slice(commaIdx + 1).trim().match(/^(\d+)\s+turns?$/i);
+              if (tm) return `${norm.slice(0, commaIdx).trim()}, ${tm[1]}개 턴`;
+            }
+            if (bulletPair) {
+              const tm = bulletPair[1].match(/^(\d+)\s+turns?$/i);
+              if (tm) return `${bulletPair[0]} · ${tm[1]}개 턴`;
+            }
+          }
+          if (lower.startsWith("cron")) {
+            const openIdx = norm.indexOf("(");
+            const closeIdx = openIdx > 0 ? norm.indexOf(")", openIdx + 1) : -1;
+            if (openIdx > 0 && closeIdx > openIdx + 1 && lower.slice(0, openIdx).trim() === "cron") {
+              const expr = norm.slice(openIdx + 1, closeIdx).trim();
+              const exprLower = expr.toLowerCase();
+              const everyPart = exprLower.startsWith("every ") ? expr.slice(6).trim() : null;
+              const tail = norm.slice(closeIdx + 1).trim();
+              if (!tail) {
+                return everyPart ? `크론 (${formatDurationKo(everyPart)}마다)` : `크론 (${expr})`;
+              }
+              const trigM = tail.match(/^:\s*Cron trigger\s+#(\d+)$/i);
+              if (trigM) {
+                return everyPart ? `크론 (${formatDurationKo(everyPart)}마다): 크론 트리거 #${trigM[1]}` : `크론 (${expr}): 크론 트리거 #${trigM[1]}`;
+              }
+            }
+          }
           m = t.match(/^Cron trigger\s+#(\d+)$/i);
           if (m) return `크론 트리거 #${m[1]}`;
           m = t.match(/^Starting\s+(\d+)\s+subagents?$/i);
@@ -4264,10 +4377,10 @@ var __agyKoTranslatorBundleExports = (() => {
           if (m) return `(서브에이전트 ${m[1]}개)`;
           m = t.match(/^(\d+)\s+subagents?$/i);
           if (m) return `서브에이전트 ${m[1]}개`;
-          m = t.match(/^Wait for\s+(.+)$/i);
-          if (m) return `${formatDurationKo(m[1])} 대기`;
-          m = t.match(/^Compacting\s*(?:·|\u00b7|\u2022)\s*(.+)$/i);
-          if (m) return `컨텍스트 압축 중 · ${formatDurationKo(m[1])}`;
+          s = matchAfterPrefix(norm, lower, "wait for ");
+          if (s) return `${formatDurationKo(s)} 대기`;
+          s = matchBulletTail(norm, lower, "compacting");
+          if (s) return `컨텍스트 압축 중 · ${formatDurationKo(s)}`;
           m = t.match(/^Model unavailable,\s*retrying in\s+(\d+)s\s*\(attempt\s+(\d+)\/(\d+)\)$/i);
           if (m) return `모델 응답 지연, ${m[1]}초 후 재시도 중 (${m[2]}/${m[3]}차 시도)`;
           m = t.match(/^Model unavailable,\s*retrying in\s+(\d+)s$/i);
@@ -4302,30 +4415,37 @@ var __agyKoTranslatorBundleExports = (() => {
           if (m) return `(${m[1]}단계)`;
           m = t.match(/^(\d+)\s+questions?$/i);
           if (m) return `질문 ${m[1]}개`;
-          m = t.match(/^Agent permissions preset selector,\s*current:\s*(.+)$/i);
-          if (m) {
-            const inner = translateStaticUiSync(m[1]) || m[1];
+          s = matchAfterPrefix(norm, lower, ["agent permissions preset selector, current:", "agent permissions preset selector,current:"]);
+          if (s) {
+            const inner = translateStaticUiSync(s) || s;
             return `에이전트 권한 프리셋 선택기, 현재: ${inner}`;
           }
-          m = t.match(/^Agent permissions preset:\s*(.+?),\s*(.+)$/i);
-          if (m) {
-            const p1 = translateStaticUiSync(m[1]) || m[1];
-            const p2 = translateStaticUiSync(m[2]) || m[2];
-            return `에이전트 권한 프리셋: ${p1}, ${p2}`;
+          s = matchAfterPrefix(norm, lower, "agent permissions preset:");
+          if (s) {
+            const commaIdx = s.indexOf(",");
+            if (commaIdx > 0 && commaIdx < s.length - 1) {
+              const left = s.slice(0, commaIdx).trim();
+              const right = s.slice(commaIdx + 1).trim();
+              if (left && right) {
+                const p1 = translateStaticUiSync(left) || left;
+                const p2 = translateStaticUiSync(right) || right;
+                return `에이전트 권한 프리셋: ${p1}, ${p2}`;
+              }
+            }
           }
           m = t.match(/^This\s+(project|workspace|conversation)\s+overrides your global permission settings\.$/i);
           if (m) {
             const scopeKo = m[1].toLowerCase() === "project" ? "프로젝트는" : m[1].toLowerCase() === "workspace" ? "작업공간은" : "대화는";
             return `이 ${scopeKo} 전역 권한 설정보다 우선 적용됩니다.`;
           }
-          m = t.match(/^Reply to\s+(.+?)\.\.\.$/i);
-          if (m) return `${m[1]}에게 답장...`;
-          m = t.match(/^Open conversation\s+(.+)$/i);
-          if (m) return `대화 ${m[1]} 열기`;
+          s = matchBetween(norm, lower, "reply to ", "...");
+          if (s) return `${s}에게 답장...`;
+          s = matchAfterPrefix(norm, lower, "open conversation ");
+          if (s) return `대화 ${s} 열기`;
           m = t.match(/^Conversation\s+([0-9a-f-]{6,}|#\d+|\d+)$/i);
           if (m) return `대화 ${m[1]}`;
-          m = t.match(/^Open the\s+(.+?)\s+plugin$/i);
-          if (m) return `${m[1]} 플러그인 열기`;
+          s = matchBetween(norm, lower, "open the ", " plugin");
+          if (s) return `${s} 플러그인 열기`;
           if (t.includes(",")) {
             const parts = t.split(",").map((p) => p.trim());
             const translatedParts = parts.map((p) => translateToolClause(p));
@@ -4792,8 +4912,8 @@ var __agyKoTranslatorBundleExports = (() => {
               syncKo = translateSync(trimmed);
             }
             if (syncKo && syncKo !== trimmed) {
-              const leading = (raw.match(/^\s*/) || [""])[0];
-              const trailing = (raw.match(/\s*$/) || [""])[0];
+              const leading = raw.slice(0, raw.length - raw.trimStart().length);
+              const trailing = raw.slice(raw.trimEnd().length);
               const nextVal = leading + syncKo + trailing;
               if (!textNode.__agyOrigValue || textNode.__agyKoApplied !== trimmed) {
                 textNode.__agyOrigValue = raw;
@@ -4897,8 +5017,9 @@ var __agyKoTranslatorBundleExports = (() => {
         }
         if (typeof doc.querySelectorAll === "function" && typeof btn.compareDocumentPosition === "function" && NodeCtor && typeof NodeCtor.DOCUMENT_POSITION_FOLLOWING === "number") {
           const userBubbles = doc.querySelectorAll('[data-testid="user-message-bubble"]');
+          const followingMask = NodeCtor.DOCUMENT_POSITION_FOLLOWING;
           for (const ub of userBubbles) {
-            if (ub && (btn.compareDocumentPosition(ub) & NodeCtor.DOCUMENT_POSITION_FOLLOWING) !== 0) {
+            if (ub && followingMask > 0 && Math.floor(btn.compareDocumentPosition(ub) / followingMask) % 2 === 1) {
               return false;
             }
           }
@@ -5220,7 +5341,7 @@ var __agyKoTranslatorBundleExports = (() => {
           } else {
             prevRestoredNodeText = null;
           }
-          const idx = parseInt(match[1], 10);
+          const idx = Number.parseInt(match[1], 10);
           if (nodes[idx]) {
             const nodeClone = nodes[idx].cloneNode(true);
             out.appendChild(nodeClone);
@@ -6585,12 +6706,25 @@ var __agyKoTranslatorBundleExports = (() => {
     "src/adapters/translators/endpoint-validator.js"(exports, module) {
       "use strict";
       var ipaddr = require_ipaddr();
+      function stripTrailingChar(raw, chCode) {
+        const str = String(raw || "");
+        let end = str.length;
+        while (end > 0 && str.charCodeAt(end - 1) === chCode) {
+          end -= 1;
+        }
+        return end === str.length ? str : str.slice(0, end);
+      }
+      __name(stripTrailingChar, "stripTrailingChar");
+      function stripTrailingSlashes(raw) {
+        return stripTrailingChar(raw, 47);
+      }
+      __name(stripTrailingSlashes, "stripTrailingSlashes");
       function stripBracketsAndTrailingDots(rawHostname) {
         let host = String(rawHostname || "").trim();
         if (host.startsWith("[") && host.endsWith("]")) {
           host = host.slice(1, -1);
         }
-        host = host.replace(/\.+$/, "");
+        host = stripTrailingChar(host, 46);
         return host.toLowerCase();
       }
       __name(stripBracketsAndTrailingDots, "stripBracketsAndTrailingDots");
@@ -6733,6 +6867,7 @@ var __agyKoTranslatorBundleExports = (() => {
       }
       __name(validateTranslationEndpointUrl, "validateTranslationEndpointUrl");
       module.exports = {
+        stripTrailingSlashes,
         stripBracketsAndTrailingDots,
         parseIpv4Uint32,
         parseIpv6Groups,
@@ -6841,6 +6976,7 @@ var __agyKoTranslatorBundleExports = (() => {
       var {
         isCanonicalLoopbackHost,
         isHttpsNonLoopbackEndpoint,
+        stripTrailingSlashes,
         validateTranslationEndpointUrl
       } = require_endpoint_validator();
       var { createLinkedAbort } = require_google_translate();
@@ -6854,7 +6990,7 @@ var __agyKoTranslatorBundleExports = (() => {
       }
       __name(sanitizeLlmOutput, "sanitizeLlmOutput");
       function buildChatUrl(baseUrl, apiFormat) {
-        const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
+        const cleanBase = stripTrailingSlashes(baseUrl);
         if (apiFormat === "ollama") {
           const strippedV1 = cleanBase.replace(/\/v1$/i, "");
           return `${strippedV1}/api/chat`;
@@ -6866,7 +7002,7 @@ var __agyKoTranslatorBundleExports = (() => {
       }
       __name(buildChatUrl, "buildChatUrl");
       function buildOllamaUnloadUrl(baseUrl) {
-        const cleanBase = String(baseUrl || "").replace(/\/+$/, "").replace(/\/v1$/i, "");
+        const cleanBase = stripTrailingSlashes(baseUrl).replace(/\/v1$/i, "");
         return `${cleanBase}/api/generate`;
       }
       __name(buildOllamaUnloadUrl, "buildOllamaUnloadUrl");
@@ -6894,7 +7030,7 @@ var __agyKoTranslatorBundleExports = (() => {
           const apiFormat = cfg.apiFormat === "openai" || cfg.apiFormat === "openai-compat" ? "openai" : "ollama";
           const model = typeof cfg.model === "string" && cfg.model.trim() ? cfg.model.trim() : "gemma3:4b";
           return {
-            baseUrl: `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`,
+            baseUrl: `${parsed.origin}${stripTrailingSlashes(parsed.pathname)}`,
             hostname: parsed.hostname,
             model,
             apiFormat,
@@ -7046,6 +7182,7 @@ var __agyKoTranslatorBundleExports = (() => {
       } = require_text_tokenizer();
       var {
         isHttpsNonLoopbackEndpoint,
+        stripTrailingSlashes,
         validateTranslationEndpointUrl
       } = require_endpoint_validator();
       var { createLinkedAbort } = require_google_translate();
@@ -7195,7 +7332,7 @@ var __agyKoTranslatorBundleExports = (() => {
           secretKey: preset.secretKey,
           headerName: preset.headerName,
           headerPrefix: preset.headerPrefix,
-          baseUrl: `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`,
+          baseUrl: `${parsed.origin}${stripTrailingSlashes(parsed.pathname)}`,
           hostname: parsed.hostname,
           model: rawModel,
           timeoutMs
@@ -7203,7 +7340,7 @@ var __agyKoTranslatorBundleExports = (() => {
       }
       __name(validateCloudApiConfig, "validateCloudApiConfig");
       function buildCloudApiUrl(validated) {
-        const cleanBase = String(validated.baseUrl || "").replace(/\/+$/, "");
+        const cleanBase = stripTrailingSlashes(validated.baseUrl);
         if (validated.protocol === "anthropic") {
           if (/\/v1\/messages$/i.test(cleanBase)) return cleanBase;
           return `${cleanBase.replace(/\/v1$/i, "")}/v1/messages`;
@@ -7359,7 +7496,7 @@ var __agyKoTranslatorBundleExports = (() => {
       }
       __name(formatCloudApiError, "formatCloudApiError");
       function buildCloudModelsUrl(validated) {
-        const cleanBase = String(validated.baseUrl || "").replace(/\/+$/, "");
+        const cleanBase = stripTrailingSlashes(validated.baseUrl);
         if (validated.protocol === "anthropic") {
           const stripped2 = cleanBase.replace(/\/v1\/messages$/i, "").replace(/\/v1$/i, "");
           return `${stripped2}/v1/models?limit=100&lifecycle[]=active`;
@@ -8065,7 +8202,7 @@ ${normalizedInput}`, {
       "use strict";
       var { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require_default_providers();
       var { validateCloudApiConfig } = require_cloud_api();
-      var { validateTranslationEndpointUrl } = require_endpoint_validator();
+      var { stripTrailingSlashes, validateTranslationEndpointUrl } = require_endpoint_validator();
       var V3_SETTINGS_STORAGE_KEY = "ko_translator_settings_v1";
       var ALLOWED_NET_HTTPS_HOSTS = /* @__PURE__ */ new Set([
         "translate.googleapis.com",
@@ -8155,7 +8292,7 @@ ${normalizedInput}`, {
           if (typeof mergedLlm.baseUrl === "string" && mergedLlm.baseUrl.trim() && !SECRET_QUERY_RE.test(mergedLlm.baseUrl)) {
             try {
               const parsed = validateTranslationEndpointUrl(mergedLlm.baseUrl.trim(), { allowRemoteHttps });
-              mergedLlm.baseUrl = parsed.href.replace(/\/+$/, "");
+              mergedLlm.baseUrl = stripTrailingSlashes(parsed.href);
             } catch (_err) {
               mergedLlm.baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
               mergedLlm.allowRemoteHttps = false;
@@ -8280,7 +8417,8 @@ ${normalizedInput}`, {
           }
           let aborted = false;
           let onAbort = null;
-          const abortPromise = signal && typeof signal.addEventListener === "function" ? new Promise((_resolve, reject) => {
+          const hasAbortSignal = Boolean(signal && typeof signal.addEventListener === "function");
+          const abortPromise = hasAbortSignal ? new Promise((_resolve, reject) => {
             onAbort = /* @__PURE__ */ __name(() => {
               aborted = true;
               reject(makeAbortError());
@@ -8289,7 +8427,7 @@ ${normalizedInput}`, {
           }) : null;
           try {
             const fetchPromise = Promise.resolve(v3Ctx.net.fetch(targetUrl, netInit));
-            const res = abortPromise ? await Promise.race([fetchPromise, abortPromise]) : await fetchPromise;
+            const res = hasAbortSignal ? await Promise.race([fetchPromise, abortPromise]) : await fetchPromise;
             if (aborted) throw makeAbortError();
             if (!hasSecretHeaders && res && res.ok === false && !res.status && (res.reason === "ERR_NET_HOST_NOT_ALLOWED" || res.reason === "ERR_NET_LOOPBACK_NOT_ALLOWED") && typeof fallbackFetch === "function") {
               return fallbackFetch(url, init);
@@ -8504,7 +8642,7 @@ ${normalizedInput}`, {
           surface,
           pluginId: rawHostCapability.meta && rawHostCapability.meta.pluginId || "ko-thought-translator",
           displayName: rawHostCapability.meta && rawHostCapability.meta.displayName || "ko-thought-translator",
-          version: rawHostCapability.meta && rawHostCapability.meta.version || "3.2.5",
+          version: rawHostCapability.meta && rawHostCapability.meta.version || "3.2.6",
           trustLevel: rawHostCapability.meta && rawHostCapability.meta.trustLevel || "trusted",
           hasSettingsBridge: true,
           secrets: secretsFacade,
@@ -8558,7 +8696,7 @@ ${normalizedInput}`, {
   var require_quick_settings_ui = __commonJS({
     "src/adapters/antigravity/quick-settings-ui.js"(exports, module) {
       "use strict";
-      var { validateTranslationEndpointUrl } = require_endpoint_validator();
+      var { stripTrailingSlashes, validateTranslationEndpointUrl } = require_endpoint_validator();
       var {
         DEFAULT_LLM_CONFIG,
         DEFAULT_CLOUD_API_CONFIG,
@@ -9157,7 +9295,7 @@ ${normalizedInput}`, {
       }
       __name(computeStatusbarMeta, "computeStatusbarMeta");
       function buildProbeUrl(baseUrl, apiFormat) {
-        const cleanBase = String(baseUrl || "").replace(/\/+$/, "");
+        const cleanBase = stripTrailingSlashes(baseUrl);
         if (apiFormat === "openai") {
           return /\/v1$/i.test(cleanBase) ? `${cleanBase}/models` : `${cleanBase}/v1/models`;
         }
@@ -10216,7 +10354,7 @@ ${normalizedInput}`, {
             const model = String(modelInput.value || "").trim().slice(0, 128) || "gemma3:4b";
             const apiFormat = formatSelect.value === "openai" ? "openai" : "ollama";
             return {
-              baseUrl: parsedUrl.href.replace(/\/+$/, ""),
+              baseUrl: stripTrailingSlashes(parsedUrl.href),
               model,
               apiFormat,
               allowRemoteHttps,
@@ -11092,7 +11230,7 @@ ${normalizedInput}`, {
       } = require_host_adapter();
       var { createDefaultProviderBundle } = require_default_providers();
       var { createUserscriptFetch } = require_gm_fetch();
-      var PLUGIN_VERSION = "3.2.5";
+      var PLUGIN_VERSION = "3.2.6";
       function createKoTranslator(options = {}) {
         const adaptedHostCap = createHostCapabilityAdapter(options.hostCapability || null);
         const baseFetch = typeof options.fetchFn === "function" ? options.fetchFn : createUserscriptFetch();

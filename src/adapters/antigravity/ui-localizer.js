@@ -417,8 +417,8 @@ function createAntigravityUiLocalizer({
       }
 
       if (syncKo && syncKo !== trimmed) {
-        const leading = (raw.match(/^\s*/) || [''])[0];
-        const trailing = (raw.match(/\s*$/) || [''])[0];
+        const leading = raw.slice(0, raw.length - raw.trimStart().length);
+        const trailing = raw.slice(raw.trimEnd().length);
         const nextVal = leading + syncKo + trailing;
         // NB5: Always update __agyOrigValue when React replaced the text node in-place with new source text.
         if (!textNode.__agyOrigValue || textNode.__agyKoApplied !== trimmed) {

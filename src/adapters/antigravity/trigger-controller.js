@@ -35,8 +35,9 @@ function isElementInLatestTurn(btn, doc, NodeCtor) {
     typeof NodeCtor.DOCUMENT_POSITION_FOLLOWING === 'number'
   ) {
     const userBubbles = doc.querySelectorAll('[data-testid="user-message-bubble"]');
+    const followingMask = NodeCtor.DOCUMENT_POSITION_FOLLOWING;
     for (const ub of userBubbles) {
-      if (ub && (btn.compareDocumentPosition(ub) & NodeCtor.DOCUMENT_POSITION_FOLLOWING) !== 0) {
+      if (ub && followingMask > 0 && Math.floor(btn.compareDocumentPosition(ub) / followingMask) % 2 === 1) {
         return false;
       }
     }

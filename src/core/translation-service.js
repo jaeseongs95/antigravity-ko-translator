@@ -177,7 +177,7 @@ function createTranslationService({
           purged++;
         }
       }
-      const sortedKeys = validEntries.map(([k]) => k).sort();
+      const sortedKeys = validEntries.map(([k]) => k).sort((a, b) => a.localeCompare(b));
       const prefixFragments = new Set();
       for (let i = 0; i < sortedKeys.length - 1; i++) {
         const cur = sortedKeys[i];
@@ -310,13 +310,17 @@ function createTranslationService({
         continue;
       }
       activeRequests += 1;
-      Promise.resolve()
+      void Promise.resolve()
         .then(() => entry.fn())
-        .then(entry.resolve, entry.reject)
+        .then(
+          (val) => entry.resolve(val),
+          (err) => entry.reject(err)
+        )
         .finally(() => {
           activeRequests -= 1;
           drainQueue();
-        });
+        })
+        .catch(() => {});
     }
   }
 
