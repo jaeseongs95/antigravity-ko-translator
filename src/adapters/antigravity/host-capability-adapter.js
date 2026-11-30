@@ -1,12 +1,12 @@
 'use strict';
 
 /**
- * Antigravity Host Capability Adapter (AddonContextV3 Primary + V2 Compat — v3.0.0).
+ * Antigravity Host Capability Adapter (AddonContextV3 Primary + V2 Compat — AddonManifest.v3).
  *
  * Isolates all `AddonContextV3` vs. legacy v2 `addonHost` differences behind a clean
  * capability facade so vendor-neutral `src/runtime/bootstrap.js` and `quick-settings-ui.js`
  * work identically across:
- * - Antigravity Desktop (`antigravity-addons` v3.0.0+ `AddonContextV3` & v2 compat)
+ * - Antigravity Desktop (Extenra v3.3.0+ `AddonContextV3` & v2 compat)
  * - Antigravity Remote Web (`AddonContextV3` via Userscript / extension / SDK test host)
  * - Standalone tests without a host capability handle
  */
@@ -505,7 +505,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     surface,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.0',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.2',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
