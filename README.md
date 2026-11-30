@@ -1,8 +1,14 @@
-# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.10`)
+# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.11`)
 
-[한국어 README](./README.ko.md) | [Release Notes (`v3.2.10` EN/KO)](./RELEASE_NOTES_v3.2.10.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
+[한국어 README](./README.ko.md) | [Release Notes (`v3.2.11` EN/KO)](./RELEASE_NOTES_v3.2.11.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
 
 Clean-slate, renderer-only Korean localization plugin for **Antigravity 2.0 Desktop Native App & Remote Web (`antigravity.google.com/r/...`)**, built for **[Extenra](https://github.com/jaeseongs95/extenra) `v3.3.0+`** under the **`AddonManifest.v3`** API-First architecture (zero `mainHook`, zero `app.asar` direct patching, zero Sidecar `AUX_PANE`, Desktop & Remote Web parity via `AddonContextV3`).
+
+### Highlights in v3.2.11
+- **Wave 6 Security Re-Audit Remediation (`I-0052` — MEDIUM 1 / LOW 2)**:
+  - **W6-01 (MEDIUM — `SEC-05` Alias Bypass)**: Unified `BUILTIN_PROVIDER_IDS` and `PROVIDER_ALIAS_MAP` in `src/adapters/translators/provider-constants.js` and blocked all 11 built-in aliases (`google`, `gtx`, `local`, `llm`, `ollama`, `cloud`, `api`, `openai`, `claude`, `anthropic`, `gemini`) across `validateCustomProviderSpec()`, `host/config-store.js`, and `src/runtime/bootstrap.js` so custom providers can never shadow or delete built-in providers.
+  - **W6-02 (LOW)**: Scoped port-11434 `fallback-loopback` routing in `host-capability-adapter.js` strictly to `v3Ctx.env.surface === 'remote-web'`, failing closed (`ERR_NET_LOOPBACK_NOT_ALLOWED`) whenever Desktop disables `hasLocalLoopback`.
+  - **W6-03 (LOW)**: Hardened `areSecretHeadersAllowedForUrl()` to fail closed on malformed/unknown `secretHeaders` descriptors and added `validateCustomProviderSpec()` pre-validation for `customProviders` in `v3Ctx.storage` (`sanitizeStoredSettings()`) (**20 suites / 126 tests, 0 skipped**).
 
 ### Highlights in v3.2.10
 - **Security Audit Remediation (`I-0052` — HIGH 1 / MEDIUM 3 / LOW 3)**:

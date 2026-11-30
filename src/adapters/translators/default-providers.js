@@ -18,8 +18,11 @@ const {
   createCloudApiAdapter,
 } = require('./cloud-api');
 const { createCustomProviderAdapter } = require('./custom-provider');
-
-const DEFAULT_PROVIDER_ID = 'google-translate';
+const {
+  DEFAULT_PROVIDER_ID,
+  BUILTIN_PROVIDER_IDS,
+  PROVIDER_ALIAS_MAP,
+} = require('./provider-constants');
 
 const DEFAULT_LLM_CONFIG = Object.freeze({
   baseUrl: 'http://127.0.0.1:11434',
@@ -28,22 +31,6 @@ const DEFAULT_LLM_CONFIG = Object.freeze({
   allowRemoteHttps: false,
   timeoutMs: 15000,
 });
-
-const PROVIDER_ALIAS_MAP = Object.freeze({
-  google: 'google-translate',
-  gtx: 'google-translate',
-  local: 'local-llm',
-  llm: 'local-llm',
-  ollama: 'local-llm',
-  cloud: 'cloud-api',
-  api: 'cloud-api',
-  openai: 'cloud-api',
-  claude: 'cloud-api',
-  anthropic: 'cloud-api',
-  gemini: 'cloud-api',
-});
-
-const BUILTIN_PROVIDER_IDS = Object.freeze(['google-translate', 'local-llm', 'cloud-api']);
 
 function createDefaultProviderBundle() {
   return {
@@ -63,7 +50,11 @@ function createDefaultProviderBundle() {
       return list;
     },
     createCustomProvider(spec, { fetchFn }) {
-      return createCustomProviderAdapter(spec, { fetchFn });
+      return createCustomProviderAdapter(spec, {
+        fetchFn,
+        aliasMap: PROVIDER_ALIAS_MAP,
+        reservedIds: BUILTIN_PROVIDER_IDS,
+      });
     },
     getRuntimeConfigSignature(cfg) {
       if (!cfg || typeof cfg !== 'object') return '';

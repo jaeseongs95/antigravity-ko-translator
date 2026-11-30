@@ -84,7 +84,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.2.10',
+  version = '3.2.11',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -282,10 +282,23 @@ function createTranslatorRuntime({
       ? providerBundle.createBuiltinProviders({ fetchFn: effectiveFetch, llmConfigPort, cloudApiConfigPort })
       : [];
   for (const provider of builtinProviders) {
-    providerRegistry.registerProvider(provider);
+    const registered = providerRegistry.registerProvider(provider);
+    if (registered && registered.id) {
+      builtinProviderIds.add(registered.id);
+    }
   }
 
   const registeredDeclarativeIds = new Set();
+
+  function assertCustomProviderIdAllowed(rawId) {
+    const normId = providerRegistry.normalizeId(rawId);
+    const rawTrimmed = typeof rawId === 'string' ? rawId.trim().toLowerCase() : '';
+    const isAliasedKey = Boolean(rawTrimmed && Object.prototype.hasOwnProperty.call(aliasMap, rawTrimmed));
+    if (!normId || builtinProviderIds.has(normId) || isAliasedKey) {
+      throw new RangeError(`Custom provider id "${String(rawId)}" conflicts with built-in provider`);
+    }
+    return normId;
+  }
 
   function buildCustomProviderFingerprint(spec) {
     if (!spec || typeof spec !== 'object') return '';
@@ -307,17 +320,21 @@ function createTranslatorRuntime({
     }
     for (const spec of mergedById.values()) {
       try {
+        assertCustomProviderIdAllowed(spec.id);
         const provider = providerBundle.createCustomProvider(spec, { fetchFn: effectiveFetch });
+        const canonicalId = assertCustomProviderIdAllowed(provider && provider.id);
         providerRegistry.registerProvider(provider);
-        customProviderSpecFingerprints.set(provider.id, buildCustomProviderFingerprint(provider.spec || spec));
-        nextIds.add(provider.id);
+        customProviderSpecFingerprints.set(canonicalId, buildCustomProviderFingerprint(provider.spec || spec));
+        nextIds.add(canonicalId);
       } catch (err) {
         customProviderError = `custom-provider(${spec.id}): ${err && err.message ? err.message : String(err)}`;
       }
     }
     for (const oldId of Array.from(registeredDeclarativeIds)) {
       if (!nextIds.has(oldId)) {
-        providerRegistry.unregisterProvider(oldId);
+        if (!builtinProviderIds.has(oldId)) {
+          providerRegistry.unregisterProvider(oldId);
+        }
         customProviderSpecFingerprints.delete(oldId);
         registeredDeclarativeIds.delete(oldId);
       }
@@ -912,17 +929,22 @@ function createTranslatorRuntime({
     if (typeof providerBundle.createCustomProvider !== 'function') {
       throw new Error('Active providerBundle does not support custom providers');
     }
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+      throw new TypeError('CustomProviderSpec must be an object');
+    }
+    assertCustomProviderIdAllowed(spec.id);
     const provider = providerBundle.createCustomProvider(spec, { fetchFn: effectiveFetch });
-    const normalizedSpec = provider.spec ? { ...provider.spec } : { ...spec, id: provider.id };
-    imperativeCustomProviders.set(provider.id, normalizedSpec);
+    const canonicalId = assertCustomProviderIdAllowed(provider && provider.id);
+    const normalizedSpec = provider.spec ? { ...provider.spec } : { ...spec, id: canonicalId };
+    imperativeCustomProviders.set(canonicalId, normalizedSpec);
     providerRegistry.registerProvider(provider);
-    customProviderSpecFingerprints.set(provider.id, buildCustomProviderFingerprint(normalizedSpec));
+    customProviderSpecFingerprints.set(canonicalId, buildCustomProviderFingerprint(normalizedSpec));
     translationService.bumpEpoch();
-    if (started && runtimeActive && state.enabled && state.provider === provider.id) {
+    if (started && runtimeActive && state.enabled && state.provider === canonicalId) {
       thinkingTranslator.retranslateVisibleThoughts(false);
     }
     emitStatus();
-    return provider.id;
+    return canonicalId;
   }
 
   function unregisterCustomProvider(rawId) {
