@@ -1263,7 +1263,6 @@ function createQuickSettingsUi({
     }
     const initPreset = getCloudPreset(cloudCfg.preset);
     presetSelect.value = initPreset.id;
-    let lastPresetId = initPreset.id;
     presetField.appendChild(presetLbl);
     presetField.appendChild(presetSelect);
 
@@ -1389,7 +1388,16 @@ function createQuickSettingsUi({
     cloudUrlInput.type = 'url';
     cloudUrlInput.className = 'ko-qs-input';
     cloudUrlInput.setAttribute('data-testid', 'ko-qs-cloud-url');
-    cloudUrlInput.value = String(cloudCfg.baseUrl || initPreset.baseUrl);
+    let initBaseUrl = String(cloudCfg.baseUrl || initPreset.baseUrl);
+    try {
+      initBaseUrl = validateCloudApiConfig(
+        { preset: initPreset.id, baseUrl: initBaseUrl },
+        { requireModel: false }
+      ).baseUrl;
+    } catch (_err) {
+      initBaseUrl = initPreset.baseUrl;
+    }
+    cloudUrlInput.value = initBaseUrl;
     cloudUrlInput.placeholder = initPreset.baseUrl;
     cloudUrlField.appendChild(cloudUrlLbl);
     cloudUrlField.appendChild(cloudUrlInput);
@@ -1590,8 +1598,14 @@ function createQuickSettingsUi({
           apiKeyStatusPill.setAttribute('data-state', mode === 'session-memory' ? 'warn' : 'saved');
           apiKeyDelBtn.disabled = false;
           const activeBaseUrl = String(cloudUrlInput.value || '').trim() || getCloudPreset(activePresetId).baseUrl;
+          let presetUrlValid = true;
+          try {
+            validateCloudApiConfig({ preset: activePresetId, baseUrl: activeBaseUrl }, { requireModel: false });
+          } catch (_err) {
+            presetUrlValid = false;
+          }
           const cacheKey = `${activePresetId}|${activeBaseUrl}`;
-          if (autoLoadModels && selectedProvider === 'cloud-api' && !fetchedModelsCache.has(cacheKey)) {
+          if (presetUrlValid && autoLoadModels && selectedProvider === 'cloud-api' && !fetchedModelsCache.has(cacheKey)) {
             void loadVendorCloudModels({ silent: true });
           }
         } else {
@@ -1612,15 +1626,10 @@ function createQuickSettingsUi({
 
     presetSelect.addEventListener('change', () => {
       modelFetchSeq += 1;
-      const prevPreset = getCloudPreset(lastPresetId);
       const nextPreset = getCloudPreset(presetSelect.value);
-      lastPresetId = nextPreset.id;
-      const curUrl = String(cloudUrlInput.value || '').trim();
-      if (!curUrl || curUrl === prevPreset.baseUrl) {
-        cloudUrlInput.value = nextPreset.baseUrl;
-      }
+      cloudUrlInput.value = nextPreset.baseUrl;
       cloudUrlInput.placeholder = nextPreset.baseUrl;
-      const cacheKey = `${nextPreset.id}|${String(cloudUrlInput.value || '').trim()}`;
+      const cacheKey = `${nextPreset.id}|${nextPreset.baseUrl}`;
       const cachedList = fetchedModelsCache.get(cacheKey) || [];
       const nextDesiredModel = nextPreset.id === savedPresetId ? savedPresetModel : '';
       populateCloudModelSelect(cachedList, nextDesiredModel);

@@ -12,8 +12,16 @@
  */
 
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../translators/default-providers');
-const { validateCloudApiConfig } = require('../translators/cloud-api');
-const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../translators/endpoint-validator');
+const {
+  validateCloudApiConfig,
+  getAllowedHostsForCloudSecretKey,
+  normalizeCloudPresetId,
+} = require('../translators/cloud-api');
+const {
+  stripTrailingSlashes,
+  isHttpsNonLoopbackEndpoint,
+  validateTranslationEndpointUrl,
+} = require('../translators/endpoint-validator');
 
 const V3_SETTINGS_STORAGE_KEY = 'ko_translator_settings_v1';
 const ALLOWED_NET_HTTPS_HOSTS = new Set([
@@ -144,7 +152,15 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
       strippedCloud[k] = clean.cloudApiConfig[k];
     }
     try {
-      const v = validateCloudApiConfig({ ...next.cloudApiConfig, ...strippedCloud });
+      const presetChanged =
+        strippedCloud.preset !== undefined &&
+        normalizeCloudPresetId(strippedCloud.preset) !== normalizeCloudPresetId(next.cloudApiConfig.preset);
+      const mergedCloud = {
+        ...next.cloudApiConfig,
+        ...strippedCloud,
+        ...(presetChanged && strippedCloud.baseUrl === undefined ? { baseUrl: undefined } : {}),
+      };
+      const v = validateCloudApiConfig(mergedCloud);
       next.cloudApiConfig = {
         preset: v.preset,
         baseUrl: v.baseUrl,
@@ -168,6 +184,28 @@ function makeAbortError() {
   return err;
 }
 
+function isAllowedLoopbackPortUrl(parsed) {
+  if (!parsed || parsed.protocol !== 'http:') return false;
+  const host = parsed.hostname.toLowerCase();
+  if (host !== '127.0.0.1' && host !== 'localhost') return false;
+  const port = parsed.port ? Number(parsed.port) : 80;
+  return ALLOWED_NET_LOOPBACK_PORTS.has(port);
+}
+
+function areSecretHeadersAllowedForUrl(parsed, rawUrl, secretHeaders) {
+  if (!parsed || parsed.protocol !== 'https:') return false;
+  if (!isHttpsNonLoopbackEndpoint(rawUrl)) return false;
+  const host = parsed.hostname.toLowerCase();
+  for (const desc of Object.values(secretHeaders)) {
+    const secretKey = desc && typeof desc === 'object' ? desc.secretKey : null;
+    const allowedHosts = getAllowedHostsForCloudSecretKey(secretKey);
+    if (allowedHosts && !allowedHosts.includes(host)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function shouldUseV3NetFetch(rawUrl, v3Ctx, init = null) {
   if (!v3Ctx || !v3Ctx.net || typeof v3Ctx.net.fetch !== 'function') return false;
   const caps = (v3Ctx.env && v3Ctx.env.capabilities) || {};
@@ -186,19 +224,61 @@ function shouldUseV3NetFetch(rawUrl, v3Ctx, init = null) {
   );
   if (parsed.protocol === 'https:') {
     if (hasSecretHeaders) {
-      return Boolean(caps.hasNetHttps);
+      return Boolean(caps.hasNetHttps && areSecretHeadersAllowedForUrl(parsed, rawUrl, init.secretHeaders));
     }
     return Boolean(caps.hasNetHttps && ALLOWED_NET_HTTPS_HOSTS.has(parsed.hostname.toLowerCase()));
   }
   if (parsed.protocol === 'http:') {
     if (hasSecretHeaders) return false;
     if (!caps.hasLocalLoopback) return false;
-    const host = parsed.hostname.toLowerCase();
-    if (host !== '127.0.0.1' && host !== 'localhost') return false;
-    const port = parsed.port ? Number(parsed.port) : 80;
-    return ALLOWED_NET_LOOPBACK_PORTS.has(port);
+    return isAllowedLoopbackPortUrl(parsed);
   }
   return false;
+}
+
+function resolveHostManagedFetchRoute(targetUrl, v3Ctx, opts, hasSecretHeaders) {
+  let parsedTarget;
+  try {
+    parsedTarget = new URL(targetUrl);
+  } catch (_err) {
+    throw new Error(hasSecretHeaders ? 'ERR_SECRET_HOST_MISMATCH' : 'ERR_NET_HOST_NOT_ALLOWED');
+  }
+  if (hasSecretHeaders) {
+    if (!areSecretHeadersAllowedForUrl(parsedTarget, targetUrl, opts.secretHeaders)) {
+      throw new Error('ERR_SECRET_HOST_MISMATCH');
+    }
+    if (!shouldUseV3NetFetch(targetUrl, v3Ctx, opts)) {
+      throw new Error('ERR_SECRETS_NET_BRIDGE_REQUIRED');
+    }
+    return 'v3';
+  }
+  if (shouldUseV3NetFetch(targetUrl, v3Ctx, opts)) {
+    return 'v3';
+  }
+  const caps = (v3Ctx.env && v3Ctx.env.capabilities) || {};
+  if (!caps.hasLocalLoopback && isAllowedLoopbackPortUrl(parsedTarget)) {
+    return 'fallback-loopback';
+  }
+  throw new Error(parsedTarget.protocol === 'http:' ? 'ERR_NET_LOOPBACK_NOT_ALLOWED' : 'ERR_NET_HOST_NOT_ALLOWED');
+}
+
+function buildV3NetInit(opts, hasSecretHeaders) {
+  const netInit = {
+    method: typeof opts.method === 'string' && opts.method.trim() ? opts.method.trim().toUpperCase() : 'GET',
+  };
+  if (opts.headers && typeof opts.headers === 'object') {
+    netInit.headers = { ...opts.headers };
+  }
+  if (hasSecretHeaders) {
+    netInit.secretHeaders = { ...opts.secretHeaders };
+  }
+  if (opts.body !== undefined && opts.body !== null) {
+    netInit.body = String(opts.body);
+  }
+  if (Number.isFinite(Number(opts.timeoutMs)) && Number(opts.timeoutMs) > 0) {
+    netInit.timeoutMs = Math.floor(Number(opts.timeoutMs));
+  }
+  return netInit;
 }
 
 function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = {}) {
@@ -220,14 +300,12 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
     }
 
     const targetUrl = typeof url === 'string' ? url : String(url || '');
-    if (!shouldUseV3NetFetch(targetUrl, v3Ctx, opts)) {
-      if (hasSecretHeaders) {
-        throw new Error('ERR_SECRETS_NET_BRIDGE_REQUIRED');
-      }
+    const route = resolveHostManagedFetchRoute(targetUrl, v3Ctx, opts, hasSecretHeaders);
+    if (route === 'fallback-loopback') {
       if (typeof fallbackFetch === 'function') {
         return fallbackFetch(url, init);
       }
-      throw new Error('ERR_NET_FETCH_FALLBACK_UNAVAILABLE');
+      throw new Error('ERR_NET_LOOPBACK_NOT_ALLOWED');
     }
 
     const signal = opts.signal || null;
@@ -235,21 +313,7 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
       throw makeAbortError();
     }
 
-    const netInit = {
-      method: typeof opts.method === 'string' && opts.method.trim() ? opts.method.trim().toUpperCase() : 'GET',
-    };
-    if (opts.headers && typeof opts.headers === 'object') {
-      netInit.headers = { ...opts.headers };
-    }
-    if (hasSecretHeaders) {
-      netInit.secretHeaders = { ...opts.secretHeaders };
-    }
-    if (opts.body !== undefined && opts.body !== null) {
-      netInit.body = String(opts.body);
-    }
-    if (Number.isFinite(Number(opts.timeoutMs)) && Number(opts.timeoutMs) > 0) {
-      netInit.timeoutMs = Math.floor(Number(opts.timeoutMs));
-    }
+    const netInit = buildV3NetInit(opts, hasSecretHeaders);
 
     let aborted = false;
     let onAbort = null;
@@ -268,17 +332,6 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
       const fetchPromise = Promise.resolve(v3Ctx.net.fetch(targetUrl, netInit));
       const res = hasAbortSignal ? await Promise.race([fetchPromise, abortPromise]) : await fetchPromise;
       if (aborted) throw makeAbortError();
-
-      if (
-        !hasSecretHeaders &&
-        res &&
-        res.ok === false &&
-        !res.status &&
-        (res.reason === 'ERR_NET_HOST_NOT_ALLOWED' || res.reason === 'ERR_NET_LOOPBACK_NOT_ALLOWED') &&
-        typeof fallbackFetch === 'function'
-      ) {
-        return fallbackFetch(url, init);
-      }
 
       if (!res || (res.ok === false && !res.status && res.reason)) {
         throw new Error((res && res.reason) || 'ERR_NET_FETCH_FAILED');
@@ -505,7 +558,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     surface,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.9',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.10',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,

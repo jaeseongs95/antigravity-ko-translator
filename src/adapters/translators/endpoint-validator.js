@@ -115,6 +115,10 @@ function isForbiddenIp(rawHost) {
   }
 
   // IPv6
+  // RFC 8215 Local-Use IPv4/IPv6 Translation Prefix 64:ff9b:1::/48 is private/local-use only
+  if (addr.parts[0] === 0x0064 && addr.parts[1] === 0xff9b && addr.parts[2] === 0x0001) {
+    return true;
+  }
   const range = addr.range();
   if (range !== 'unicast') {
     // Allow public 6to4 / NAT64 only if embedded IPv4 is also public unicast? No:
@@ -197,6 +201,8 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
     throw new RangeError('Remote translation endpoints must use https:');
   }
   if (
+    cleanHost === 'localdomain' ||
+    cleanHost.endsWith('.localdomain') ||
     cleanHost.endsWith('.localhost') ||
     cleanHost.endsWith('.local') ||
     cleanHost.endsWith('.internal')

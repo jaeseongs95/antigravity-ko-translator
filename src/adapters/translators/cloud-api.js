@@ -62,6 +62,7 @@ const CLOUD_API_PRESETS = Object.freeze({
     label: 'OpenAI',
     protocol: 'openai',
     baseUrl: 'https://api.openai.com/v1',
+    allowedHosts: Object.freeze(['api.openai.com']),
     defaultModel: '',
     secretKey: 'cloud_api_key_openai',
     headerName: 'Authorization',
@@ -73,6 +74,7 @@ const CLOUD_API_PRESETS = Object.freeze({
     label: 'Anthropic (Claude)',
     protocol: 'anthropic',
     baseUrl: 'https://api.anthropic.com',
+    allowedHosts: Object.freeze(['api.anthropic.com']),
     defaultModel: '',
     secretKey: 'cloud_api_key_anthropic',
     headerName: 'x-api-key',
@@ -84,6 +86,7 @@ const CLOUD_API_PRESETS = Object.freeze({
     label: 'Google Gemini',
     protocol: 'gemini',
     baseUrl: 'https://generativelanguage.googleapis.com',
+    allowedHosts: Object.freeze(['generativelanguage.googleapis.com']),
     defaultModel: '',
     secretKey: 'cloud_api_key_gemini',
     headerName: 'x-goog-api-key',
@@ -95,6 +98,7 @@ const CLOUD_API_PRESETS = Object.freeze({
     label: 'OpenAI 호환 (OpenRouter · DeepSeek · Groq 등)',
     protocol: 'openai',
     baseUrl: 'https://openrouter.ai/api/v1',
+    allowedHosts: null,
     defaultModel: '',
     secretKey: 'cloud_api_key_openai_compat',
     headerName: 'Authorization',
@@ -102,6 +106,20 @@ const CLOUD_API_PRESETS = Object.freeze({
     keyPlaceholder: 'sk-...',
   }),
 });
+
+const FIRST_PARTY_SECRET_ALLOWED_HOSTS = Object.freeze({
+  cloud_api_key_openai: CLOUD_API_PRESETS.openai.allowedHosts,
+  cloud_api_key_anthropic: CLOUD_API_PRESETS.anthropic.allowedHosts,
+  cloud_api_key_gemini: CLOUD_API_PRESETS.gemini.allowedHosts,
+});
+
+function getAllowedHostsForCloudSecretKey(secretKey) {
+  const key = typeof secretKey === 'string' ? secretKey.trim() : '';
+  if (!key || !Object.prototype.hasOwnProperty.call(FIRST_PARTY_SECRET_ALLOWED_HOSTS, key)) {
+    return null;
+  }
+  return FIRST_PARTY_SECRET_ALLOWED_HOSTS[key];
+}
 
 const PRESET_ALIAS_MAP = Object.freeze({
   openai: 'openai',
@@ -157,6 +175,10 @@ function validateCloudApiConfig(rawCfg = {}, { requireModel = false } = {}) {
   const parsed = validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps: true });
   if (!isHttpsNonLoopbackEndpoint(parsed.href)) {
     throw new Error('ERR_CLOUD_API_HTTPS_REQUIRED');
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (Array.isArray(preset.allowedHosts) && !preset.allowedHosts.includes(hostname)) {
+    throw new Error('ERR_CLOUD_API_PRESET_HOST_MISMATCH');
   }
 
   const rawModel = typeof src.model === 'string' ? src.model.trim() : '';
@@ -359,6 +381,9 @@ function formatCloudApiError(errOrStatus, detail = '') {
   if (msg === 'ERR_SECRETS_NOT_DECLARED' || msg === 'ERR_SECRETS_NET_BRIDGE_REQUIRED') {
     return 'Extenra v3.3.0 이상 호스트의 시크릿 저장소가 필요합니다.';
   }
+  if (msg === 'ERR_CLOUD_API_PRESET_HOST_MISMATCH' || msg === 'ERR_SECRET_HOST_MISMATCH') {
+    return '선택한 API 프리셋의 공식 HTTPS 도메인과 입력된 주소가 일치하지 않습니다. 기본 주소를 사용하거나 OpenAI 호환 프리셋을 선택해 주세요.';
+  }
   if (msg === 'ERR_NET_HOST_NOT_ALLOWED') {
     return '호스트 네트워크 허용 목록에 없는 도메인입니다. Remote Web의 Allowed HTTPS Hosts에서 도메인을 승인하거나 기본 프리셋을 사용해 주세요.';
   }
@@ -499,7 +524,12 @@ async function fetchCloudApiModels({ config, fetchFn, signal = undefined } = {})
   if (typeof fetchFn !== 'function') {
     return { ok: false, status: 0, models: [], reason: 'ERR_FETCH_UNAVAILABLE' };
   }
-  const validated = validateCloudApiConfig(config, { requireModel: false });
+  let validated;
+  try {
+    validated = validateCloudApiConfig(config, { requireModel: false });
+  } catch (err) {
+    return { ok: false, status: 0, models: [], reason: formatCloudApiError(err) };
+  }
   const url = buildCloudModelsUrl(validated);
   const headers = { Accept: 'application/json' };
   if (validated.protocol === 'anthropic') {
@@ -738,6 +768,7 @@ module.exports = {
   normalizeCloudPresetId,
   getCloudPreset,
   getCloudSecretKeyForPreset,
+  getAllowedHostsForCloudSecretKey,
   validateCloudApiConfig,
   buildCloudApiUrl,
   buildCloudModelsUrl,
