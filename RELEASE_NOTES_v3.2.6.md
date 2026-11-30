@@ -17,7 +17,7 @@
     - Updated `parseInt(..., 10)` → `Number.parseInt(..., 10)` in `dom-tokenizer.js` and `text-tokenizer.js` (`S7773`).
   - **Coverage & Tooling**:
     - Added `sonar-project.properties` (`sonar.verbose=false`, `sonar.log.level=INFO`), `.gitignore` (`coverage/`, `.scannerwork/`), and `npm run test:coverage` / `npm run sonar` scripts.
-    - Expanded `test/unit/dictionaries-and-ui.test.js` covering dynamic UI pattern matchers (**80.4% overall coverage, 96.8% new coverage, 0.0% duplication, Quality Gate PASSED**).
+    - Added 4 dedicated coverage suites (`coverage-core-and-translators.test.js`, `coverage-host-and-scripts.test.js`, `coverage-antigravity-adapters.test.js`, `coverage-runtime-and-ui.test.js`) plus expanded `dictionaries-and-ui.test.js` (**113/113 tests passing, 0 skipped; 98.2% overall coverage [99.6% line / 94.5% branch / 99.7% new], 0.0% duplication, Quality Gate PASSED**).
 
 ---
 
@@ -36,4 +36,4 @@
     - `dom-tokenizer.js`, `text-tokenizer.js`의 `parseInt` 2건을 `Number.parseInt`로 통일 (`S7773`).
   - **커버리지 및 정적 분석 구성**:
     - `sonar-project.properties`(`sonar.verbose=false`, `sonar.log.level=INFO`), `.gitignore`(`coverage/`, `.scannerwork/`), `package.json`(`test:coverage`, `sonar`) 추가.
-    - `test/unit/dictionaries-and-ui.test.js` 패턴 테스트 보강 (**전체 Coverage 80.4%, 신규 Coverage 96.8%, Duplication 0.0%, Quality Gate PASSED**).
+    - 4개 영역 집중 커버리지 테스트 스위트(`coverage-core-and-translators`, `coverage-host-and-scripts`, `coverage-antigravity-adapters`, `coverage-runtime-and-ui`) 및 `dictionaries-and-ui.test.js` 보강 (**113/113 PASS, 0 skipped; 전체 Coverage 98.2%[라인 99.6% / 분기 94.5% / 신규 99.7%], Duplication 0.0%, Quality Gate PASSED**).
