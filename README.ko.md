@@ -1,8 +1,11 @@
-# Antigravity 2.0 한국어 번역기 (`v3.2.4` · Desktop & Remote Web)
+# Antigravity 2.0 한국어 번역기 (`v3.2.5` · Desktop & Remote Web)
 
-[English README](./README.md) | [릴리스 노트 (`v3.2.4` 영문/국문)](./RELEASE_NOTES_v3.2.4.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
+[English README](./README.md) | [릴리스 노트 (`v3.2.5` 영문/국문)](./RELEASE_NOTES_v3.2.5.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
 
 공용 네이티브 애드온 호스트([Extenra](https://github.com/jaeseongs95/extenra) `>= v3.3.0`, `AddonManifest.v3` API-First) 위에서 **Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(`antigravity.google.com/r/...`)** 양쪽을 지원하는 순수 렌더러 전용 한국어 번역 플러그인입니다(`mainHook`·`app.asar` 직접 패치·Sidecar `AUX_PANE`·`hooks.json` 0건).
+
+### v3.2.5 주요 업데이트
+- **Anthropic Claude 5+ `temperature` 폐지 HTTP 400 수정 및 Adaptive Thinking 호환 (`I-0048`)**: Anthropic Messages API 및 OpenAI 호환 경로의 Claude 모델(`claude-sonnet-5-5`, Opus 4.7+/5.x 등)에서 폐지된 `temperature` 파라미터를 제거하고, Adaptive Thinking 기본 활성화에 맞춰 `max_tokens` 여유(연결 테스트 `512`, 번역 `2048`)를 확보했으며, Gemini `thought: true` 블록 필터링 및 범용 HTTP 400 `temperature` 자동 재시도(모델별 캐싱) 폴백을 추가했습니다.
 
 ### v3.2.4 주요 업데이트
 - **Anthropic 라이브 `/v1/models` 조회 HTTP 400 수정 (`I-0047`)**: Anthropic(Claude) 모델 목록 불러오기 시 잘못된 `lifecycle=active` 대신 공식 배열 파라미터 `GET /v1/models?limit=100&lifecycle[]=active`를 전송하도록 수정해 HTTP 400(`the parameter name is 'lifecycle[]'`) 오류를 해결했습니다.

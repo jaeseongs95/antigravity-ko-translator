@@ -26,6 +26,9 @@ const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|aut
 const SAFE_MODEL_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127}$/;
 const LEGACY_OPENAI_TEMP_MODEL_RE = /^(?:gpt-3\.5|gpt-4(?:$|o$|o-|[-.])|chatgpt-4o)/i;
 const REASONING_OR_MODERN_OPENAI_MODEL_RE = /^(?:o[1-9](?:$|-|\.)|gpt-(?:[5-9]|\d{2,})(?:$|-|\.)|codex(?:$|-|\.))/i;
+const CLAUDE_MODEL_RE = /^claude(?:$|-|\.)/i;
+const TEMPERATURE_UNSUPPORTED_DETAIL_RE =
+  /(?:deprecated|unsupported|not\s+supported|cannot\s+be\s+modified|only\s+the\s+default|must\s+be\s+1|not\s+allowed|invalid)/i;
 const REDACT_SECRET_RE = /\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{12,}|Bearer\s+[A-Za-z0-9._-]{8,})\b/g;
 
 function supportsOpenAiZeroTemperature(validated) {
@@ -33,7 +36,23 @@ function supportsOpenAiZeroTemperature(validated) {
   if (validated && validated.preset === 'openai') {
     return LEGACY_OPENAI_TEMP_MODEL_RE.test(baseModel);
   }
-  return !REASONING_OR_MODERN_OPENAI_MODEL_RE.test(baseModel);
+  return !REASONING_OR_MODERN_OPENAI_MODEL_RE.test(baseModel) && !CLAUDE_MODEL_RE.test(baseModel);
+}
+
+function needsThinkingTokenHeadroom(validated) {
+  if (!validated) return false;
+  if (validated.protocol === 'anthropic' || validated.protocol === 'gemini') return true;
+  return validated.protocol === 'openai' && !supportsOpenAiZeroTemperature(validated);
+}
+
+function isTemperatureUnsupportedError(status, detail) {
+  if (Number(status) !== 400) return false;
+  const text = String(detail || '');
+  return /\btemperature\b/i.test(text) && TEMPERATURE_UNSUPPORTED_DETAIL_RE.test(text);
+}
+
+function requestBodyIncludesTemperature(bodyStr) {
+  return typeof bodyStr === 'string' && /"temperature"\s*:/.test(bodyStr);
 }
 
 const CLOUD_API_PRESETS = Object.freeze({
@@ -183,7 +202,7 @@ function buildCloudApiUrl(validated) {
   return `${cleanBase}/v1/chat/completions`;
 }
 
-function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024 } = {}) {
+function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024, omitTemperature = false } = {}) {
   if (!validated || !validated.model) {
     throw new Error('ERR_CLOUD_API_MODEL_REQUIRED');
   }
@@ -198,14 +217,21 @@ function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024 } = {}) 
   let bodyObj;
   if (validated.protocol === 'anthropic') {
     headers['anthropic-version'] = '2023-06-01';
+    // Anthropic frontier Claude models (Opus 4.7+, Sonnet 5+, Haiku 5+) reject `temperature` with HTTP 400,
+    // and `temperature` is optional on all legacy Claude models as well.
     bodyObj = {
       model: validated.model,
       max_tokens: maxTokens,
-      temperature: 0,
       system: LLM_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: userPrompt }],
     };
   } else if (validated.protocol === 'gemini') {
+    const generationConfig = {
+      maxOutputTokens: maxTokens,
+    };
+    if (!omitTemperature) {
+      generationConfig.temperature = 0;
+    }
     bodyObj = {
       systemInstruction: {
         parts: [{ text: LLM_SYSTEM_PROMPT }],
@@ -216,13 +242,10 @@ function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024 } = {}) 
           parts: [{ text: userPrompt }],
         },
       ],
-      generationConfig: {
-        temperature: 0,
-        maxOutputTokens: maxTokens,
-      },
+      generationConfig,
     };
   } else {
-    const allowZeroTemp = supportsOpenAiZeroTemperature(validated);
+    const allowZeroTemp = !omitTemperature && supportsOpenAiZeroTemperature(validated);
     bodyObj = {
       model: validated.model,
       messages: [
@@ -263,7 +286,7 @@ function extractCloudApiResponseText(protocol, data) {
     const first = Array.isArray(data.candidates) ? data.candidates[0] : null;
     const parts = first && first.content && Array.isArray(first.content.parts) ? first.content.parts : [];
     return parts
-      .filter((p) => p && typeof p.text === 'string')
+      .filter((p) => p && p.thought !== true && typeof p.text === 'string')
       .map((p) => p.text)
       .join('\n')
       .trim();
@@ -531,10 +554,12 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined } =
   } catch (err) {
     return { ok: false, status: 0, sample: '', reason: formatCloudApiError(err) };
   }
-  const probeMaxTokens =
-    validated.protocol === 'openai' && !supportsOpenAiZeroTemperature(validated) ? 512 : 64;
-  const req = buildCloudApiRequest(validated, 'Translate to Korean:\nReady.', { maxTokens: probeMaxTokens });
-  try {
+  const probeMaxTokens = needsThinkingTokenHeadroom(validated) ? 512 : 64;
+  const sendProbe = async (omitTemperature) => {
+    const req = buildCloudApiRequest(validated, 'Translate to Korean:\nReady.', {
+      maxTokens: probeMaxTokens,
+      omitTemperature,
+    });
     const res = await fetchFn(req.url, {
       method: req.method,
       headers: req.headers,
@@ -545,14 +570,35 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined } =
       redirect: 'error',
       signal,
     });
+    return { req, res };
+  };
+  try {
+    let { req, res } = await sendProbe(false);
     if (!res || !res.ok) {
-      const detail = await extractCloudApiErrorDetail(res);
-      return {
-        ok: false,
-        status: res ? Number(res.status) || 0 : 0,
-        sample: '',
-        reason: formatCloudApiError(res ? Number(res.status) || 0 : 'ERR_NO_RESPONSE', detail),
-      };
+      let status = res ? Number(res.status) || 0 : 0;
+      let detail = await extractCloudApiErrorDetail(res);
+      if (isTemperatureUnsupportedError(status, detail) && requestBodyIncludesTemperature(req.body)) {
+        const retried = await sendProbe(true);
+        req = retried.req;
+        res = retried.res;
+        if (!res || !res.ok) {
+          status = res ? Number(res.status) || 0 : 0;
+          detail = await extractCloudApiErrorDetail(res);
+          return {
+            ok: false,
+            status,
+            sample: '',
+            reason: formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail),
+          };
+        }
+      } else {
+        return {
+          ok: false,
+          status,
+          sample: '',
+          reason: formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail),
+        };
+      }
     }
     const data = await res.json();
     const text = sanitizeLlmOutput(extractCloudApiResponseText(validated.protocol, data));
@@ -578,6 +624,7 @@ function createCloudApiAdapter({
   if (typeof fetchFn !== 'function') {
     throw new TypeError('fetchFn is required for CloudApiAdapter');
   }
+  const tempOmitCache = new Set();
 
   return {
     id: 'cloud-api',
@@ -604,14 +651,15 @@ function createCloudApiAdapter({
       const allPlaceholders = normalizedInput.match(/⟦[CT]\d+⟧/g) || [];
       const tokenHint = allPlaceholders.length > 0 ? ` (필수 포함 토큰: ${allPlaceholders.join(', ')})` : '';
 
-      const translateMaxTokens =
-        validated.protocol === 'openai' && !supportsOpenAiZeroTemperature(validated) ? 2048 : 1024;
+      const translateMaxTokens = needsThinkingTokenHeadroom(validated) ? 2048 : 1024;
+      const modelCacheKey = `${validated.protocol}|${validated.baseUrl}|${validated.model}`;
       const requestOnce = async (prefixPrompt) => {
         if (signal && signal.aborted) return '';
         const linked = createLinkedAbort(signal, validated.timeoutMs, setTimer, clearTimer);
-        try {
+        const dispatch = async (omitTemperature) => {
           const req = buildCloudApiRequest(validated, `${prefixPrompt}\n${normalizedInput}`, {
             maxTokens: translateMaxTokens,
+            omitTemperature,
           });
           const res = await fetchFn(req.url, {
             method: req.method,
@@ -623,9 +671,26 @@ function createCloudApiAdapter({
             redirect: 'error',
             signal: linked.signal,
           });
+          return { req, res };
+        };
+        try {
+          let { req, res } = await dispatch(tempOmitCache.has(modelCacheKey));
           if (!res || !res.ok) {
-            const detail = await extractCloudApiErrorDetail(res);
-            throw new Error(formatCloudApiError(res ? Number(res.status) || 0 : 'ERR_NO_RESPONSE', detail));
+            let status = res ? Number(res.status) || 0 : 0;
+            let detail = await extractCloudApiErrorDetail(res);
+            if (isTemperatureUnsupportedError(status, detail) && requestBodyIncludesTemperature(req.body)) {
+              tempOmitCache.add(modelCacheKey);
+              const retried = await dispatch(true);
+              req = retried.req;
+              res = retried.res;
+              if (!res || !res.ok) {
+                status = res ? Number(res.status) || 0 : 0;
+                detail = await extractCloudApiErrorDetail(res);
+                throw new Error(formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail));
+              }
+            } else {
+              throw new Error(formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail));
+            }
           }
           const data = await res.json();
           const rawOut = extractCloudApiResponseText(validated.protocol, data);
@@ -679,6 +744,7 @@ module.exports = {
   parseCloudApiModelsResponse,
   extractCloudApiResponseText,
   extractCloudApiErrorDetail,
+  isTemperatureUnsupportedError,
   formatCloudApiError,
   fetchCloudApiModels,
   probeCloudApiConnection,

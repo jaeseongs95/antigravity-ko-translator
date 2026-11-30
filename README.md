@@ -1,8 +1,11 @@
-# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.4`)
+# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.5`)
 
-[한국어 README](./README.ko.md) | [Release Notes (`v3.2.4` EN/KO)](./RELEASE_NOTES_v3.2.4.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
+[한국어 README](./README.ko.md) | [Release Notes (`v3.2.5` EN/KO)](./RELEASE_NOTES_v3.2.5.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
 
 Clean-slate, renderer-only Korean localization plugin for **Antigravity 2.0 Desktop Native App & Remote Web (`antigravity.google.com/r/...`)**, built for **[Extenra](https://github.com/jaeseongs95/extenra) `v3.3.0+`** under the **`AddonManifest.v3`** API-First architecture (zero `mainHook`, zero `app.asar` direct patching, zero Sidecar `AUX_PANE`, Desktop & Remote Web parity via `AddonContextV3`).
+
+### Highlights in v3.2.5
+- **Anthropic Claude 5+ `temperature` Deprecation & Adaptive Thinking Compatibility (`I-0048`)**: Omits the deprecated `temperature` parameter for Anthropic Messages API requests (and OpenAI-compatible `claude-*` models), raises thinking-capable `max_tokens` headroom (probe `512`, translate `2048`), filters Gemini `thought: true` response parts, and adds a defense-in-depth HTTP 400 `temperature` fallback retry with per-model caching across all cloud providers.
 
 ### Highlights in v3.2.4
 - **Anthropic Live `/v1/models` Query Parameter Fix (`I-0047`)**: Fixes HTTP 400 (`the parameter name is 'lifecycle[]'`) when fetching Claude models by sending the official Anthropic array query parameter `GET /v1/models?limit=100&lifecycle[]=active` instead of bare `lifecycle=active`.
