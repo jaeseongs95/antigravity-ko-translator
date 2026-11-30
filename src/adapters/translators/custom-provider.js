@@ -26,6 +26,7 @@ const FORBIDDEN_HEADER_NAMES = new Set([
   'x-auth-token',
   'x-access-token',
   'x-secret',
+  'content-type',
   'content-length',
   'transfer-encoding',
   'connection',
@@ -152,7 +153,7 @@ function validateCustomProviderSpec(rawSpec) {
   if (!id) {
     throw new RangeError(`Invalid custom provider id: "${String(rawSpec.id)}"`);
   }
-  if (id === 'google-translate' || id === 'local-llm') {
+  if (id === 'google-translate' || id === 'local-llm' || id === 'cloud-api') {
     throw new RangeError(`Custom provider id "${id}" conflicts with built-in provider`);
   }
   const label = sanitizeLabel(rawSpec.label, id);
@@ -232,7 +233,7 @@ function createCustomProviderAdapter(rawSpec, {
         targetLang: (ctx && ctx.targetLang) || 'ko',
       };
       const requestBody = interpolateTemplateNode(spec.bodyTemplate, vars);
-      const reqHeaders = Object.assign({ 'Content-Type': 'application/json' }, spec.headers);
+      const reqHeaders = Object.assign({}, spec.headers, { 'Content-Type': 'application/json' });
 
       const linked = createLinkedAbort(signal, spec.timeoutMs, setTimer, clearTimer);
       try {
