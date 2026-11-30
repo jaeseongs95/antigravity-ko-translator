@@ -1,11 +1,11 @@
 'use strict';
 
 /**
- * AddonManifest.v2 Registry & Diagnostics Adapter (Zero `app.asar` Access).
+ * AddonManifest.v3 / v2 Registry & Diagnostics Adapter (Zero `app.asar` Access).
  *
  * Manages ONLY this plugin's declarative manifest in `<appDir>/addons.d/<pluginId>.json`
  * and reports read-only shared host loader presence (`addon-host-loader.js`).
- * Patching or rolling back `app.asar` is strictly owned by `antigravity-native-addon-host`.
+ * Patching or rolling back `app.asar` is strictly owned by Extenra (`addon-host`).
  */
 
 const fs = require('node:fs');
