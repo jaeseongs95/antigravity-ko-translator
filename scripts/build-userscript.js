@@ -1,0 +1,181 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * Reproducible Public HTTPS Modular Userscript Builder (`ko-thought-translator.user.js` + `.meta.js`).
+ *
+ * Reads all declared `permissions.net.httpsHosts` from `addon-manifest.v3.json` and invokes
+ * Extenra's `addon-host --build-addon-userscript` with `--grant-xhr`, every declared `--connect` host,
+ * and `--update-base-url` so published Userscript assets never lose CSP/CORS transport or auto-updates.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+const DEFAULT_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const DEFAULT_UPDATE_BASE_URL =
+  'https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download';
+
+function resolveExtenraBinPath(customBinPath = null) {
+  if (customBinPath) return path.resolve(customBinPath);
+  const candidates = [
+    path.resolve(REPO_ROOT, '..', 'extenra', 'bin', 'addon-host.js'),
+    path.resolve(REPO_ROOT, '..', 'antigravity-addons', 'bin', 'addon-host.js'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return candidates[0];
+}
+
+function buildUserscriptArgs({
+  manifestPath = DEFAULT_MANIFEST_PATH,
+  outDir,
+  updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
+  manifestObj = null,
+} = {}) {
+  if (!outDir || typeof outDir !== 'string') {
+    throw new Error('ERR_MISSING_OUT_DIR');
+  }
+  const manifest = manifestObj || JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const httpsHosts =
+    manifest && manifest.permissions && manifest.permissions.net && Array.isArray(manifest.permissions.net.httpsHosts)
+      ? manifest.permissions.net.httpsHosts.filter((h) => typeof h === 'string' && h.trim())
+      : [];
+  if (httpsHosts.length === 0) {
+    throw new Error('ERR_EMPTY_MANIFEST_HTTPS_HOSTS');
+  }
+
+  const args = [
+    '--build-addon-userscript',
+    '--manifest',
+    path.resolve(manifestPath),
+    '--out-dir',
+    path.resolve(outDir),
+    '--grant-xhr',
+  ];
+  for (const host of httpsHosts) {
+    args.push('--connect', host.trim());
+  }
+  if (updateBaseUrl) {
+    args.push('--update-base-url', String(updateBaseUrl).replace(/\/+$/, ''));
+  }
+  return { args, manifest, httpsHosts };
+}
+
+function verifyUserscriptMetadata({
+  metaContent,
+  userContent,
+  manifest,
+  updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
+}) {
+  const baseUrl = String(updateBaseUrl || '').replace(/\/+$/, '');
+  const expectedMetaUrl = `${baseUrl}/${manifest.pluginId}.meta.js`;
+  const expectedUserUrl = `${baseUrl}/${manifest.pluginId}.user.js`;
+  const httpsHosts =
+    manifest && manifest.permissions && manifest.permissions.net && Array.isArray(manifest.permissions.net.httpsHosts)
+      ? manifest.permissions.net.httpsHosts
+      : [];
+
+  for (const [label, content] of [
+    ['meta.js', metaContent],
+    ['user.js', userContent],
+  ]) {
+    if (typeof content !== 'string' || !content.includes('// ==UserScript==')) {
+      throw new Error(`ERR_INVALID_USERSCRIPT_HEADER:${label}`);
+    }
+    if (!new RegExp(`^// @version\\s+${manifest.version.replace(/\./g, '\\.')}$`, 'm').test(content)) {
+      throw new Error(`ERR_USERSCRIPT_VERSION_MISMATCH:${label}`);
+    }
+    if (!/^\/\/ @grant\s+GM_xmlhttpRequest$/m.test(content)) {
+      throw new Error(`ERR_MISSING_GRANT_GM_XHR:${label}`);
+    }
+    for (const host of httpsHosts) {
+      const escapedHost = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!new RegExp(`^// @connect\\s+${escapedHost}$`, 'm').test(content)) {
+        throw new Error(`ERR_MISSING_CONNECT_HOST:${label}:${host}`);
+      }
+    }
+    if (baseUrl) {
+      if (!content.includes(`@updateURL    ${expectedMetaUrl}`) && !content.includes(`@updateURL ${expectedMetaUrl}`)) {
+        throw new Error(`ERR_MISSING_UPDATE_URL:${label}`);
+      }
+      if (!content.includes(`@downloadURL  ${expectedUserUrl}`) && !content.includes(`@downloadURL ${expectedUserUrl}`)) {
+        throw new Error(`ERR_MISSING_DOWNLOAD_URL:${label}`);
+      }
+    }
+  }
+  return {
+    ok: true,
+    version: manifest.version,
+    connectCount: httpsHosts.length,
+    updateUrl: expectedMetaUrl,
+    downloadUrl: expectedUserUrl,
+  };
+}
+
+function buildUserscript({
+  manifestPath = DEFAULT_MANIFEST_PATH,
+  outDir,
+  updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
+  extenraBinPath = null,
+} = {}) {
+  const binPath = resolveExtenraBinPath(extenraBinPath);
+  if (!fs.existsSync(binPath)) {
+    throw new Error(`ERR_EXTENRA_BIN_NOT_FOUND:${binPath}`);
+  }
+  fs.mkdirSync(path.resolve(outDir), { recursive: true });
+  const { args, manifest } = buildUserscriptArgs({ manifestPath, outDir, updateBaseUrl });
+  const stdout = execFileSync(process.execPath, [binPath, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const result = JSON.parse(stdout.trim());
+  if (!result || result.ok !== true || result.astViolations !== 0) {
+    throw new Error(`ERR_USERSCRIPT_BUILD_FAILED:${stdout}`);
+  }
+  const metaContent = fs.readFileSync(result.metaPath, 'utf8');
+  const userContent = fs.readFileSync(result.userscriptPath, 'utf8');
+  const verification = verifyUserscriptMetadata({
+    metaContent,
+    userContent,
+    manifest,
+    updateBaseUrl,
+  });
+  return {
+    ...result,
+    verification,
+  };
+}
+
+if (require.main === module) {
+  const argv = process.argv.slice(2);
+  let outDir = path.join(REPO_ROOT, 'dist', 'userscript');
+  let manifestPath = DEFAULT_MANIFEST_PATH;
+  let updateBaseUrl = DEFAULT_UPDATE_BASE_URL;
+  let extenraBinPath = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--out-dir' && argv[i + 1]) outDir = argv[++i];
+    else if (argv[i] === '--manifest' && argv[i + 1]) manifestPath = argv[++i];
+    else if (argv[i] === '--update-base-url' && argv[i + 1]) updateBaseUrl = argv[++i];
+    else if (argv[i] === '--extenra-bin' && argv[i + 1]) extenraBinPath = argv[++i];
+  }
+  try {
+    const out = buildUserscript({ manifestPath, outDir, updateBaseUrl, extenraBinPath });
+    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+  } catch (err) {
+    process.stderr.write(`[build-userscript] ${err && err.message ? err.message : String(err)}\n`);
+    process.exitCode = 1;
+  }
+}
+
+module.exports = {
+  DEFAULT_MANIFEST_PATH,
+  DEFAULT_UPDATE_BASE_URL,
+  resolveExtenraBinPath,
+  buildUserscriptArgs,
+  verifyUserscriptMetadata,
+  buildUserscript,
+};
