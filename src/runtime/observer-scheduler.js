@@ -249,7 +249,7 @@ function createObserverScheduler({
         }
       }
       if (thinkingTranslator && isTranslateThinkingEnabled()) {
-        thinkingTranslator.scanThoughtBlocks();
+        thinkingTranslator.scanThoughtBlocks({ skipTriggerScan: Boolean(triggerController) });
       }
       drainObserverRecords();
     } catch (err) {
@@ -272,7 +272,7 @@ function createObserverScheduler({
           uiLocalizer.localizeStaticUiInRoot(root, observer);
         }
         if (thinkingTranslator && isTranslateThinkingEnabled()) {
-          thinkingTranslator.scanThoughtBlocks();
+          thinkingTranslator.scanThoughtBlocks({ skipTriggerScan: Boolean(triggerController) });
         }
       }
       drainObserverRecords();
@@ -399,7 +399,7 @@ function createObserverScheduler({
       observer = createMutationObserver();
     }
     if (observer && typeof observer.observe === 'function') {
-      const attributeFilter = ['style', 'aria-expanded', 'class', 'aria-hidden'];
+      const attributeFilter = ['aria-expanded', 'class'];
       if (sel.cascadeIdAttr && !attributeFilter.includes(sel.cascadeIdAttr)) {
         attributeFilter.push(sel.cascadeIdAttr);
       }
