@@ -1,4 +1,4 @@
-// === Antigravity Korean Thought & UI Translator v3.2.4 (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===
+// === Antigravity Korean Thought & UI Translator v3.2.5 (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===
 "use strict";
 var __agyKoTranslatorBundleExports = (() => {
   var __defProp = Object.defineProperty;
@@ -1721,7 +1721,7 @@ var __agyKoTranslatorBundleExports = (() => {
         providerBundle = null,
         hostCapability = null,
         settings = null,
-        version = "3.2.4",
+        version = "3.2.5",
         fetchFn = null,
         onStatus = null
       } = {}) {
@@ -7054,15 +7054,33 @@ var __agyKoTranslatorBundleExports = (() => {
       var SAFE_MODEL_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127}$/;
       var LEGACY_OPENAI_TEMP_MODEL_RE = /^(?:gpt-3\.5|gpt-4(?:$|o$|o-|[-.])|chatgpt-4o)/i;
       var REASONING_OR_MODERN_OPENAI_MODEL_RE = /^(?:o[1-9](?:$|-|\.)|gpt-(?:[5-9]|\d{2,})(?:$|-|\.)|codex(?:$|-|\.))/i;
+      var CLAUDE_MODEL_RE = /^claude(?:$|-|\.)/i;
+      var TEMPERATURE_UNSUPPORTED_DETAIL_RE = /(?:deprecated|unsupported|not\s+supported|cannot\s+be\s+modified|only\s+the\s+default|must\s+be\s+1|not\s+allowed|invalid)/i;
       var REDACT_SECRET_RE = /\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{12,}|Bearer\s+[A-Za-z0-9._-]{8,})\b/g;
       function supportsOpenAiZeroTemperature(validated) {
         const baseModel = String(validated && validated.model || "").trim().split("/").pop() || "";
         if (validated && validated.preset === "openai") {
           return LEGACY_OPENAI_TEMP_MODEL_RE.test(baseModel);
         }
-        return !REASONING_OR_MODERN_OPENAI_MODEL_RE.test(baseModel);
+        return !REASONING_OR_MODERN_OPENAI_MODEL_RE.test(baseModel) && !CLAUDE_MODEL_RE.test(baseModel);
       }
       __name(supportsOpenAiZeroTemperature, "supportsOpenAiZeroTemperature");
+      function needsThinkingTokenHeadroom(validated) {
+        if (!validated) return false;
+        if (validated.protocol === "anthropic" || validated.protocol === "gemini") return true;
+        return validated.protocol === "openai" && !supportsOpenAiZeroTemperature(validated);
+      }
+      __name(needsThinkingTokenHeadroom, "needsThinkingTokenHeadroom");
+      function isTemperatureUnsupportedError(status, detail) {
+        if (Number(status) !== 400) return false;
+        const text = String(detail || "");
+        return /\btemperature\b/i.test(text) && TEMPERATURE_UNSUPPORTED_DETAIL_RE.test(text);
+      }
+      __name(isTemperatureUnsupportedError, "isTemperatureUnsupportedError");
+      function requestBodyIncludesTemperature(bodyStr) {
+        return typeof bodyStr === "string" && /"temperature"\s*:/.test(bodyStr);
+      }
+      __name(requestBodyIncludesTemperature, "requestBodyIncludesTemperature");
       var CLOUD_API_PRESETS = Object.freeze({
         openai: Object.freeze({
           id: "openai",
@@ -7200,7 +7218,7 @@ var __agyKoTranslatorBundleExports = (() => {
         return `${cleanBase}/v1/chat/completions`;
       }
       __name(buildCloudApiUrl, "buildCloudApiUrl");
-      function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024 } = {}) {
+      function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024, omitTemperature = false } = {}) {
         if (!validated || !validated.model) {
           throw new Error("ERR_CLOUD_API_MODEL_REQUIRED");
         }
@@ -7215,11 +7233,16 @@ var __agyKoTranslatorBundleExports = (() => {
           bodyObj = {
             model: validated.model,
             max_tokens: maxTokens,
-            temperature: 0,
             system: LLM_SYSTEM_PROMPT,
             messages: [{ role: "user", content: userPrompt }]
           };
         } else if (validated.protocol === "gemini") {
+          const generationConfig = {
+            maxOutputTokens: maxTokens
+          };
+          if (!omitTemperature) {
+            generationConfig.temperature = 0;
+          }
           bodyObj = {
             systemInstruction: {
               parts: [{ text: LLM_SYSTEM_PROMPT }]
@@ -7230,13 +7253,10 @@ var __agyKoTranslatorBundleExports = (() => {
                 parts: [{ text: userPrompt }]
               }
             ],
-            generationConfig: {
-              temperature: 0,
-              maxOutputTokens: maxTokens
-            }
+            generationConfig
           };
         } else {
-          const allowZeroTemp = supportsOpenAiZeroTemperature(validated);
+          const allowZeroTemp = !omitTemperature && supportsOpenAiZeroTemperature(validated);
           bodyObj = {
             model: validated.model,
             messages: [
@@ -7271,7 +7291,7 @@ var __agyKoTranslatorBundleExports = (() => {
         if (protocol === "gemini") {
           const first = Array.isArray(data.candidates) ? data.candidates[0] : null;
           const parts = first && first.content && Array.isArray(first.content.parts) ? first.content.parts : [];
-          return parts.filter((p) => p && typeof p.text === "string").map((p) => p.text).join("\n").trim();
+          return parts.filter((p) => p && p.thought !== true && typeof p.text === "string").map((p) => p.text).join("\n").trim();
         }
         const choice = Array.isArray(data.choices) ? data.choices[0] : null;
         const content = choice && choice.message ? choice.message.content : "";
@@ -7511,9 +7531,12 @@ var __agyKoTranslatorBundleExports = (() => {
         } catch (err) {
           return { ok: false, status: 0, sample: "", reason: formatCloudApiError(err) };
         }
-        const probeMaxTokens = validated.protocol === "openai" && !supportsOpenAiZeroTemperature(validated) ? 512 : 64;
-        const req = buildCloudApiRequest(validated, "Translate to Korean:\nReady.", { maxTokens: probeMaxTokens });
-        try {
+        const probeMaxTokens = needsThinkingTokenHeadroom(validated) ? 512 : 64;
+        const sendProbe = /* @__PURE__ */ __name(async (omitTemperature) => {
+          const req = buildCloudApiRequest(validated, "Translate to Korean:\nReady.", {
+            maxTokens: probeMaxTokens,
+            omitTemperature
+          });
           const res = await fetchFn(req.url, {
             method: req.method,
             headers: req.headers,
@@ -7524,14 +7547,35 @@ var __agyKoTranslatorBundleExports = (() => {
             redirect: "error",
             signal
           });
+          return { req, res };
+        }, "sendProbe");
+        try {
+          let { req, res } = await sendProbe(false);
           if (!res || !res.ok) {
-            const detail = await extractCloudApiErrorDetail(res);
-            return {
-              ok: false,
-              status: res ? Number(res.status) || 0 : 0,
-              sample: "",
-              reason: formatCloudApiError(res ? Number(res.status) || 0 : "ERR_NO_RESPONSE", detail)
-            };
+            let status = res ? Number(res.status) || 0 : 0;
+            let detail = await extractCloudApiErrorDetail(res);
+            if (isTemperatureUnsupportedError(status, detail) && requestBodyIncludesTemperature(req.body)) {
+              const retried = await sendProbe(true);
+              req = retried.req;
+              res = retried.res;
+              if (!res || !res.ok) {
+                status = res ? Number(res.status) || 0 : 0;
+                detail = await extractCloudApiErrorDetail(res);
+                return {
+                  ok: false,
+                  status,
+                  sample: "",
+                  reason: formatCloudApiError(res ? status : "ERR_NO_RESPONSE", detail)
+                };
+              }
+            } else {
+              return {
+                ok: false,
+                status,
+                sample: "",
+                reason: formatCloudApiError(res ? status : "ERR_NO_RESPONSE", detail)
+              };
+            }
           }
           const data = await res.json();
           const text = sanitizeLlmOutput(extractCloudApiResponseText(validated.protocol, data));
@@ -7557,6 +7601,7 @@ var __agyKoTranslatorBundleExports = (() => {
         if (typeof fetchFn !== "function") {
           throw new TypeError("fetchFn is required for CloudApiAdapter");
         }
+        const tempOmitCache = /* @__PURE__ */ new Set();
         return {
           id: "cloud-api",
           get label() {
@@ -7577,14 +7622,16 @@ var __agyKoTranslatorBundleExports = (() => {
             const normalizedInput = String(text || "").replace(/\(\s*using\s+(⟦[CT]\d+⟧)\s*\)/gi, "using $1").replace(/\bper\s+(⟦[CT]\d+⟧)/gi, "according to $1");
             const allPlaceholders = normalizedInput.match(/⟦[CT]\d+⟧/g) || [];
             const tokenHint = allPlaceholders.length > 0 ? ` (필수 포함 토큰: ${allPlaceholders.join(", ")})` : "";
-            const translateMaxTokens = validated.protocol === "openai" && !supportsOpenAiZeroTemperature(validated) ? 2048 : 1024;
+            const translateMaxTokens = needsThinkingTokenHeadroom(validated) ? 2048 : 1024;
+            const modelCacheKey = `${validated.protocol}|${validated.baseUrl}|${validated.model}`;
             const requestOnce = /* @__PURE__ */ __name(async (prefixPrompt) => {
               if (signal && signal.aborted) return "";
               const linked = createLinkedAbort(signal, validated.timeoutMs, setTimer, clearTimer);
-              try {
+              const dispatch = /* @__PURE__ */ __name(async (omitTemperature) => {
                 const req = buildCloudApiRequest(validated, `${prefixPrompt}
 ${normalizedInput}`, {
-                  maxTokens: translateMaxTokens
+                  maxTokens: translateMaxTokens,
+                  omitTemperature
                 });
                 const res = await fetchFn(req.url, {
                   method: req.method,
@@ -7596,9 +7643,26 @@ ${normalizedInput}`, {
                   redirect: "error",
                   signal: linked.signal
                 });
+                return { req, res };
+              }, "dispatch");
+              try {
+                let { req, res } = await dispatch(tempOmitCache.has(modelCacheKey));
                 if (!res || !res.ok) {
-                  const detail = await extractCloudApiErrorDetail(res);
-                  throw new Error(formatCloudApiError(res ? Number(res.status) || 0 : "ERR_NO_RESPONSE", detail));
+                  let status = res ? Number(res.status) || 0 : 0;
+                  let detail = await extractCloudApiErrorDetail(res);
+                  if (isTemperatureUnsupportedError(status, detail) && requestBodyIncludesTemperature(req.body)) {
+                    tempOmitCache.add(modelCacheKey);
+                    const retried = await dispatch(true);
+                    req = retried.req;
+                    res = retried.res;
+                    if (!res || !res.ok) {
+                      status = res ? Number(res.status) || 0 : 0;
+                      detail = await extractCloudApiErrorDetail(res);
+                      throw new Error(formatCloudApiError(res ? status : "ERR_NO_RESPONSE", detail));
+                    }
+                  } else {
+                    throw new Error(formatCloudApiError(res ? status : "ERR_NO_RESPONSE", detail));
+                  }
                 }
                 const data = await res.json();
                 const rawOut = extractCloudApiResponseText(validated.protocol, data);
@@ -7648,6 +7712,7 @@ ${normalizedInput}`, {
         parseCloudApiModelsResponse,
         extractCloudApiResponseText,
         extractCloudApiErrorDetail,
+        isTemperatureUnsupportedError,
         formatCloudApiError,
         fetchCloudApiModels,
         probeCloudApiConnection,
@@ -8439,7 +8504,7 @@ ${normalizedInput}`, {
           surface,
           pluginId: rawHostCapability.meta && rawHostCapability.meta.pluginId || "ko-thought-translator",
           displayName: rawHostCapability.meta && rawHostCapability.meta.displayName || "ko-thought-translator",
-          version: rawHostCapability.meta && rawHostCapability.meta.version || "3.2.4",
+          version: rawHostCapability.meta && rawHostCapability.meta.version || "3.2.5",
           trustLevel: rawHostCapability.meta && rawHostCapability.meta.trustLevel || "trusted",
           hasSettingsBridge: true,
           secrets: secretsFacade,
@@ -11027,7 +11092,7 @@ ${normalizedInput}`, {
       } = require_host_adapter();
       var { createDefaultProviderBundle } = require_default_providers();
       var { createUserscriptFetch } = require_gm_fetch();
-      var PLUGIN_VERSION = "3.2.4";
+      var PLUGIN_VERSION = "3.2.5";
       function createKoTranslator(options = {}) {
         const adaptedHostCap = createHostCapabilityAdapter(options.hostCapability || null);
         const baseFetch = typeof options.fetchFn === "function" ? options.fetchFn : createUserscriptFetch();
