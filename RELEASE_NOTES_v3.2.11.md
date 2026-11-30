@@ -1,33 +1,53 @@
-# Release Notes — `v3.2.11` (Wave 6 Security Hardening Release · `I-0052`)
-
 ## English
 
-### Security Fixes (`ANTIGRAVITY_KO_TRANSLATOR-I-0052` Wave 6 Re-Audit)
-1. **[MEDIUM / W6-01 — `SEC-05` Alias Bypass] Blocked All 11 Built-In Provider Aliases from Shadowing or Deleting Built-In Providers**:
-   - Extracted `BUILTIN_PROVIDER_IDS` and `PROVIDER_ALIAS_MAP` into a shared single source of truth (`src/adapters/translators/provider-constants.js`) imported by both `default-providers.js` and `custom-provider.js`.
-   - Updated `validateCustomProviderSpec()` (`src/adapters/translators/custom-provider.js`) to resolve and reject all 11 built-in provider aliases (`google`, `gtx`, `local`, `llm`, `ollama`, `cloud`, `api`, `openai`, `claude`, `anthropic`, `gemini`) in addition to the 3 canonical built-in IDs (`google-translate`, `local-llm`, `cloud-api`).
-   - Added defense-in-depth enforcement in `src/runtime/bootstrap.js` (`assertCustomProviderIdAllowed` in both `syncDeclarativeCustomProviders()` and `registerCustomProvider()`, plus built-in protection in declarative removal cleanup) so no custom provider or custom `providerBundle` can silently overwrite or delete a built-in provider.
-2. **[LOW / W6-02] Fail-Closed Desktop Loopback Policy (`hasLocalLoopback: false`)**:
-   - Restricted the `fallback-loopback` port-11434 route in `resolveHostManagedFetchRoute()` (`src/adapters/antigravity/host-capability-adapter.js`) strictly to `v3Ctx.env.surface === 'remote-web'`, ensuring Desktop (and any non-`remote-web` surface) fails closed with `ERR_NET_LOOPBACK_NOT_ALLOWED` when `hasLocalLoopback` is `false`.
-3. **[LOW / W6-03] Fail-Closed `secretHeaders` Descriptor Validation & `v3Ctx.storage` `customProviders` Pre-Validation**:
-   - Hardened `areSecretHeadersAllowedForUrl()` and `hasRequestedSecretHeaders()` (`src/adapters/antigravity/host-capability-adapter.js`) to fail closed (`ERR_SECRET_HOST_MISMATCH`) on non-object/array/empty `secretHeaders`, invalid header names, non-object descriptors, missing/untrimmed/unknown `secretKey`, or invalid/CRLF `prefix`.
-   - Added `sanitizeStoredCustomProviders()` in `sanitizeStoredSettings()` so invalid, duplicate, alias-shadowing, secret-bearing, or SSRF `customProviders` entries are stripped before persisting to or hydrating from `v3Ctx.storage`.
-4. **[Rule 7] Regression Test Coverage**:
-   - Added end-to-end Wave 6 regression tests in `test/unit/security-audit-i0052.test.js` covering all 11 built-in aliases across `validateCustomProviderSpec`, `createCustomProviderAdapter`, `host/config-store.js`, and live `bootstrap.js` + `providerRegistry` translation/removal flows, plus `W6-02` and `W6-03` (**20 suites / 126 tests, 0 skipped**).
+# v3.2.11 (2026-11-30)
+
+This security hardening release strengthens provider identifier reservation, host network boundary enforcement, credential header validation, and client-side settings sanitization. All users on versions prior to `v3.2.11` are advised to upgrade.
+
+## Highlights
+- Enforced strict identifier reservation across all built-in translation engines and their aliases so custom configurations can never override or remove built-in providers.
+- Hardened desktop loopback network policy enforcement and credential-header descriptor validation to fail closed under all unsupported configurations.
+- Added pre-persistence validation for custom provider settings in host-managed storage.
+
+## What's Changed
+
+### Security
+- Enforced unified identifier reservation across validation, host configuration storage, and runtime registration so custom provider definitions cannot collide with built-in providers or any built-in provider aliases.
+- Restricted local-loopback fallback routing strictly to the Remote Web surface so desktop installations honor host loopback restrictions fail-closed.
+- Strengthened outbound credential-header descriptor validation to reject malformed, incomplete, or unrecognized credential references fail-closed.
+- Added pre-storage validation of custom provider entries in browser/host storage bridges so invalid or disallowed definitions are filtered out before persistence or hydration.
+
+### Changed
+- Consolidated built-in provider identifiers and alias mappings into a single shared definition and expanded automated security regression coverage.
+
+## Compatibility & Full Changelog
+- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
+- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.10...v3.2.11`
 
 ---
 
 ## 한국어
 
-### 보안 결함 시정 (`ANTIGRAVITY_KO_TRANSLATOR-I-0052` Wave 6 재감사)
-1. **[MEDIUM / W6-01 — `SEC-05` 별칭 우회] 빌트인 프로바이더 11개 별칭 섀도잉 및 삭제 완전 차단**:
-   - `BUILTIN_PROVIDER_IDS`와 `PROVIDER_ALIAS_MAP`을 단일 원천 모듈(`src/adapters/translators/provider-constants.js`)로 분리해 `default-providers.js`와 `custom-provider.js`가 공유하도록 통합했습니다.
-   - `validateCustomProviderSpec()`(`src/adapters/translators/custom-provider.js`)가 3개 정식 ID(`google-translate`, `local-llm`, `cloud-api`)뿐만 아니라 11개 빌트인 별칭(`google`, `gtx`, `local`, `llm`, `ollama`, `cloud`, `api`, `openai`, `claude`, `anthropic`, `gemini`) 및 대소문자/공백 변형까지 모두 거부하도록 수정했습니다.
-   - `src/runtime/bootstrap.js`의 `syncDeclarativeCustomProviders()`, `registerCustomProvider()`, 선언적 제거 정리 루프에 `assertCustomProviderIdAllowed` 및 빌트인 보호 가드를 추가해 커스텀 프로바이더가 빌트인 프로바이더를 덮어쓰거나 삭제하지 못하도록 심층 방어를 적용했습니다.
-2. **[LOW / W6-02] Desktop `hasLocalLoopback: false` 시 포트 11434 `fallbackFetch` 우회 차단**:
-   - `src/adapters/antigravity/host-capability-adapter.js`의 `resolveHostManagedFetchRoute()`가 `v3Ctx.env.surface === 'remote-web'`인 경우에만 포트 11434 `fallback-loopback` 경로를 허용하도록 제한해, Desktop 등 비-원격웹 표면에서 호스트가 루프백을 차단(`hasLocalLoopback: false`)하면 즉시 `ERR_NET_LOOPBACK_NOT_ALLOWED`로 Fail-Closed 처리합니다.
-3. **[LOW / W6-03] `secretHeaders` 비정상 디스크립터 Fail-Closed 및 `v3Ctx.storage` `customProviders` 사전 검증**:
-   - `areSecretHeadersAllowedForUrl()` 및 `hasRequestedSecretHeaders()`에서 비객체/배열/빈 `secretHeaders`, 잘못된 헤더명, 비객체 디스크립터, 누락·공백·미등록 `secretKey`, 비정상/CRLF `prefix`를 모두 `ERR_SECRET_HOST_MISMATCH`로 Fail-Closed 차단하도록 강화했습니다.
-   - `sanitizeStoredSettings()`에 `sanitizeStoredCustomProviders()`를 추가해 `v3Ctx.storage` 저장·구독 전에 `validateCustomProviderSpec()` 기반 사전 검증으로 별칭 충돌·시크릿 헤더/쿼리·SSRF·중복 항목을 제거합니다.
-4. **[Rule 7] 회귀 테스트 보강**:
-   - `test/unit/security-audit-i0052.test.js`에 11개 빌트인 별칭 전수 차단 및 `providerRegistry`/`bootstrap` 통합(선언적 등록·제거·명령적 등록·번역 경로) 테스트와 `W6-02`, `W6-03` 회귀 테스트를 추가했습니다(**20스위트 / 126테스트, 0 skipped**).
+# v3.2.11 (2026-11-30)
+
+내장 번역 프로바이더 식별자 예약 검증, 호스트 네트워크 경계 통제, 인증 헤더 검증, 호스트 스토리지 설정 사전 검증을 강화한 보안 하드닝 릴리즈입니다. `v3.2.11` 미만 버전을 사용 중인 모든 사용자에게 업그레이드를 권장합니다.
+
+## 핵심 변경사항
+- 사용자 정의 설정이 내장 번역 엔진이나 별칭을 덮어쓰거나 제거하지 못하도록 식별자 예약 검증을 전 계층에 일원화했습니다.
+- 데스크톱 환경의 루프백 네트워크 정책과 인증 헤더 디스크립터 검증을 모든 비정상 구성에서 안전 차단(Fail-Closed)되도록 강화했습니다.
+- 호스트 스토리지에 저장되는 사용자 정의 프로바이더 설정에 사전 검증을 추가했습니다.
+
+## 상세 변경 내역
+
+### 보안 강화
+- 설정 검증, 호스트 설정 저장소, 런타임 등록 전 경로에서 내장 프로바이더 정식 ID와 모든 내장 별칭을 예약 보호해 사용자 정의 설정과의 충돌·덮어쓰기·삭제를 차단했습니다.
+- 로컬 루프백 폴백 경로를 원격 웹 환경으로만 한정하여 데스크톱 호스트가 루프백 접근을 제한한 경우 즉시 차단되도록 강화했습니다.
+- 외부 요청용 인증 헤더 디스크립터의 형식·키 유효성 검증을 강화해 비정상적이거나 등록되지 않은 자격증명 참조를 안전하게 거부합니다.
+- 호스트 스토리지 저장·동기화 경로에 사용자 정의 프로바이더 사전 검증을 도입해 허용되지 않는 설정이 저장되거나 적용되지 않도록 차단했습니다.
+
+### 개선 및 변경
+- 내장 프로바이더 식별자 및 별칭 정의를 단일 모듈로 통합하고 관련 자동 보안 회귀 테스트를 확충했습니다.
+
+## 호환성 및 전체 변경 이력
+- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Extenra 3.3.0 이상` (`AddonManifest.v3`)
+- **전체 변경 비교**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.10...v3.2.11`
