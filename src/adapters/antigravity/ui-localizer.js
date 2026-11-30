@@ -26,6 +26,7 @@ const TEXT_EXCLUDED_SELECTOR = 'textarea, ' + BASE_EXCLUDED_SELECTOR;
 
 const STATIC_UI_SUBTREE_PRUNE_SELECTOR = TEXT_EXCLUDED_SELECTOR;
 
+const ALLOWED_LOCALIZED_ATTRS = new Set(['placeholder', 'title', 'aria-label']);
 const EXCLUDED_CODE_DATA_ATTR_PREFIX_REGEX =
   /^data-(?:line-|quotable|diff-|code-|token-|syntax-|file-path|file-uri|symbol-|lsp-)/i;
 const ALWAYS_PRUNED_TAG_NAMES = new Set([
@@ -102,6 +103,7 @@ function createAntigravityUiLocalizer({
   const effectiveTextExcludedSelector = `textarea, ${effectiveBaseExcludedSelector}`;
   const effectiveSubtreePruneSelector = effectiveTextExcludedSelector;
   const hasCustomExtraSelector = effectiveBaseExcludedSelector !== BASE_EXCLUDED_SELECTOR;
+  const originalAttrMapByElement = new WeakMap();
 
   function isIgnoredByHost(el) {
     if (typeof isHostIgnoredElement !== 'function' || !el) return false;
@@ -266,17 +268,15 @@ function createAntigravityUiLocalizer({
       if (!pendingPairs) continue;
       if (isExcludedFromStaticUiLocalization(el, true, rootNode)) continue;
 
-      let origMap = null;
+      let origMap = originalAttrMapByElement.get(el) || null;
       let origDirty = false;
       let nextAppliedMap = appliedMap;
       for (let i = 0; i < pendingPairs.length; i++) {
         const [attr, val, trimmed, ko] = pendingPairs[i];
+        if (!ALLOWED_LOCALIZED_ATTRS.has(attr)) continue;
         if (!origMap) {
-          try {
-            origMap = JSON.parse(el.getAttribute('data-agy-orig-attr') || '{}');
-          } catch (_err) {
-            origMap = {};
-          }
+          origMap = Object.create(null);
+          originalAttrMapByElement.set(el, origMap);
         }
         if (!nextAppliedMap) {
           nextAppliedMap = {};
@@ -290,7 +290,7 @@ function createAntigravityUiLocalizer({
         el.setAttribute(attr, ko);
       }
       if (origDirty && origMap) {
-        el.setAttribute('data-agy-orig-attr', JSON.stringify(origMap));
+        el.setAttribute('data-agy-orig-attr', '1');
       }
     }
   }
@@ -554,10 +554,16 @@ function createAntigravityUiLocalizer({
       if (typeof doc.querySelectorAll === 'function') {
         doc.querySelectorAll('[data-agy-orig-attr]').forEach((el) => {
           try {
-            const origMap = JSON.parse(el.getAttribute('data-agy-orig-attr') || '{}');
-            for (const [k, v] of Object.entries(origMap)) {
-              el.setAttribute(k, v);
+            const origMap = originalAttrMapByElement.get(el);
+            if (!origMap || isIgnoredByHost(el)) return;
+            for (const k of Object.keys(origMap)) {
+              const v = origMap[k];
+              if (ALLOWED_LOCALIZED_ATTRS.has(k) && typeof v === 'string') {
+                el.setAttribute(k, v);
+              }
             }
+            originalAttrMapByElement.delete(el);
+            delete el.__agyAppliedAttrs;
             el.removeAttribute('data-agy-orig-attr');
           } catch (_err) {}
         });
