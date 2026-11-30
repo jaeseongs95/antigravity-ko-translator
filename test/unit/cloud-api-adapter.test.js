@@ -545,11 +545,12 @@ test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini
     ['gpt-6.2-sol', 'gpt-6-luna', 'gpt-5.5']
   );
 
-  // 2. Anthropic: queries lifecycle=active and excludes deprecated/retired/legacy entries client-side too
+  // 2. Anthropic: queries lifecycle[]=active (I-0047) and excludes deprecated/retired/legacy entries client-side too
   const anthRes = await fetchCloudApiModels({
     config: { preset: 'anthropic', baseUrl: 'https://api.anthropic.com', model: '' },
     fetchFn: async (url, init) => {
-      assert.equal(url, 'https://api.anthropic.com/v1/models?limit=100&lifecycle=active');
+      assert.equal(url, 'https://api.anthropic.com/v1/models?limit=100&lifecycle[]=active');
+      assert.equal(/[?&]lifecycle=/.test(url), false, 'Anthropic /v1/models must use lifecycle[] array param, never bare lifecycle=');
       assert.equal(init.headers['anthropic-version'], '2023-06-01');
       assert.deepEqual(init.secretHeaders, {
         'x-api-key': { secretKey: 'cloud_api_key_anthropic' },
