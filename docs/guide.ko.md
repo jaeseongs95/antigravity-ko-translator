@@ -22,3 +22,4 @@
 - [핵심 개념](architecture/concepts.ko.md) — 읽기 전용 DOM 오버레이 모델, 토큰 보존 번역 파이프라인, 캐시 무효화 및 실행 표면 차이.
 - [아키텍처 및 신뢰 경계](architecture/overview.ko.md) — 헥사고날 계층 구조, 구성요소 경계, 보안 모델 및 설계 트레이드오프.
 - [아키텍처 결정 기록(ADR)](architecture/decisions/README.md) — 주요 설계 결정의 불변 이력.
+- [보안 정책](../SECURITY.ko.md) — 지원 버전, 비공개 취약점 제보 및 책임 있는 공개 절차.
