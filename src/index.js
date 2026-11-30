@@ -30,7 +30,7 @@ const {
 const { createDefaultProviderBundle } = require('./adapters/translators/default-providers');
 const { createUserscriptFetch } = require('./adapters/translators/gm-fetch');
 
-const PLUGIN_VERSION = '3.2.6';
+const PLUGIN_VERSION = '3.2.7';
 
 function createKoTranslator(options = {}) {
   const adaptedHostCap = createHostCapabilityAdapter(options.hostCapability || null);
@@ -85,7 +85,7 @@ function mountIfBrowser(globalScope, hostCapabilityArg = null) {
     } catch (_err) {}
   }
 
-  // Under host v2.1.0+, ignore mutable window globals; settings come exclusively from addonHost.getSettings().
+  // Under Extenra AddonManifest.v3 host mode, ignore mutable window globals; settings come exclusively from addonHost.getSettings().
   const initialSettings =
     !isHostManaged &&
     win.__AGY_KO_TRANSLATOR_INITIAL_SETTINGS__ &&
@@ -145,7 +145,6 @@ function mountIfBrowser(globalScope, hostCapabilityArg = null) {
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   // Capture the per-plugin scoped capability handle supplied by Extenra's
   // `(function(addonHost){ ... })(__h)` wrapper when present.
-  // eslint-disable-next-line no-undef
   const detectedHostCap = typeof addonHost !== 'undefined' ? addonHost : null;
   mountIfBrowser(window, detectedHostCap);
 }

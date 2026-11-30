@@ -15,13 +15,10 @@
 
 function detectGmXhr(globalScope) {
   try {
-    // eslint-disable-next-line no-undef
     if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
   } catch (_err) {}
   try {
-    // eslint-disable-next-line no-undef
     if (typeof GM === 'object' && GM && typeof GM.xmlHttpRequest === 'function') {
-      // eslint-disable-next-line no-undef
       return GM.xmlHttpRequest.bind(GM);
     }
   } catch (_err) {}
