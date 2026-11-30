@@ -1,41 +1,49 @@
-# Release Notes — `v3.2.10` (Security Hardening Release · `I-0052`)
-
 ## English
 
-### Security Fixes (`ANTIGRAVITY_KO_TRANSLATOR-I-0052`)
-1. **[HIGH / SEC-01] Cloud API 1st-Party Preset & Secret Key Hostname Binding**:
-   - Bound 1st-party Cloud API presets (`openai` → `api.openai.com`, `anthropic` → `api.anthropic.com`, `gemini` → `generativelanguage.googleapis.com`) to their official HTTPS hostnames in `validateCloudApiConfig()` (`src/adapters/translators/cloud-api.js`), throwing `ERR_CLOUD_API_PRESET_HOST_MISMATCH` on mismatch.
-   - Added defense-in-depth `secretHeaders` key-to-hostname enforcement in `src/adapters/antigravity/host-capability-adapter.js` (`ERR_SECRET_HOST_MISMATCH`) so 1st-party vault secrets (`cloud_api_key_openai`, `cloud_api_key_anthropic`, `cloud_api_key_gemini`) can never be transmitted to any other host, even another host-approved domain.
-   - Hardened `src/adapters/antigravity/quick-settings-ui.js` to unconditionally reset `cloudUrlInput` to `nextPreset.baseUrl` on preset change and block `autoLoadModels` when the URL does not pass preset validation.
-2. **[MEDIUM / SEC-02] Eliminated DOM Attribute Injection / XSS Gadget in `ui-localizer.js`**:
-   - Replaced untrusted DOM `[data-agy-orig-attr]` JSON parsing in `localizeAttributesInRoot()` and `restoreAllMutatedNodes()` with a private closure `WeakMap`, strict `['placeholder', 'title', 'aria-label']` whitelist, string-type validation, and host-ignored element guard.
-3. **[MEDIUM / SEC-03] Enforced Fail-Closed Extenra Network Policy & Custom-Provider `Content-Type` Immutability**:
-   - Removed the fail-open `fallbackFetch` bypass on `ERR_NET_HOST_NOT_ALLOWED` / `ERR_NET_LOOPBACK_NOT_ALLOWED` in `src/adapters/antigravity/host-capability-adapter.js`, and blocked arbitrary loopback ports (non-11434) and unlisted HTTPS hosts from bypassing Extenra in host-managed mode.
-   - Blocked `Content-Type` header overrides in `src/adapters/translators/custom-provider.js` (both at validation time and runtime header assembly).
-4. **[MEDIUM / SEC-04] Enforced `redirect: 'error'` SSRF Defense in Userscript `gm-fetch.js`**:
-   - Forwarded `redirect` to `GM_xmlhttpRequest` and rejected `3xx` status codes or redirected `res.finalUrl` values with `ERR_REDIRECT_DISALLOWED` when `redirect: 'error'` is requested.
-5. **[LOW / SEC-05..07] Defense-in-Depth Hardening**:
-   - Reserved `'cloud-api'` in `validateCustomProviderSpec()` to prevent built-in adapter shadowing.
-   - Added `permissions: { contents: read }` and pinned all `actions/*` and `jaeseongs95/extenra` checkouts to 40-character commit SHAs in `.github/workflows/ci.yml`.
-   - Blocked RFC 8215 local-use NAT64 `64:ff9b:1::/48` unconditionally and blocked `localhost.localdomain` / `*.localdomain` in `src/adapters/translators/endpoint-validator.js`.
+# v3.2.10 (2026-11-30)
+
+This security hardening release strengthens Cloud API endpoint isolation, DOM restoration safety, host network boundary enforcement, Userscript redirect handling, and build pipeline integrity. All users on versions prior to `v3.2.10` are advised to upgrade.
+
+## Highlights
+- Bound official Cloud API provider presets and their isolated credentials strictly to each vendor's official HTTPS endpoints, with automatic endpoint resets when switching providers.
+- Isolated UI attribute restoration state inside private in-memory references rather than reading serialized metadata back from shared DOM attributes.
+- Enforced fail-closed host network routing, strict Userscript redirect handling, tighter internal network address filtering, and pinned CI workflow dependencies.
+
+## What's Changed
+
+### Security
+- Bound official first-party Cloud API provider presets and vault-backed credentials strictly to their official HTTPS domains, automatically resetting endpoint fields when switching presets and blocking automatic model queries on mismatched endpoints.
+- Replaced DOM-stored attribute restoration metadata with private in-memory element tracking restricted to a strict allowlist of display attributes and host-permitted elements.
+- Enforced fail-closed network routing when managed by the Extenra host so denied or unapproved endpoints never fall back to direct browser requests, and prevented custom provider headers from overriding JSON request content types.
+- Enforced strict no-redirect handling on Userscript cross-origin requests so redirected responses are rejected when redirects are disallowed.
+- Reserved all built-in translation engine identifiers against custom provider collisions, tightened local/internal network address validation, and pinned CI workflow permissions and action revisions.
+
+## Compatibility & Full Changelog
+- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
+- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.9...v3.2.10`
 
 ---
 
 ## 한국어
 
-### 보안 결함 시정 (`ANTIGRAVITY_KO_TRANSLATOR-I-0052`)
-1. **[HIGH / SEC-01] Cloud API 1st-party 프리셋 및 비밀키 공식 도메인 고정**:
-   - `openai`(`api.openai.com`), `anthropic`(`api.anthropic.com`), `gemini`(`generativelanguage.googleapis.com`) 프리셋이 타사 호스트를 허용하지 않도록 `validateCloudApiConfig()`에 호스트명 검증(`ERR_CLOUD_API_PRESET_HOST_MISMATCH`)을 추가했습니다.
-   - `host-capability-adapter.js`에서도 1st-party 시크릿 키(`cloud_api_key_openai`, `cloud_api_key_anthropic`, `cloud_api_key_gemini`)가 공식 도메인 외 다른 호스트로 전송되지 않도록 `ERR_SECRET_HOST_MISMATCH` 심층 방어를 적용했습니다.
-   - `quick-settings-ui.js`에서 프리셋 전환 시 `cloudUrlInput`을 항상 새 프리셋의 기본 URL로 초기화하고, 호스트 불일치 시 자동 모델 조회(`autoLoadModels`)를 차단했습니다.
-2. **[MEDIUM / SEC-02] `ui-localizer.js` DOM 속성 인젝션/XSS 가젯 제거**:
-   - 미검증 DOM `[data-agy-orig-attr]` JSON 파싱을 제거하고, 클로저 `WeakMap`에 원본 속성을 격리 보관하며 `['placeholder', 'title', 'aria-label']` 화이트리스트·문자열 검증·호스트 무시 영역 제외를 강제했습니다.
-3. **[MEDIUM / SEC-03] Extenra 네트워크 권한 Fail-Closed 및 `Content-Type` 덮어쓰기 차단**:
-   - `host-capability-adapter.js`의 `ERR_NET_HOST_NOT_ALLOWED` / `ERR_NET_LOOPBACK_NOT_ALLOWED` `fallbackFetch` 우회를 제거하고, 호스트 관리 모드에서 11434 외 임의 루프백 포트 및 미승인 HTTPS 호스트 요청을 즉시 Fail-Closed 차단합니다.
-   - `custom-provider.js`에서 `Content-Type` 헤더 재정의를 금지하고 런타임에 `application/json`을 강제합니다.
-4. **[MEDIUM / SEC-04] Userscript `gm-fetch.js` `redirect: 'error'` SSRF 방어 추가**:
-   - `GM_xmlhttpRequest`에 `redirect` 옵션을 전달하고, `onload`에서 `3xx` 상태 코드 또는 변경된 `res.finalUrl`을 감지하면 `ERR_REDIRECT_DISALLOWED`로 거부합니다.
-5. **[LOW / SEC-05..07] 심층 방어 보강**:
-   - `custom-provider.js` 예약 ID에 `'cloud-api'`를 추가해 내장 어댑터 섀도잉을 차단했습니다.
-   - `.github/workflows/ci.yml`에 `permissions: contents: read`를 명시하고 모든 액션 및 `jaeseongs95/extenra` 체크아웃을 40자리 커밋 SHA로 고정했습니다.
-   - `endpoint-validator.js`에서 RFC 8215 로컬 NAT64 `64:ff9b:1::/48` 전체와 `localhost.localdomain`(`*.localdomain`)을 차단했습니다.
+# v3.2.10 (2026-11-30)
+
+외부 Cloud API 엔드포인트·자격증명 격리, DOM 속성 복원 안전성, 호스트 네트워크 경계 통제, Userscript 리다이렉트 처리 및 빌드 파이프라인 무결성을 강화한 보안 하드닝 릴리즈입니다. `v3.2.10` 미만 버전을 사용 중인 모든 사용자에게 업그레이드를 권장합니다.
+
+## 핵심 변경사항
+- 공식 Cloud API 제공자 프리셋과 호스트 격리 자격증명을 각 벤더의 공식 HTTPS 도메인에만 바인딩하고, 제공자 전환 시 엔드포인트 주소를 자동으로 초기화합니다.
+- UI 속성 복원 상태를 공유 DOM 속성 직렬화 대신 메모리 내 비공개 참조로 격리했습니다.
+- 호스트 관리 네트워크의 Fail-Closed 통제, Userscript 리다이렉트 엄격 차단, 내부 네트워크 주소 필터링 강화 및 CI 워크플로 핀 고정을 적용했습니다.
+
+## 상세 변경 내역
+
+### 보안 강화
+- 공식 1st-party Cloud API 프리셋과 호스트 시크릿 저장소 자격증명이 해당 공식 HTTPS 도메인으로만 전송되도록 검증을 강화하고, 프리셋 변경 시 URL 입력값을 기본 주소로 자동 초기화하며 불일치 시 자동 모델 조회를 차단했습니다.
+- UI 속성 복원 원본 데이터를 DOM에서 역직렬화하지 않고 메모리 내 비공개 맵으로 관리하며, 허용된 표시 속성과 호스트 허용 영역에 한해 복원하도록 격리했습니다.
+- Extenra 호스트 관리 모드에서 허용되지 않은 호스트나 루프백 포트가 직접 네트워크 폴백으로 우회되지 않도록 Fail-Closed 통제를 강제하고, 사용자 정의 프로바이더의 JSON 콘텐츠 타입 헤더 재정의를 차단했습니다.
+- Userscript 환경의 크로스오리진 요청에서 리다이렉트 거부 옵션이 지정된 경우 리다이렉트 응답을 엄격히 차단하도록 보강했습니다.
+- 내장 번역 엔진 식별자 예약 보호, 로컬·내부 네트워크 주소 검증 강화, CI 워크플로 최소 권한 선언 및 고정 리비전 핀 적용을 완료했습니다.
+
+## 호환성 및 전체 변경 이력
+- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Extenra 3.3.0 이상` (`AddonManifest.v3`)
+- **전체 변경 비교**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.9...v3.2.10`

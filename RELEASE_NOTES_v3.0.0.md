@@ -1,35 +1,61 @@
-# Release Notes — `v3.0.0`
-
 ## English
 
-### `AddonManifest.v3` API-First Migration & Quick Settings Slide-Switch Redesign
-- **`AddonManifest.v3` API-First Contract (`schemaVersion: 3`, `apiVersion: 3`, `minHostVersion: "3.0.0"`)**:
-  - Adds [`addon-manifest.v3.json`](./addon-manifest.v3.json) declaring explicit `permissions.ui` (`statusItems`, `settingsPages`, `commands`, `overlays`, `toasts`, `canvas`), `permissions.storage`, `permissions.services.consume: ["host.statusbar"]`, `permissions.net` (`httpsHosts: ["translate.googleapis.com"]`, `localLoopback: [11434]`), `permissions.dom.documentTransform: true`, `settingsBridge`, and `compatibility.surfaces: ["desktop", "remote-web"]`.
-  - Introduces `src/adapters/antigravity/host-capability-adapter.js` wrapping `AddonContextV3` (`ui.registerStatusItem`, `ui.registerSettingsPage`, `ui.registerCommand`, `ui.openModal`, `ui.injectStyle`/`removeStyle`, dual-key `net.fetch`, `dom.isElementInsideIgnored`, `settingsBridge`/`storage`, `lifecycle.onDispose`) while preserving backward compatibility with `v2` `addonHost` and standalone execution.
-  - Prevents duplicate floating status bars during mixed v2/v3 transitions by checking for `host.statusbar` or absent legacy `window.statusbarAddons`, and uses `ctx.settingsBridge` when provided by the host with automatic `ctx.storage` fallback on `antigravity-addons v3.0.0`.
-- **Quick Settings Popup UI/UX Redesign**:
-  - Merges the previously overlapping checkboxes (`한국어 번역 사용` + `영문 고정 UI 한글화`) into **1 clear slide ON/OFF switch** (`영문 UI 한글화`), deriving runtime active state cleanly across UI localization, Thinking translation, and Thinking block visibility.
-  - Converts all 4 option toggles (`영문 UI 한글화`, `Thinking(추론 과정) 한국어 번역`, `Thinking 블록 표시`, and Local LLM `원격 HTTPS 엔드포인트 허용`) to accessible native `<input type="checkbox" role="switch">` slide ON/OFF controls with `--ag-*` host theme tokens, `:focus-visible` focus rings, `prefers-reduced-motion`, `word-break: keep-all`, and a themed thin dark scrollbar.
-- **Public HTTPS Modular Userscript (`ko-thought-translator.user.js` + `.meta.js`)**:
-  - Rebuilt against `addon-manifest.v3.json` with `antigravity-addons v3.0.0` (`--build-addon-userscript --grant-xhr --connect translate.googleapis.com`) for 1-click Remote Web installation and automatic updates:
-    `https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download/ko-thought-translator.user.js`
-- **Verification**:
-  - `54/54` tests passing (including real `antigravity-addons v3.0.0` manifest validation, `@antigravity-addons/sdk` `createTestHost` Desktop & Remote Web parity, real Headless Chromium Blink CSS + Shadow DOM E2E, and 2-OS GitHub Actions CI).
+# v3.0.0 (2026-11-26)
+
+This major release migrates the plugin to the `AddonManifest.v3` API-First contract for Desktop and Remote Web parity and redesigns the Quick Settings modal with accessible slide switches.
+
+## Highlights
+- Migrated to `AddonManifest.v3` (`addon-manifest.v3.json`) with declarative UI, storage, network, and DOM permissions across Desktop and Remote Web.
+- Redesigned the Quick Settings modal by merging overlapping toggles into four clear accessible slide switches (`role="switch"`) aligned with host theme tokens.
+- Published `AddonManifest.v3`-based public HTTPS modular Userscript assets (`ko-thought-translator.user.js` + `.meta.js`).
+
+## Upgrading & Breaking Changes
+- **Compatibility**: Requires `Extenra >= 3.0.0` (`AddonManifest.v3`) for full API-First host integration; backward compatibility with legacy v2 handles is retained during transition.
+- **Settings UI**: The two previously overlapping UI localization toggles are consolidated into a single **영문 UI 한글화** slide switch.
+
+## What's Changed
+
+### Added
+- Added `addon-manifest.v3.json` declaring explicit UI, storage, statusbar service, HTTPS/loopback network, and document-transform permissions for both `desktop` and `remote-web` surfaces.
+- Added the `AddonContextV3` capability adapter supporting host status items, settings pages, commands, modal dialogs, style injection, managed network fetch, and lifecycle cleanup.
+- Published deterministic `AddonManifest.v3` Userscript release assets for one-click Remote Web installation and automatic updates.
+
+### Changed
+- Consolidated overlapping checkboxes into four accessible native slide switches (`영문 UI 한글화`, `Thinking(추론 과정) 한국어 번역`, `Thinking 블록 표시`, and Local LLM remote HTTPS toggle) with host theme tokens and reduced-motion support.
+- Prevented duplicate floating status bars during mixed host transitions and added automatic storage fallback when `settingsBridge` is not provided.
+
+## Compatibility & Full Changelog
+- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.0.0` (`AddonManifest.v3`)
+- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v2.4.0...v3.0.0`
 
 ---
 
 ## 한국어
 
-### `AddonManifest.v3` API-First 공식 전환 및 빠른 설정 팝업 슬라이드 UI/UX 개선
-- **`AddonManifest.v3` API-First 규격 전환 (`schemaVersion: 3`, `apiVersion: 3`, `minHostVersion: "3.0.0"`)**:
-  - [`addon-manifest.v3.json`](./addon-manifest.v3.json)을 추가해 `permissions.ui`(`statusItems`, `settingsPages`, `commands`, `overlays`, `toasts`, `canvas`), `permissions.storage`, `permissions.services.consume: ["host.statusbar"]`, `permissions.net`(`httpsHosts: ["translate.googleapis.com"]`, `localLoopback: [11434]`), `permissions.dom.documentTransform: true`, `settingsBridge`, `compatibility.surfaces: ["desktop", "remote-web"]`를 선언했습니다.
-  - `src/adapters/antigravity/host-capability-adapter.js`를 도입해 `AddonContextV3`(`ui.registerStatusItem`, `ui.registerSettingsPage`, `ui.registerCommand`, `ui.openModal`, 듀얼 키 `net.fetch`, `dom.isElementInsideIgnored`, `settingsBridge`/`storage`, `lifecycle.onDispose`)를 주 경로로 사용하면서 기존 v2 `addonHost` 및 단독 실행 호환성도 유지했습니다.
-  - v2/v3 혼재 전환기에서 중복 플로팅 상태바가 생기지 않도록 가드하고, 호스트가 `ctx.settingsBridge`를 제공하면 우선 사용하며 `antigravity-addons v3.0.0`에서는 `ctx.storage`로 자동 폴백해 데스크톱·원격 웹 양쪽에서 설정 저장이 정상 동작합니다.
-- **빠른 설정 팝업 UI/UX 개선**:
-  - 의미가 중복되던 기존 1번(`한국어 번역 사용`)과 4번(`영문 고정 UI 한글화`) 체크박스를 **단일 `영문 UI 한글화` 슬라이드 ON/OFF 스위치**로 통합했습니다.
-  - 4개 옵션 토글(`영문 UI 한글화`, `Thinking(추론 과정) 한국어 번역`, `Thinking 블록 표시`, 로컬 LLM `원격 HTTPS 엔드포인트 허용`)을 모두 접근성(`role="switch"`, `:focus-visible`, `prefers-reduced-motion`)과 호스트 테마 토큰(`--ag-*`), `word-break: keep-all`, 다크 얇은 스크롤바가 적용된 **슬라이드 ON/OFF 스위치**로 통일했습니다.
-- **공개 HTTPS 모듈형 Userscript (`ko-thought-translator.user.js` + `.meta.js`)**:
-  - `antigravity-addons v3.0.0`의 `--build-addon-userscript --grant-xhr --connect translate.googleapis.com`으로 `addon-manifest.v3.json` 기준 1클릭 원격 웹 Userscript를 함께 배포합니다:
-    `https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download/ko-thought-translator.user.js`
-- **검증 근거**:
-  - `54/54` 단위·통합·실제 Headless Chromium E2E·실제 `antigravity-addons v3.0.0` 검증기 및 `@antigravity-addons/sdk` Desktop/Remote Web 패리티·2-OS GitHub Actions CI 전부 통과.
+# v3.0.0 (2026-11-26)
+
+데스크톱과 원격 웹 양쪽을 통합 지원하는 `AddonManifest.v3` API-First 규격으로 공식 전환하고, 빠른 설정 팝업을 접근성 슬라이드 스위치 UI로 개편한 메이저 릴리즈입니다.
+
+## 핵심 변경사항
+- 데스크톱과 원격 웹을 단일 규격으로 지원하는 `AddonManifest.v3`(`addon-manifest.v3.json`) 선언형 권한 체계로 전환했습니다.
+- 중복되던 설정 체크박스를 통합해 호스트 테마 토큰이 적용된 4개의 명확한 슬라이드 스위치(`role="switch"`)로 개편했습니다.
+- `AddonManifest.v3` 기반의 공개 HTTPS 모듈형 Userscript(`ko-thought-translator.user.js` + `.meta.js`)를 배포합니다.
+
+## 업그레이드 안내 및 호환성 변경
+- **호환성**: `AddonManifest.v3` API-First 기능을 모두 사용하려면 `Extenra 3.0.0 이상`이 필요합니다(전환기 동안 기존 v2 호환 경로도 유지됩니다).
+- **설정 UI 변경**: 의미가 겹치던 기존 두 개의 UI 번역 체크박스가 단일 **영문 UI 한글화** 슬라이드 스위치로 통합되었습니다.
+
+## 상세 변경 내역
+
+### 신규 기능
+- 데스크톱(`desktop`)과 원격 웹(`remote-web`) 양 표면의 UI·스토리지·상태바·네트워크·DOM 권한을 명시한 `addon-manifest.v3.json`을 추가했습니다.
+- 상태바 아이템, 통합 설정 페이지, 커맨드, 모달, 스타일 주입, 관리형 네트워크 및 생명주기 해제를 지원하는 `AddonContextV3` 어댑터를 도입했습니다.
+- 원격 웹 1클릭 설치 및 자동 업데이트를 지원하는 `AddonManifest.v3` Userscript 릴리즈 에셋을 제공합니다.
+
+### 개선 및 변경
+- 빠른 설정 팝업의 모든 토글(`영문 UI 한글화`, `Thinking(추론 과정) 한국어 번역`, `Thinking 블록 표시`, 로컬 LLM 원격 HTTPS 허용)을 호스트 테마 토큰과 접근성 속성이 적용된 슬라이드 스위치로 통일했습니다.
+- 전환기 중복 상태바 생성을 방지하고, `settingsBridge` 미제공 환경에서 호스트 스토리지 자동 폴백을 지원합니다.
+
+## 호환성 및 전체 변경 이력
+- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Extenra 3.0.0 이상` (`AddonManifest.v3`)
+- **전체 변경 비교**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v2.4.0...v3.0.0`

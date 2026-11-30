@@ -1,49 +1,42 @@
-# Antigravity 2.0 한국어 번역기 (`v3.2.10` · Desktop & Remote Web)
+# Antigravity 2.0 한국어 번역기 (`v3.2.11` · Desktop & Remote Web)
 
-[English README](./README.md) | [릴리스 노트 (`v3.2.10` 영문/국문)](./RELEASE_NOTES_v3.2.10.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
+[English README](./README.md) | [릴리스 노트 (`v3.2.11` 영문/국문)](./RELEASE_NOTES_v3.2.11.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
 
 공용 네이티브 애드온 호스트([Extenra](https://github.com/jaeseongs95/extenra) `>= v3.3.0`, `AddonManifest.v3` API-First) 위에서 **Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(`antigravity.google.com/r/...`)** 양쪽을 지원하는 순수 렌더러 전용 한국어 번역 플러그인입니다(`mainHook`·`app.asar` 직접 패치·Sidecar `AUX_PANE`·`hooks.json` 0건).
 
+### v3.2.11 주요 업데이트
+- **보안 강화**: 내장 번역 프로바이더 식별자(모든 내장 별칭 포함) 예약 검증을 전 계층에 일원화하고, 로컬 루프백 폴백 경로를 원격 웹 표면으로 한정하며, 외부 인증 헤더 디스크립터 검증 및 호스트 스토리지 사용자 정의 프로바이더 사전 검증을 강화했습니다.
+
 ### v3.2.10 주요 업데이트
-- **독립 보안감사 결함 7건 전량 시정 (`I-0052` — HIGH 1 / MEDIUM 3 / LOW 3)**:
-  - **SEC-01 (HIGH) — 1st-party Cloud API 프리셋·비밀키 공식 호스트 고정**: `openai`(`api.openai.com`), `anthropic`(`api.anthropic.com`), `gemini`(`generativelanguage.googleapis.com`) 프리셋 및 시크릿 키(`cloud_api_key_*`)를 공식 HTTPS 호스트명으로 강제 구속(`cloud-api.js`, `host-capability-adapter.js`)하고, 빠른 설정 UI에서 프리셋 전환 시 `cloudUrlInput`을 항상 새 프리셋 기본 URL로 초기화하며 호스트 불일치 시 자동 모델 조회(`autoLoadModels`)를 차단했습니다.
-  - **SEC-02 (MEDIUM) — WeakMap 기반 DOM 속성 복원 격리**: `ui-localizer.js`의 `restoreAllMutatedNodes()`가 미검증 DOM `[data-agy-orig-attr]` JSON을 파싱하지 않고 클로저 `WeakMap` 소유 노드만 `['placeholder', 'title', 'aria-label']` 화이트리스트·문자열 검증·호스트 무시 영역 가드로 복원하도록 하드닝했습니다.
-  - **SEC-03 (MEDIUM) — Extenra 네트워크 권한 Fail-Closed 및 `Content-Type` 덮어쓰기 차단**: 호스트 관리 모드(`v3Ctx.net`)에서 `ERR_NET_HOST_NOT_ALLOWED`/`ERR_NET_LOOPBACK_NOT_ALLOWED` 거부, 11434 외 임의 루프백 포트, 미승인 HTTPS 호스트의 `fallbackFetch` 우회를 전면 차단하고 `custom-provider.js`의 `Content-Type` 헤더 재정의를 금지했습니다.
-  - **SEC-04 (MEDIUM) — Userscript `GM_xmlhttpRequest` 리다이렉트 SSRF 방어**: `gm-fetch.js`가 `redirect: 'error'`를 전달하고 `onload`에서 `3xx` 상태 코드 및 리다이렉트된 `res.finalUrl`을 `ERR_REDIRECT_DISALLOWED`로 거부합니다.
-  - **SEC-05..07 (LOW) — 심층 방어 보강**: `custom-provider.js` 예약 ID에 `'cloud-api'` 추가, `.github/workflows/ci.yml`에 `permissions: contents: read` 및 모든 액션·`jaeseongs95/extenra` 40자리 커밋 SHA 고정, `endpoint-validator.js`에 RFC 8215 NAT64 `64:ff9b:1::/48` 및 `localhost.localdomain`(`*.localdomain`) 차단을 추가했습니다(**20스위트 / 123테스트, 0 skipped**).
+- **보안 강화**: 공식 1st-party Cloud API 제공자 프리셋과 호스트 시크릿 자격증명을 공식 HTTPS 도메인에 고정하고 프리셋 전환 시 URL을 자동 초기화하며, UI 속성 복원 상태를 메모리 내 비공개 참조로 격리하고, Extenra 호스트 네트워크 Fail-Closed 통제·Userscript 리다이렉트 엄격 차단·내부 네트워크 주소 필터링 강화 및 CI 워크플로 핀 고정을 적용했습니다.
 
 ### v3.2.9 주요 업데이트
 - **플러그인 전 계층 성능·메모리·네트워크·번들 최적화**:
-  - **번들 크기 44.7% 절감**: 결정적 `esbuild` minification(`keepNames: true`) 적용으로 `dist/renderer.js`를 `540.5 KB` → `~298.7 KB`로 축소(Extenra AST 위반 0건).
-  - **정적 UI 스캔 4.2배 가속**: 이미 번역/미매칭 노드의 O(1) 선제 스킵, 스캔 패스 내 부모 제외 판정 메모이제이션, TreeWalker 태그·무속성 fast pruning, `localizeAttributesInRoot` 선제 사전 조회 적용.
-  - **사전 패턴 매칭 미스 4.9배 · 히트 2.8배 가속**: 순수 한글 즉시 탈출 가드, 숫자·첫 글자 기반 분기 디스패치, `Map` O(1) 도구 구문 조회, 정규식 사전 컴파일 및 `dictionary-port` LRU 승격 적용.
-  - **추론/DOM 토크나이징 10.7배 가속**: 일반 문단 zero-clone fast-path(`dom-tokenizer.js`), 동적 `new RegExp` 제거 및 기호 가드(`text-tokenizer.js`), 스냅샷 선제 스킵(`thinking-translator.js`).
-  - **옵저버·네트워크·캐시 최적화**: 미사용 `'style'`/`'aria-hidden'` MutationObserver 감시 제거, `scanTriggerButtonsSync` 중복 호출 및 스타일 재주입 제거, `translation-service.js`의 `AbortSignal` 지원 참조 카운트 공유 Inflight 중복 요청 차단·O(1) 큐·LRU 캐시 승격·코드포인트 정렬 `hydrateCache` 적용(**19스위트 / 118테스트, 0 skipped**).
+  - **번들 크기 44.7% 절감**: 결정적 번들 경량화 적용으로 `dist/renderer.js`를 `540.5 KB` → `~299 KB`로 축소(Extenra AST 위반 0건).
+  - **정적 UI 스캔 4.2배 가속**: 이미 번역/미매칭 노드의 선제 스킵, 스캔 패스 내 부모 제외 판정 메모이제이션, DOM 순회 가지치기 및 속성 사전 조회 적용.
+  - **사전 매칭 2.8~4.9배 · 일반 문단 토크나이징 10.7배 가속**: 순수 한글 즉시 탈출 가드, 숫자·첫 글자 분기 디스패치, O(1) 도구 구문 맵, 일반 문단 무복제 고속 경로 및 LRU 승격 적용.
+  - **옵저버·네트워크·캐시 최적화**: 불필요한 스타일·가시성 감시 제거, 중복 트리거 스캔·스타일 재주입 제거, 취소 신호 지원 공유 Inflight 중복 요청 병합 및 고속 캐시 복원 적용.
 
 ### v3.2.8 주요 업데이트
-- **Rule 7 테스트 코드 목적 적합성 전면 보강 (`I-0051`)**: `observer-scheduler`·`thinking-translator`·`trigger-controller`·`ui-localizer`·`disposable-registry`·`host-capability-adapter`·`bootstrap`·`quick-settings-ui`·`dictionaries-and-ui`의 무단언 커버리지 패딩, 동어반복 단언, 부분문자열 가짜 목을 실제 행위 불변조건 검증으로 전면 교체하고, Chromium E2E 테스트에 `CI=true` fail-closed 가드를 추가했으며, `scripts/ensure_ko_thought_patch.js` CLI 테스트·비동기 안전 `withIsolatedHomeEnv`·런타임 폴백 버전 검증·`test/` 억제 마커 전수 스캔·`docs/TEST_CASES.md`(19스위트/115테스트) 현행화를 완료했습니다.
+- **테스트 신뢰도 및 행위 검증 강화**: DOM 감시 가드, 진행 중 번역 중단(abort), 리소스 해제(`dispose`) 및 실제 DOM CSS 셀렉터 매칭 검증을 강화하고 CI 환경에서 Headless Chromium E2E 테스트의 Fail-Closed 실행을 보장했습니다.
 
 ### v3.2.7 주요 업데이트
-- **SonarQube 무제외(Zero-Exclusion) 정책 준수 및 회귀 방지 (`I-0050`, `I-0046`)**: `sonar-project.properties`의 제외/필터 지시어 2건과 소스 내 잔여 린트 억제 주석 4건(`src/adapters/translators/gm-fetch.js`, `src/index.js`)을 전량 제거하고, 잔여 구 호스트 주석(`test/unit/v3-sdk-parity.test.js`, `src/index.js`)을 정리했으며, `test/unit/architecture-boundaries.test.js`에 자동 불변성 테스트를 추가했습니다(**114/114 PASS, 0 skipped, SonarQube 0 이슈 · A/A/A · 커버리지 98.4%**).
+- **정적 분석 표준화 및 정비**: 전체 소스·테스트 경로를 균일하게 정적 분석하도록 구성을 정비하고 자동 경계 검증을 추가했으며, 호스트 관련 주석을 `Extenra` `AddonManifest.v3` 기준으로 통일했습니다.
 
 ### v3.2.6 주요 업데이트
-- **SonarQube 정적 분석 108건 전량 해소 및 커버리지 98.2% 달성 (`I-0049`)**: Vulnerability 1건·Bug 6건·Code Smell 101건을 모두 0건으로 정리하고 4개 영역 집중 단위 테스트 스위트를 추가해(**113/113 PASS, 0 skipped**) **Security A · Reliability A · Maintainability A · Security Hotspots 0 · 전체 Coverage 98.2%(라인 99.6% / 분기 94.5% / 신규 99.7%) · Duplication 0.0% · Quality Gate PASSED**를 달성했습니다(`scripts/build.js` `vm.Script` 제거, Promise/정렬/비트연산 6건 수정, ReDoS `S8786` 정규식 99건 선형화, `sonar-project.properties` 및 `test:coverage`/`sonar` 스크립트 추가).
+- **보안 강화 및 코드 품질 개선**: 빌드 검증 단계의 동적 스크립트 평가를 정적 번들러 구문 검증으로 전환하고, 복잡한 텍스트·패턴 정규식을 선형 시간 파싱 헬퍼로 교체하며, 비동기 예외 처리 및 전 영역 단위 테스트 커버리지를 대폭 확충했습니다.
 
 ### v3.2.5 주요 업데이트
-- **Anthropic Claude 5+ `temperature` 폐지 HTTP 400 수정 및 Adaptive Thinking 호환 (`I-0048`)**: Anthropic Messages API 및 OpenAI 호환 경로의 Claude 모델(`claude-sonnet-5-5`, Opus 4.7+/5.x 등)에서 폐지된 `temperature` 파라미터를 제거하고, Adaptive Thinking 기본 활성화에 맞춰 `max_tokens` 여유(연결 테스트 `512`, 번역 `2048`)를 확보했으며, Gemini `thought: true` 블록 필터링 및 범용 HTTP 400 `temperature` 자동 재시도(모델별 캐싱) 폴백을 추가했습니다.
+- **Anthropic Claude 5+ 및 Adaptive Thinking 호환**: Anthropic Messages API 및 OpenAI 호환 경로의 `claude-*` 모델에서 폐지된 `temperature` 파라미터를 제거하고, 추론 모델용 `max_tokens` 여유(연결 테스트 `512`, 번역 `2048`)를 확보했으며, Gemini 내부 사고 파트 필터링 및 HTTP 400 `temperature` 자동 재시도 폴백을 추가했습니다.
 
 ### v3.2.4 주요 업데이트
-- **Anthropic 라이브 `/v1/models` 조회 HTTP 400 수정 (`I-0047`)**: Anthropic(Claude) 모델 목록 불러오기 시 잘못된 `lifecycle=active` 대신 공식 배열 파라미터 `GET /v1/models?limit=100&lifecycle[]=active`를 전송하도록 수정해 HTTP 400(`the parameter name is 'lifecycle[]'`) 오류를 해결했습니다.
+- **Anthropic 라이브 `/v1/models` 조회 수정**: Anthropic(Claude) 모델 목록 불러오기 시 공식 배열 파라미터 `GET /v1/models?limit=100&lifecycle[]=active`를 전송하도록 수정해 HTTP 400 오류를 해결했습니다.
 
 ### v3.2.3 주요 업데이트
-- **재현 가능한 Userscript 빌더 및 헤더 완전 복원 (`F2`)**: `scripts/build-userscript.js`(`npm run build:userscript`)를 추가해 `@grant GM_xmlhttpRequest`, `addon-manifest.v3.json`의 10개 `@connect` 호스트 전체, `@updateURL`/`@downloadURL`을 빠짐없이 생성(`astViolations: 0`)하고 자동 계약 테스트로 고정했습니다.
-- **전 계층 버전 정합성 완결 (`I-0043` / `F3`)**: `src/adapters/antigravity/host-capability-adapter.js`와 `scripts/build.js`까지 `test/unit/addon-manifest.test.js` 버전 정합성 회귀 테스트에 포함했습니다.
-- **0-Skip 2-OS Extenra SDK CI (`F6`)**: `.github/workflows/ci.yml`에 형제 `jaeseongs95/extenra` 체크아웃을 추가해 Ubuntu·Windows 양 OS에서 실제 Extenra SDK 및 Userscript 테스트까지 64/64 무스킵 통과를 보장합니다.
+- **Userscript 패키징 및 버전 정합성 강화**: `@grant GM_xmlhttpRequest`, 매니페스트 10개 `@connect` 호스트 전체, `@updateURL`/`@downloadURL`을 생성하는 `npm run build:userscript` 명령과 자동 계약 테스트를 추가하고, 전 계층 버전 정합성 검증 및 2-OS Extenra SDK 무스킵 CI를 확립했습니다.
 
 ### v3.2.2 주요 업데이트
-- **런타임·CLI·매니페스트 버전 단일화 및 자동 회귀 테스트 (`I-0043`)**: `package.json`, `package-lock.json`, `plugin.json`, `addon-manifest.v3.json`, `src/index.js`, `src/runtime/bootstrap.js`, `host/cli.js`, `dist/renderer.js` 배너를 `3.2.2`로 동기화하고 `test/unit/addon-manifest.test.js`에 버전 불일치 방지 테스트를 추가했습니다.
-- **문서·스킬 전면 최신화 및 레거시 v2 정리 (`I-0044`, `I-0046`)**: `README.md`, `README.ko.md`, `docs/ARCHITECTURE.md`, `docs/TEST_CASES.md`, `skills/ko-thought-translator/SKILL.md`를 `AddonManifest.v3`·Extenra `>= v3.3.0`·`cloud-api`+`ctx.secrets`·전체 15개 테스트 스위트 기준으로 갱신하고 미참조 `addon-manifest.v2.json`을 제거했습니다.
-- **Git Flow 및 CI 정합성 정렬 (`I-0045`)**: `.github/workflows/ci.yml`이 `main`, `develop`, `feature/**`, `fix/**`, `release/**` 브랜치 모두에서 Ubuntu·Windows 2-OS 테스트를 자동 실행하도록 확장했습니다.
+- **정비, 문서 최신화 및 레거시 정리**: 패키지·매니페스트·런타임·CLI·번들 버전을 단일화하고 자동 회귀 테스트를 추가했으며, `AddonManifest.v3`·Cloud API 기준 문서 최신화, 미사용 레거시 `addon-manifest.v2.json` 제거 및 CI 브랜치 트리거 확장을 완료했습니다.
 
 ### v3.2.1 주요 업데이트
 - **하드코딩 모델 프리셋 전면 제거**: 제공자 전환 시 구버전 모델 ID를 임의로 채우던 `CLOUD_API_PRESETS`를 제거해, 라이브 조회 전에는 안내 문구와 `직접 입력...`(및 동일 제공자 기저장 모델)만 표시합니다.
