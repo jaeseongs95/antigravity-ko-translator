@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { Window } = require('happy-dom');
 
 const {
   createAntigravityDictionaryCatalog,
@@ -187,17 +188,37 @@ test('isExcludedByFontMonoInheritance excludes .font-mono unless overridden by i
 });
 
 test('createAntigravityUiLocalizer skips code-viewer/diff elements and localizes standard UI labels', () => {
-  const localizer = createAntigravityUiLocalizer({
-    targetDoc: null,
-    catalog: createAntigravityDictionaryCatalog(),
-  });
-  const excludedEl = {
-    nodeType: 1,
-    attributes: [{ name: 'data-diff-line' }],
-    closest: () => null,
-    parentElement: null,
-  };
-  assert.equal(localizer.isExcludedFromStaticUiLocalization(excludedEl), true);
+  const win = new Window({ url: 'http://127.0.0.1:4242/' });
+  try {
+    const doc = win.document;
+    doc.body.innerHTML = `
+      <div data-diff-line="1"><span id="diff-label">Settings</span></div>
+      <div data-testid="code-viewer"><span id="code-label">Thinking</span></div>
+      <button id="std-settings">Settings</button>
+      <span id="std-thinking">Thinking</span>
+    `;
+    const localizer = createAntigravityUiLocalizer({
+      targetDoc: doc,
+      catalog: createAntigravityDictionaryCatalog(),
+    });
+    const diffLabel = doc.getElementById('diff-label');
+    const codeLabel = doc.getElementById('code-label');
+    const stdSettings = doc.getElementById('std-settings');
+    const stdThinking = doc.getElementById('std-thinking');
+
+    assert.equal(localizer.isExcludedFromStaticUiLocalization(diffLabel), true);
+    assert.equal(localizer.isExcludedFromStaticUiLocalization(codeLabel), true);
+    assert.equal(localizer.isExcludedFromStaticUiLocalization(stdSettings), false);
+    assert.equal(localizer.isExcludedFromStaticUiLocalization(stdThinking), false);
+
+    localizer.localizeStaticUiInRoot(doc.body);
+    assert.equal(diffLabel.textContent, 'Settings', 'diff element must remain untranslated');
+    assert.equal(codeLabel.textContent, 'Thinking', 'code-viewer element must remain untranslated');
+    assert.equal(stdSettings.textContent, '설정', 'standard UI button label must be localized');
+    assert.equal(stdThinking.textContent, '생각하는 중', 'standard UI span label must be localized');
+  } finally {
+    win.happyDOM.close();
+  }
 });
 
 test('F3 (D-0016/D-0023): trigger-controller does NOT force-expand previous completed turn Thinking when latest turn is text-only', () => {
@@ -292,43 +313,68 @@ test('F3 (D-0023): within [data-turn-content="latest"], ONLY the last Thinking s
 });
 
 test('F1 (D-0042): ALL Antigravity 2.0 code/diff/syntax/monospace selectors are excluded from static UI localization', () => {
-  const localizer = createAntigravityUiLocalizer({
-    targetDoc: null,
-    catalog: createAntigravityDictionaryCatalog(),
-  });
+  const win = new Window({ url: 'http://127.0.0.1:4242/' });
+  try {
+    const doc = win.document;
+    const localizer = createAntigravityUiLocalizer({
+      targetDoc: doc,
+      catalog: createAntigravityDictionaryCatalog(),
+    });
 
-  // 1) Attribute-based code/diff exclusions (hasExcludedCodeDataAttrPrefix)
-  for (const attrName of ['data-diff-type', 'data-file-uri', 'data-line-number', 'data-line-tokens', 'data-line-start']) {
-    const el = {
-      nodeType: 1,
-      attributes: [{ name: attrName }],
-      closest: () => null,
-      parentElement: null,
-    };
-    assert.equal(
-      localizer.isExcludedFromStaticUiLocalization(el),
-      true,
-      `Attribute [${attrName}] must be excluded from static UI localization`
-    );
-  }
+    // 1) Attribute-based code/diff exclusions (real DOM + hasExcludedCodeDataAttrPrefix)
+    for (const attrName of ['data-diff-type', 'data-file-uri', 'data-line-number', 'data-line-tokens', 'data-line-start']) {
+      const container = doc.createElement('div');
+      container.setAttribute(attrName, '1');
+      const span = doc.createElement('span');
+      span.textContent = 'Settings';
+      container.appendChild(span);
+      doc.body.appendChild(container);
+      assert.equal(
+        localizer.isExcludedFromStaticUiLocalization(span),
+        true,
+        `Attribute [${attrName}] must be excluded from static UI localization`
+      );
+    }
 
-  // 2) Selector-based code/syntax/editor/monospace exclusions
-  for (const matchedSelector of ['.code-block', '.code-line', '.line-content', '.token', '.cm-editor', '.shiki', '.font-mono']) {
-    const el = {
-      nodeType: 1,
-      attributes: [],
-      closest(sel) {
-        if (sel === '.font-mono') return matchedSelector === '.font-mono' ? el : null;
-        if (sel === '.font-sans') return null;
-        return sel.includes(matchedSelector) ? el : null;
-      },
-      parentElement: null,
-    };
+    // 2) Selector-based code/syntax/editor/monospace exclusions (real CSS closest() engine, no substring fake)
+    const classCases = ['code-block', 'code-line', 'line-content', 'token', 'cm-editor', 'shiki', 'font-mono'];
+    const protectedSpans = [];
+    for (const cls of classCases) {
+      const container = doc.createElement('div');
+      container.className = cls;
+      const span = doc.createElement('span');
+      span.textContent = 'Settings';
+      container.appendChild(span);
+      doc.body.appendChild(container);
+      protectedSpans.push({ cls, span });
+      assert.equal(
+        localizer.isExcludedFromStaticUiLocalization(span),
+        true,
+        `Selector .${cls} must be excluded from static UI localization`
+      );
+    }
+
+    // Control: similar-prefix non-matching class (.code-block-unrelated) must NOT be falsely excluded
+    const controlContainer = doc.createElement('div');
+    controlContainer.className = 'code-block-unrelated';
+    const controlSpan = doc.createElement('span');
+    controlSpan.textContent = 'Settings';
+    controlContainer.appendChild(controlSpan);
+    doc.body.appendChild(controlContainer);
     assert.equal(
-      localizer.isExcludedFromStaticUiLocalization(el),
-      true,
-      `Selector ${matchedSelector} must be excluded from static UI localization`
+      localizer.isExcludedFromStaticUiLocalization(controlSpan),
+      false,
+      'Non-matching class .code-block-unrelated must NOT be excluded'
     );
+
+    // End-to-end localizeStaticUiInRoot verifies protected code elements stay untouched while control translates
+    localizer.localizeStaticUiInRoot(doc.body);
+    for (const { cls, span } of protectedSpans) {
+      assert.equal(span.textContent, 'Settings', `Element inside .${cls} must remain untranslated`);
+    }
+    assert.equal(controlSpan.textContent, '설정', 'Control UI span must be translated');
+  } finally {
+    win.happyDOM.close();
   }
 });
 
@@ -338,17 +384,45 @@ test('Native-app-only opt-out: [translate="no"] and [data-agy-no-translate="true
   assert.equal(BASE_EXCLUDED_SELECTOR.includes('agy-ctx-'), false);
   assert.equal(BASE_EXCLUDED_SELECTOR.includes('agy-mcp-'), false);
 
-  const localizer = createAntigravityUiLocalizer({
-    targetDoc: null,
-    catalog: createAntigravityDictionaryCatalog(),
-  });
-  for (const attrSel of ['[translate="no"]', '[data-agy-no-translate="true"]']) {
-    const el = {
-      nodeType: 1,
-      attributes: [],
-      closest: (sel) => (sel.includes(attrSel) ? el : null),
-      parentElement: null,
-    };
-    assert.equal(localizer.isExcludedFromStaticUiLocalization(el), true, `${attrSel} must be excluded`);
+  const win = new Window({ url: 'http://127.0.0.1:4242/' });
+  try {
+    const doc = win.document;
+    const localizer = createAntigravityUiLocalizer({
+      targetDoc: doc,
+      catalog: createAntigravityDictionaryCatalog(),
+    });
+    const noTranslateAttrEl = doc.createElement('div');
+    noTranslateAttrEl.setAttribute('translate', 'no');
+    const noTranslateSpan = doc.createElement('span');
+    noTranslateSpan.textContent = 'Settings';
+    noTranslateAttrEl.appendChild(noTranslateSpan);
+
+    const agyNoTranslateEl = doc.createElement('div');
+    agyNoTranslateEl.setAttribute('data-agy-no-translate', 'true');
+    const agyNoTranslateSpan = doc.createElement('span');
+    agyNoTranslateSpan.textContent = 'Settings';
+    agyNoTranslateEl.appendChild(agyNoTranslateSpan);
+
+    const allowedBtn = doc.createElement('button');
+    allowedBtn.textContent = 'Settings';
+
+    doc.body.appendChild(noTranslateAttrEl);
+    doc.body.appendChild(agyNoTranslateEl);
+    doc.body.appendChild(allowedBtn);
+
+    assert.equal(localizer.isExcludedFromStaticUiLocalization(noTranslateSpan), true, '[translate="no"] must be excluded');
+    assert.equal(
+      localizer.isExcludedFromStaticUiLocalization(agyNoTranslateSpan),
+      true,
+      '[data-agy-no-translate="true"] must be excluded'
+    );
+    assert.equal(localizer.isExcludedFromStaticUiLocalization(allowedBtn), false);
+
+    localizer.localizeStaticUiInRoot(doc.body);
+    assert.equal(noTranslateSpan.textContent, 'Settings');
+    assert.equal(agyNoTranslateSpan.textContent, 'Settings');
+    assert.equal(allowedBtn.textContent, '설정');
+  } finally {
+    win.happyDOM.close();
   }
 });
