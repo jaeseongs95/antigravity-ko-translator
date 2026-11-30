@@ -1,5 +1,8 @@
 name: CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, develop, 'feature/**', 'fix/**', 'release/**']
@@ -15,15 +18,16 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout antigravity-ko-translator
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: ko-thought-translator
       - name: Checkout sibling Extenra host SDK (0-skip SDK & Userscript parity)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: jaeseongs95/extenra
+          ref: c20c76b54a6a13fd04c1333b59c45da7c4ca8e6d # main (Extenra v3.3.12)
           path: extenra
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: 'npm'

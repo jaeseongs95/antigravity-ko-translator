@@ -36,6 +36,22 @@ function isHttpsUrl(rawUrl) {
   return typeof rawUrl === 'string' && /^https:\/\//i.test(rawUrl.trim());
 }
 
+function isRedirectedFinalUrl(requestUrl, finalUrl) {
+  if (typeof finalUrl !== 'string' || !finalUrl.trim()) return false;
+  try {
+    const reqParsed = new URL(requestUrl);
+    const finalParsed = new URL(finalUrl.trim());
+    return (
+      reqParsed.protocol !== finalParsed.protocol ||
+      reqParsed.host !== finalParsed.host ||
+      reqParsed.pathname !== finalParsed.pathname ||
+      reqParsed.search !== finalParsed.search
+    );
+  } catch (_err) {
+    return true;
+  }
+}
+
 function makeAbortError() {
   const err = new Error('The operation was aborted.');
   err.name = 'AbortError';
@@ -70,6 +86,8 @@ function createUserscriptFetch({
     const method = typeof opts.method === 'string' && opts.method.trim() ? opts.method.trim().toUpperCase() : 'GET';
     const headers = opts.headers && typeof opts.headers === 'object' ? { ...opts.headers } : undefined;
     const data = opts.body !== undefined && opts.body !== null ? String(opts.body) : undefined;
+    const redirectMode =
+      typeof opts.redirect === 'string' && opts.redirect.trim() ? opts.redirect.trim().toLowerCase() : 'follow';
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -104,12 +122,20 @@ function createUserscriptFetch({
           url: targetUrl,
           headers,
           data,
+          redirect: redirectMode,
           anonymous: opts.credentials !== 'include',
           onload(res) {
             if (settled) return;
             settled = true;
             cleanup();
             const status = res && typeof res.status === 'number' ? res.status : 0;
+            if (
+              redirectMode === 'error' &&
+              ((status >= 300 && status < 400) || isRedirectedFinalUrl(targetUrl, res && res.finalUrl))
+            ) {
+              reject(new Error('ERR_REDIRECT_DISALLOWED'));
+              return;
+            }
             const statusText = res && typeof res.statusText === 'string' ? res.statusText : '';
             const responseText = res && typeof res.responseText === 'string' ? res.responseText : '';
             resolve({

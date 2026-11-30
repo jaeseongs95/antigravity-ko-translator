@@ -1,8 +1,16 @@
-# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.9`)
+# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.10`)
 
-[한국어 README](./README.ko.md) | [Release Notes (`v3.2.9` EN/KO)](./RELEASE_NOTES_v3.2.9.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
+[한국어 README](./README.ko.md) | [Release Notes (`v3.2.10` EN/KO)](./RELEASE_NOTES_v3.2.10.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
 
 Clean-slate, renderer-only Korean localization plugin for **Antigravity 2.0 Desktop Native App & Remote Web (`antigravity.google.com/r/...`)**, built for **[Extenra](https://github.com/jaeseongs95/extenra) `v3.3.0+`** under the **`AddonManifest.v3`** API-First architecture (zero `mainHook`, zero `app.asar` direct patching, zero Sidecar `AUX_PANE`, Desktop & Remote Web parity via `AddonContextV3`).
+
+### Highlights in v3.2.10
+- **Security Audit Remediation (`I-0052` — HIGH 1 / MEDIUM 3 / LOW 3)**:
+  - **SEC-01 (HIGH) — 1st-Party Cloud API Preset & Secret Host Binding**: Bound `openai` (`api.openai.com`), `anthropic` (`api.anthropic.com`), and `gemini` (`generativelanguage.googleapis.com`) presets and vault secret keys (`cloud_api_key_*`) to their official HTTPS hostnames in both `cloud-api.js` and `host-capability-adapter.js`, unconditionally reset `cloudUrlInput` on preset switch in `quick-settings-ui.js`, and blocked `autoLoadModels` on host mismatch.
+  - **SEC-02 (MEDIUM) — WeakMap-Owned Attribute Restoration**: Replaced untrusted DOM `[data-agy-orig-attr]` JSON parsing in `ui-localizer.js` with a private closure `WeakMap` plus `['placeholder', 'title', 'aria-label']` whitelist, string validation, and host-ignored guard.
+  - **SEC-03 (MEDIUM) — Fail-Closed Extenra Network Policy & Custom-Provider Header Guard**: Removed fail-open `fallbackFetch` bypass on `ERR_NET_HOST_NOT_ALLOWED` / `ERR_NET_LOOPBACK_NOT_ALLOWED`, blocked arbitrary loopback ports and unlisted HTTPS hosts in host-managed mode, and forbade `Content-Type` overrides in `custom-provider.js`.
+  - **SEC-04 (MEDIUM) — Userscript `GM_xmlhttpRequest` Redirect SSRF Guard**: Forwarded `redirect: 'error'` in `gm-fetch.js` and rejected `3xx` statuses or redirected `res.finalUrl` responses with `ERR_REDIRECT_DISALLOWED`.
+  - **SEC-05..07 (LOW) — Defense-in-Depth Hardening**: Reserved `'cloud-api'` in `validateCustomProviderSpec()`, added `permissions: { contents: read }` and 40-char commit SHA pinning to `.github/workflows/ci.yml`, and blocked RFC 8215 NAT64 `64:ff9b:1::/48` plus `localhost.localdomain` / `*.localdomain` in `endpoint-validator.js` (**20 suites / 123 tests, 0 skipped**).
 
 ### Highlights in v3.2.9
 - **End-to-End Runtime, DOM, Dictionary, Network & Bundle Optimization**:

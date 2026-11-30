@@ -271,7 +271,16 @@ function sanitizeCloudApiConfig(raw, existing = DEFAULT_CLOUD_API_CONFIG, { stri
     }
   }
   try {
-    const validated = validateCloudApiConfig({ ...base, ...raw });
+    const presetChanged =
+      raw.preset !== undefined &&
+      typeof raw.preset === 'string' &&
+      raw.preset.trim().toLowerCase() !== String(base.preset || '').trim().toLowerCase();
+    const merged = {
+      ...base,
+      ...raw,
+      ...(presetChanged && raw.baseUrl === undefined ? { baseUrl: undefined } : {}),
+    };
+    const validated = validateCloudApiConfig(merged);
     return {
       preset: validated.preset,
       baseUrl: validated.baseUrl,

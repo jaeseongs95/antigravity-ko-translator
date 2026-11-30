@@ -1,8 +1,16 @@
-# Antigravity 2.0 한국어 번역기 (`v3.2.9` · Desktop & Remote Web)
+# Antigravity 2.0 한국어 번역기 (`v3.2.10` · Desktop & Remote Web)
 
-[English README](./README.md) | [릴리스 노트 (`v3.2.9` 영문/국문)](./RELEASE_NOTES_v3.2.9.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
+[English README](./README.md) | [릴리스 노트 (`v3.2.10` 영문/국문)](./RELEASE_NOTES_v3.2.10.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
 
 공용 네이티브 애드온 호스트([Extenra](https://github.com/jaeseongs95/extenra) `>= v3.3.0`, `AddonManifest.v3` API-First) 위에서 **Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(`antigravity.google.com/r/...`)** 양쪽을 지원하는 순수 렌더러 전용 한국어 번역 플러그인입니다(`mainHook`·`app.asar` 직접 패치·Sidecar `AUX_PANE`·`hooks.json` 0건).
+
+### v3.2.10 주요 업데이트
+- **독립 보안감사 결함 7건 전량 시정 (`I-0052` — HIGH 1 / MEDIUM 3 / LOW 3)**:
+  - **SEC-01 (HIGH) — 1st-party Cloud API 프리셋·비밀키 공식 호스트 고정**: `openai`(`api.openai.com`), `anthropic`(`api.anthropic.com`), `gemini`(`generativelanguage.googleapis.com`) 프리셋 및 시크릿 키(`cloud_api_key_*`)를 공식 HTTPS 호스트명으로 강제 구속(`cloud-api.js`, `host-capability-adapter.js`)하고, 빠른 설정 UI에서 프리셋 전환 시 `cloudUrlInput`을 항상 새 프리셋 기본 URL로 초기화하며 호스트 불일치 시 자동 모델 조회(`autoLoadModels`)를 차단했습니다.
+  - **SEC-02 (MEDIUM) — WeakMap 기반 DOM 속성 복원 격리**: `ui-localizer.js`의 `restoreAllMutatedNodes()`가 미검증 DOM `[data-agy-orig-attr]` JSON을 파싱하지 않고 클로저 `WeakMap` 소유 노드만 `['placeholder', 'title', 'aria-label']` 화이트리스트·문자열 검증·호스트 무시 영역 가드로 복원하도록 하드닝했습니다.
+  - **SEC-03 (MEDIUM) — Extenra 네트워크 권한 Fail-Closed 및 `Content-Type` 덮어쓰기 차단**: 호스트 관리 모드(`v3Ctx.net`)에서 `ERR_NET_HOST_NOT_ALLOWED`/`ERR_NET_LOOPBACK_NOT_ALLOWED` 거부, 11434 외 임의 루프백 포트, 미승인 HTTPS 호스트의 `fallbackFetch` 우회를 전면 차단하고 `custom-provider.js`의 `Content-Type` 헤더 재정의를 금지했습니다.
+  - **SEC-04 (MEDIUM) — Userscript `GM_xmlhttpRequest` 리다이렉트 SSRF 방어**: `gm-fetch.js`가 `redirect: 'error'`를 전달하고 `onload`에서 `3xx` 상태 코드 및 리다이렉트된 `res.finalUrl`을 `ERR_REDIRECT_DISALLOWED`로 거부합니다.
+  - **SEC-05..07 (LOW) — 심층 방어 보강**: `custom-provider.js` 예약 ID에 `'cloud-api'` 추가, `.github/workflows/ci.yml`에 `permissions: contents: read` 및 모든 액션·`jaeseongs95/extenra` 40자리 커밋 SHA 고정, `endpoint-validator.js`에 RFC 8215 NAT64 `64:ff9b:1::/48` 및 `localhost.localdomain`(`*.localdomain`) 차단을 추가했습니다(**20스위트 / 123테스트, 0 skipped**).
 
 ### v3.2.9 주요 업데이트
 - **플러그인 전 계층 성능·메모리·네트워크·번들 최적화**:
