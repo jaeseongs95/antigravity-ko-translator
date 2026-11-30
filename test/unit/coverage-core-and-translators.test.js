@@ -140,7 +140,7 @@ test('endpoint-validator: extractEmbeddedIpv4FromIpv6, isForbiddenIpv4Uint32, is
   assert.equal(endpointValidator.isForbiddenIp('[2002:0a00:0001::1]'), true);
   assert.equal(endpointValidator.isForbiddenIp('[2002:0808:0808::1]'), false);
   assert.equal(endpointValidator.isForbiddenIp('[64:ff9b:1::10.0.0.1]'), true);
-  assert.equal(endpointValidator.isForbiddenIp('[64:ff9b:1::8.8.8.8]'), false);
+  assert.equal(endpointValidator.isForbiddenIp('[64:ff9b:1::8.8.8.8]'), true);
   assert.equal(endpointValidator.isForbiddenIp('[2606:4700:4700::1111]'), false);
 });
 

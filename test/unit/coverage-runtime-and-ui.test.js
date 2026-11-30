@@ -397,9 +397,9 @@ test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwar
   const noFallback = createHostAwareFetch({ hostCapability: null, fallbackFetch: null });
   await assert.rejects(() => noFallback('https://api.openai.com/v1/models', null), /ERR_NET_FETCH_FALLBACK_UNAVAILABLE/);
 
-  // Non-whitelisted URL without fallbackFetch -> throws ERR_NET_FETCH_FALLBACK_UNAVAILABLE
+  // Non-whitelisted URL in host-managed mode fails closed with ERR_NET_HOST_NOT_ALLOWED (I-0052 SEC-03)
   const nonWhitelisted = createHostAwareFetch({ hostCapability: v3Full, fallbackFetch: null });
-  await assert.rejects(() => nonWhitelisted('https://unlisted.example.com/api'), /ERR_NET_FETCH_FALLBACK_UNAVAILABLE/);
+  await assert.rejects(() => nonWhitelisted('https://unlisted.example.com/api'), /ERR_NET_HOST_NOT_ALLOWED/);
 
   // Pre-aborted signal -> rejects with AbortError
   const acAlready = new AbortController();
@@ -444,7 +444,7 @@ test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwar
   assert.equal(minRes.statusText, '');
   assert.equal(await minRes.text(), '');
 
-  // Fallback on ERR_NET_HOST_NOT_ALLOWED / ERR_NET_LOOPBACK_NOT_ALLOWED
+  // Fail-closed on ERR_NET_HOST_NOT_ALLOWED / ERR_NET_LOOPBACK_NOT_ALLOWED (I-0052 SEC-03: zero fallbackFetch bypass)
   let fallbackCalls = 0;
   const v3HostDenied = {
     ...v3Full,
@@ -459,9 +459,8 @@ test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwar
       return { ok: true, status: 200, text: async () => 'fallback-ok' };
     },
   });
-  const fbRes = await fbFetch('https://api.openai.com/v1/models');
-  assert.equal(fallbackCalls, 1);
-  assert.equal(await fbRes.text(), 'fallback-ok');
+  await assert.rejects(() => fbFetch('https://api.openai.com/v1/models'), /ERR_NET_HOST_NOT_ALLOWED/);
+  assert.equal(fallbackCalls, 0);
 
   // Null response or generic failure reason -> throws error
   const v3NullRes = { ...v3Full, net: { fetch: async () => null } };
