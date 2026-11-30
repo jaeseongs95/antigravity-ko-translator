@@ -20,8 +20,129 @@ test('Workbench static UI dictionary translates exact and patterned phrases with
   const catalog = createAntigravityDictionaryCatalog();
   assert.equal(catalog.translateSync('Settings'), '설정');
   assert.equal(translateStaticUiSync('Thinking'), '생각하는 중');
-  assert.equal(formatDurationKo('5s'), '5초');
+  assert.equal(formatDurationKo('<1s'), '1초 미만');
+  assert.equal(formatDurationKo('2w 3d 4h 5m 6s'), '2주 3일 4시간 5분 6초');
   assert.equal(translateStaticUiSync('Thought for 12s'), '12초 동안 생각함');
+  assert.equal(translateStaticUiSync('Thinking for 3s'), '3초 동안 생각하는 중');
+  assert.equal(translateStaticUiSync('Worked for 1m 20s'), '1분 20초 동안 작업함');
+  assert.equal(translateStaticUiSync('Working for 45s'), '45초 동안 작업 중');
+
+  // Dynamic tool verb clauses & permissions/UI linear pattern matchers
+  assert.equal(translateStaticUiSync('Reading src/index.js'), '읽는 중: src/index.js');
+  assert.equal(translateStaticUiSync('Searching for config'), '검색 중: config');
+  assert.equal(translateStaticUiSync('Allow git push?'), 'git push 작업을 허용하시겠습니까?');
+  assert.equal(translateStaticUiSync('Yes, allow this time'), '예, 이번에만 허용');
+  assert.equal(
+    translateStaticUiSync('Yes, and always allow access to /tmp in this conversation'),
+    '예, 이 대화에서 /tmp 접근을 항상 허용'
+  );
+  assert.equal(
+    translateStaticUiSync('Yes, and always allow access to /tmp in this project'),
+    '예, 이 프로젝트에서 /tmp 접근을 항상 허용'
+  );
+  assert.equal(
+    translateStaticUiSync('Yes, and always allow access to /tmp globally'),
+    '예, 모든 작업에서 /tmp 접근을 항상 허용'
+  );
+  assert.equal(translateStaticUiSync('Yes, and always allow access to /tmp'), '예, /tmp 접근을 항상 허용');
+  assert.equal(
+    translateStaticUiSync('Yes, and always allow npm test in this conversation'),
+    '예, 이 대화에서 npm test 실행을 항상 허용'
+  );
+  assert.equal(
+    translateStaticUiSync('Yes, and always allow npm test in this project'),
+    '예, 이 프로젝트에서 npm test 실행을 항상 허용'
+  );
+  assert.equal(
+    translateStaticUiSync('Yes, and always allow npm test globally'),
+    '예, 모든 작업에서 npm test 실행을 항상 허용'
+  );
+  assert.equal(
+    translateStaticUiSync("Yes, and always allow 'npm test' when not in a project"),
+    "예, 프로젝트 외부일 때 'npm test' 실행을 항상 허용합니다"
+  );
+  assert.equal(translateStaticUiSync('Yes, and always allow npm test'), '예, npm test 실행을 항상 허용');
+  assert.equal(
+    translateStaticUiSync('Always allow npm test in this conversation'),
+    '이 대화에서 npm test 항상 허용'
+  );
+  assert.equal(translateStaticUiSync('Always allow npm test in this project'), '이 프로젝트에서 npm test 항상 허용');
+  assert.equal(translateStaticUiSync('Always allow npm test'), 'npm test 항상 허용');
+  assert.equal(
+    translateStaticUiSync('Inherits your Global Permissions when working outside a workspace.'),
+    '작업 시 전역 권한 설정을 그대로 상속합니다 (outside a workspace).'
+  );
+  assert.equal(translateStaticUiSync('Are you sure you want to delete foo?'), '정말 foo 항목을 삭제하시겠습니까?');
+  assert.equal(translateStaticUiSync('Agents created by Alice'), 'Alice에서 생성한 에이전트');
+  assert.equal(translateStaticUiSync('Message from Bob'), 'Bob의 메시지');
+  assert.equal(translateStaticUiSync('Message to Bob'), 'Bob에게 보낸 메시지');
+  assert.equal(translateStaticUiSync('Settings (Experimental)'), '설정 (실험적 기능)');
+  assert.equal(translateStaticUiSync('(Recommended) Settings'), '(권장) 설정');
+  assert.equal(translateStaticUiSync('Triggered build'), 'build 트리거됨');
+  assert.equal(translateStaticUiSync('Set up GitHub'), 'GitHub 설정');
+  assert.equal(translateStaticUiSync('Review permissions for plugin'), 'plugin 권한 검토');
+  assert.equal(
+    translateStaticUiSync('MyAgent needs a few details from you before it can run.'),
+    'MyAgent 실행 전에 몇 가지 추가 정보가 필요합니다.'
+  );
+  assert.equal(
+    translateStaticUiSync('On top of those defaults, MyAgent requests the access below.'),
+    '기본 권한 외에 MyAgent에서 아래 접근 권한을 추가로 요청합니다.'
+  );
+  assert.equal(translateStaticUiSync('Enter Settings...'), '설정 입력...');
+  assert.equal(
+    translateStaticUiSync('Save rule to always allow npm test?'),
+    'npm test 작업을 항상 허용하도록 규칙을 저장하시겠습니까?'
+  );
+  assert.equal(
+    translateStaticUiSync("Yes, save rule for 'npm test' in this conversation"),
+    "예, 이 대화에서 'npm test' 규칙을 저장합니다"
+  );
+  assert.equal(
+    translateStaticUiSync("Yes, save rule for 'npm test' in this project"),
+    "예, 이 프로젝트에서 'npm test' 규칙을 저장합니다"
+  );
+  assert.equal(
+    translateStaticUiSync("Yes, save rule for 'npm test' when not in a project"),
+    "예, 프로젝트 외부일 때 'npm test' 규칙을 저장합니다"
+  );
+  assert.equal(translateStaticUiSync("Yes, save rule for 'npm test' globally"), "예, 'npm test' 규칙을 전역으로 저장합니다");
+  assert.equal(
+    translateStaticUiSync('Conflicts with your configured Ask permission: shell'),
+    '설정된 확인(Ask) 권한과 충돌합니다: shell'
+  );
+  assert.equal(translateStaticUiSync('Requires manual confirmation: delete'), '수동 확인이 필요합니다: delete');
+  assert.equal(translateStaticUiSync('Settings, 3 grants'), '설정, 권한 3개');
+  assert.equal(translateStaticUiSync('Error: timeout'), '오류: timeout');
+  assert.equal(translateStaticUiSync('Connect GitHub'), 'GitHub 연결');
+  assert.equal(
+    translateStaticUiSync('Remove prod-1 from your instances?'),
+    '인스턴스 목록에서 prod-1 항목을 제거하시겠습니까?'
+  );
+  assert.equal(translateStaticUiSync('Last active: just now'), '마지막 활동: 방금 전');
+  assert.equal(translateStaticUiSync('Hi Alex, what can we get done today?'), '안녕하세요 Alex님, 오늘 어떤 작업을 도와드릴까요?');
+  assert.equal(translateStaticUiSync('Select project, current: demo'), '프로젝트 선택, 현재: demo');
+  assert.equal(translateStaticUiSync('Select model, current: claude'), '모델 선택, 현재: claude');
+  assert.equal(translateStaticUiSync('5m timer: Timer has expired'), '5분 타이머: 타이머가 만료되었습니다');
+  assert.equal(translateStaticUiSync('5m timer: Thinking'), '5분 타이머: 생각하는 중');
+  assert.equal(translateStaticUiSync('npm test \u00b7 Exited with code 0'), 'npm test \u00b7 종료 코드 0');
+  assert.equal(translateStaticUiSync('Using browser \u00b7 Thinking'), '브라우저 사용 중 \u00b7 생각하는 중');
+  assert.equal(translateStaticUiSync('worker-1, 4 turns'), 'worker-1, 4개 턴');
+  assert.equal(translateStaticUiSync('worker-1 \u00b7 4 turns'), 'worker-1 \u00b7 4개 턴');
+  assert.equal(translateStaticUiSync('cron (every 5m): Cron trigger #2'), '크론 (5분마다): 크론 트리거 #2');
+  assert.equal(translateStaticUiSync('cron (every 5m)'), '크론 (5분마다)');
+  assert.equal(translateStaticUiSync('cron (0 9 * * *): Cron trigger #1'), '크론 (0 9 * * *): 크론 트리거 #1');
+  assert.equal(translateStaticUiSync('cron (0 9 * * *)'), '크론 (0 9 * * *)');
+  assert.equal(translateStaticUiSync('Wait for 10s'), '10초 대기');
+  assert.equal(translateStaticUiSync('Compacting \u00b7 3s'), '컨텍스트 압축 중 \u00b7 3초');
+  assert.equal(
+    translateStaticUiSync('Agent permissions preset selector, current: Default'),
+    '에이전트 권한 프리셋 선택기, 현재: 기본값'
+  );
+  assert.equal(translateStaticUiSync('Agent permissions preset: Settings, Thinking'), '에이전트 권한 프리셋: 설정, 생각하는 중');
+  assert.equal(translateStaticUiSync('Reply to Alice...'), 'Alice에게 답장...');
+  assert.equal(translateStaticUiSync('Open conversation abc'), '대화 abc 열기');
+  assert.equal(translateStaticUiSync('Open the Translator plugin'), 'Translator 플러그인 열기');
 });
 
 test('BASE_EXCLUDED_SELECTOR uses only 100% standard CSS selectors (no [data-line-*] wildcards)', () => {
