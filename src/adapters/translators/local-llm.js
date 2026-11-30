@@ -7,6 +7,7 @@ const {
 const {
   isCanonicalLoopbackHost,
   isHttpsNonLoopbackEndpoint,
+  stripTrailingSlashes,
   validateTranslationEndpointUrl,
 } = require('./endpoint-validator');
 const { createLinkedAbort } = require('./google-translate');
@@ -39,7 +40,7 @@ function sanitizeLlmOutput(raw) {
 }
 
 function buildChatUrl(baseUrl, apiFormat) {
-  const cleanBase = String(baseUrl || '').replace(/\/+$/, '');
+  const cleanBase = stripTrailingSlashes(baseUrl);
   if (apiFormat === 'ollama') {
     const strippedV1 = cleanBase.replace(/\/v1$/i, '');
     return `${strippedV1}/api/chat`;
@@ -51,7 +52,7 @@ function buildChatUrl(baseUrl, apiFormat) {
 }
 
 function buildOllamaUnloadUrl(baseUrl) {
-  const cleanBase = String(baseUrl || '').replace(/\/+$/, '').replace(/\/v1$/i, '');
+  const cleanBase = stripTrailingSlashes(baseUrl).replace(/\/v1$/i, '');
   return `${cleanBase}/api/generate`;
 }
 
@@ -81,7 +82,7 @@ function createLocalLlmAdapter({
     const apiFormat = cfg.apiFormat === 'openai' || cfg.apiFormat === 'openai-compat' ? 'openai' : 'ollama';
     const model = typeof cfg.model === 'string' && cfg.model.trim() ? cfg.model.trim() : 'gemma3:4b';
     return {
-      baseUrl: `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`,
+      baseUrl: `${parsed.origin}${stripTrailingSlashes(parsed.pathname)}`,
       hostname: parsed.hostname,
       model,
       apiFormat,

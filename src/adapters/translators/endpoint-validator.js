@@ -9,12 +9,25 @@
 
 const ipaddr = require('ipaddr.js');
 
+function stripTrailingChar(raw, chCode) {
+  const str = String(raw || '');
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === chCode) {
+    end -= 1;
+  }
+  return end === str.length ? str : str.slice(0, end);
+}
+
+function stripTrailingSlashes(raw) {
+  return stripTrailingChar(raw, 47);
+}
+
 function stripBracketsAndTrailingDots(rawHostname) {
   let host = String(rawHostname || '').trim();
   if (host.startsWith('[') && host.endsWith(']')) {
     host = host.slice(1, -1);
   }
-  host = host.replace(/\.+$/, '');
+  host = stripTrailingChar(host, 46);
   return host.toLowerCase();
 }
 
@@ -201,6 +214,7 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
 }
 
 module.exports = {
+  stripTrailingSlashes,
   stripBracketsAndTrailingDots,
   parseIpv4Uint32,
   parseIpv6Groups,

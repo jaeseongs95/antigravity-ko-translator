@@ -1,8 +1,8 @@
-# `antigravity-ko-translator` v3.2.5 — `AddonManifest.v3` API-First Architecture (`docs/ARCHITECTURE.md`)
+# `antigravity-ko-translator` v3.2.6 — `AddonManifest.v3` API-First Architecture (`docs/ARCHITECTURE.md`)
 
 ## 1. Overview & Design Principles
 
-`antigravity-ko-translator` `v3.2.5` is a **renderer-only** (`capabilities: ["renderer"]`) Korean Thinking & static UI localization plugin hosted by **[Extenra](https://github.com/jaeseongs95/extenra) (`>= v3.3.0`)** under the **`AddonManifest.v3`** API-First contract. It supports both **Antigravity Desktop (`antigravity-desktop`)** and **Antigravity Remote Web (`antigravity-remote-web`)** from a single deterministic browser bundle (`dist/renderer.js`) with zero `app.asar` direct patching, zero `mainHook`, zero Sidecar `AUX_PANE`, and zero `hooks.json`.
+`antigravity-ko-translator` `v3.2.6` is a **renderer-only** (`capabilities: ["renderer"]`) Korean Thinking & static UI localization plugin hosted by **[Extenra](https://github.com/jaeseongs95/extenra) (`>= v3.3.0`)** under the **`AddonManifest.v3`** API-First contract. It supports both **Antigravity Desktop (`antigravity-desktop`)** and **Antigravity Remote Web (`antigravity-remote-web`)** from a single deterministic browser bundle (`dist/renderer.js`) with zero `app.asar` direct patching, zero `mainHook`, zero Sidecar `AUX_PANE`, and zero `hooks.json`.
 
 ```text
 +---------------------------------------------------------------------------------+
