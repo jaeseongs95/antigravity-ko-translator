@@ -22,3 +22,4 @@ This index organizes all technical documentation for **Antigravity Korean Though
 - [Core Concepts](architecture/concepts.md) — Read-only DOM overlay model, token-preserving translation pipeline, cache invalidation, and surface differences.
 - [Architecture and Trust Boundaries](architecture/overview.md) — Hexagonal layer structure, component boundaries, security model, and design trade-offs.
 - [Architecture Decision Records (ADR)](architecture/decisions/README.md) — Immutable design decisions for this plugin.
+- [Security Policy](../SECURITY.md) — Supported versions, private vulnerability reporting, and coordinated disclosure.

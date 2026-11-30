@@ -103,7 +103,7 @@ For the complete schema, aliases, validation rules, and error codes, see [Config
 - **Fail-closed settings and network policy**: Corrupted settings or disallowed network targets fail closed without falling back to untrusted storage or unapproved transports; `localStorage` is reserved strictly for translation cache entries.
 - **Zero HTML sinks and zero dynamic evaluation**: Built outputs avoid `innerHTML` and `eval`, passing Extenra MV3 / Trusted Types AST checks.
 
-For full trust boundary analysis, see [Architecture and Trust Boundaries](docs/architecture/overview.md).
+For full trust boundary analysis, see [Architecture and Trust Boundaries](docs/architecture/overview.md). For vulnerability reporting and supported versions, see [SECURITY.md](SECURITY.md).
 
 ## Documentation
 
