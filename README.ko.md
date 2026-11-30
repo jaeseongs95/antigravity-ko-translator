@@ -1,8 +1,14 @@
-# Antigravity 2.0 한국어 번역기 (`v3.2.10` · Desktop & Remote Web)
+# Antigravity 2.0 한국어 번역기 (`v3.2.11` · Desktop & Remote Web)
 
-[English README](./README.md) | [릴리스 노트 (`v3.2.10` 영문/국문)](./RELEASE_NOTES_v3.2.10.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
+[English README](./README.md) | [릴리스 노트 (`v3.2.11` 영문/국문)](./RELEASE_NOTES_v3.2.11.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
 
 공용 네이티브 애드온 호스트([Extenra](https://github.com/jaeseongs95/extenra) `>= v3.3.0`, `AddonManifest.v3` API-First) 위에서 **Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(`antigravity.google.com/r/...`)** 양쪽을 지원하는 순수 렌더러 전용 한국어 번역 플러그인입니다(`mainHook`·`app.asar` 직접 패치·Sidecar `AUX_PANE`·`hooks.json` 0건).
+
+### v3.2.11 주요 업데이트
+- **Wave 6 독립 보안재감사 결함 3건 전량 시정 (`I-0052` — MEDIUM 1 / LOW 2)**:
+  - **W6-01 (MEDIUM — `SEC-05` 별칭 우회)**: `src/adapters/translators/provider-constants.js`로 빌트인 ID·별칭 단일 원천을 통합하고 `validateCustomProviderSpec()`·`host/config-store.js`·`src/runtime/bootstrap.js` 전 계층에서 11개 빌트인 별칭(`google`, `gtx`, `local`, `llm`, `ollama`, `cloud`, `api`, `openai`, `claude`, `anthropic`, `gemini`)의 커스텀 등록·섀도잉·선언적 삭제를 완전 차단했습니다.
+  - **W6-02 (LOW)**: `host-capability-adapter.js`의 포트 11434 `fallback-loopback` 경로를 `v3Ctx.env.surface === 'remote-web'`로 한정해 Desktop에서 `hasLocalLoopback: false`일 때 즉시 `ERR_NET_LOOPBACK_NOT_ALLOWED`로 Fail-Closed 처리합니다.
+  - **W6-03 (LOW)**: `areSecretHeadersAllowedForUrl()`의 비정상/미등록 `secretHeaders` 디스크립터를 Fail-Closed 차단하고, `v3Ctx.storage` 저장·구독 경로(`sanitizeStoredSettings()`)에 `validateCustomProviderSpec()` 기반 `customProviders` 사전 검증을 추가했습니다(**20스위트 / 126테스트, 0 skipped**).
 
 ### v3.2.10 주요 업데이트
 - **독립 보안감사 결함 7건 전량 시정 (`I-0052` — HIGH 1 / MEDIUM 3 / LOW 3)**:

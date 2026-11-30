@@ -1,6 +1,7 @@
 'use strict';
 
 const { normalizeProviderId } = require('../../core/provider-registry');
+const { BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('./provider-constants');
 const {
   isCanonicalLoopbackHost,
   validateTranslationEndpointUrl,
@@ -145,17 +146,30 @@ function extractResponseValue(rootObj, responsePath) {
   return typeof cur === 'string' ? cur.trim() : '';
 }
 
-function validateCustomProviderSpec(rawSpec) {
+function isReservedProviderId(rawNormalizedId, canonicalId, aliasMap, reservedIds) {
+  const reservedSet = new Set(reservedIds);
+  if (reservedSet.has(rawNormalizedId) || reservedSet.has(canonicalId)) {
+    return true;
+  }
+  return Boolean(aliasMap && Object.prototype.hasOwnProperty.call(aliasMap, rawNormalizedId));
+}
+
+function validateCustomProviderSpec(
+  rawSpec,
+  { aliasMap = PROVIDER_ALIAS_MAP, reservedIds = BUILTIN_PROVIDER_IDS } = {}
+) {
   if (!rawSpec || typeof rawSpec !== 'object' || Array.isArray(rawSpec)) {
     throw new TypeError('CustomProviderSpec must be an object');
   }
-  const id = normalizeProviderId(rawSpec.id);
-  if (!id) {
+  const rawNormalizedId = normalizeProviderId(rawSpec.id);
+  if (!rawNormalizedId) {
     throw new RangeError(`Invalid custom provider id: "${String(rawSpec.id)}"`);
   }
-  if (id === 'google-translate' || id === 'local-llm' || id === 'cloud-api') {
-    throw new RangeError(`Custom provider id "${id}" conflicts with built-in provider`);
+  const canonicalId = normalizeProviderId(rawSpec.id, aliasMap);
+  if (!canonicalId || isReservedProviderId(rawNormalizedId, canonicalId, aliasMap, reservedIds)) {
+    throw new RangeError(`Custom provider id "${rawNormalizedId}" conflicts with built-in provider`);
   }
+  const id = canonicalId;
   const label = sanitizeLabel(rawSpec.label, id);
   const allowRemoteHttps = Boolean(rawSpec.allowRemoteHttps);
   if (SECRET_QUERY_RE.test(String(rawSpec.endpointUrl || ''))) {
@@ -204,11 +218,13 @@ function createCustomProviderAdapter(rawSpec, {
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
+  aliasMap = PROVIDER_ALIAS_MAP,
+  reservedIds = BUILTIN_PROVIDER_IDS,
 } = {}) {
   if (typeof fetchFn !== 'function') {
     throw new TypeError('fetchFn is required for CustomProviderAdapter');
   }
-  const spec = validateCustomProviderSpec(rawSpec);
+  const spec = validateCustomProviderSpec(rawSpec, { aliasMap, reservedIds });
   const parsedUrl = new URL(spec.endpointUrl);
   const supportsRemote = Boolean(
     spec.allowRemoteHttps &&
