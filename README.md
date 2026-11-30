@@ -1,104 +1,142 @@
-# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.11`)
+# Antigravity Korean Thought & UI Translator
 
-[한국어 README](./README.ko.md) | [Release Notes (`v3.2.11` EN/KO)](./RELEASE_NOTES_v3.2.11.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
+**English** | [한국어](README.ko.md)
 
-Clean-slate, renderer-only Korean localization plugin for **Antigravity 2.0 Desktop Native App & Remote Web (`antigravity.google.com/r/...`)**, built for **[Extenra](https://github.com/jaeseongs95/extenra) `v3.3.0+`** under the **`AddonManifest.v3`** API-First architecture (zero `mainHook`, zero `app.asar` direct patching, zero Sidecar `AUX_PANE`, Desktop & Remote Web parity via `AddonContextV3`).
+> Renderer-only Korean localization overlay for Antigravity 2.0 Desktop and Remote Web, built on Extenra (`AddonManifest.v3`) with real-time Thinking translation and strict host isolation.
 
-### Highlights in v3.2.11
-- **Security Hardening**: Unified built-in translation provider identifier reservation (including all built-in aliases), restricted local-loopback fallback routing strictly to Remote Web, hardened outbound credential-header validation, and added pre-persistence validation for custom provider settings in host storage.
+[![CI](https://img.shields.io/github/actions/workflow/status/jaeseongs95/antigravity-ko-translator/ci.yml?branch=main&style=flat-square)](https://github.com/jaeseongs95/antigravity-ko-translator/actions)
+[![Release](https://img.shields.io/github/v/release/jaeseongs95/antigravity-ko-translator?style=flat-square)](https://github.com/jaeseongs95/antigravity-ko-translator/releases)
+[![License](https://img.shields.io/github/license/jaeseongs95/antigravity-ko-translator?style=flat-square)](LICENSE)
 
-### Highlights in v3.2.10
-- **Security Hardening**: Bound official first-party Cloud API provider presets and isolated credentials strictly to their official HTTPS domains with automatic endpoint reset on preset switch, isolated UI attribute restoration state inside private in-memory references, enforced fail-closed Extenra network routing and strict Userscript redirect handling, tightened internal network address filtering, and pinned CI workflow permissions and revisions.
-
-### Highlights in v3.2.9
-- **End-to-End Runtime, DOM, Dictionary, Network & Bundle Optimization**:
-  - **Bundle size -44.7%**: Enabled deterministic minification, reducing `dist/renderer.js` from `540.5 KB` to `~299 KB` with `0` Extenra AST violations.
-  - **4.2× faster UI localization steady-state scans**: Cheap-first ordering, per-pass parent exclusion memoization, TreeWalker pruning, and pre-lookup attribute filtering.
-  - **2.8×–4.9× faster dictionary matching & 10.7× faster plain-paragraph DOM tokenization**: Pure-Korean fast-reject, digit/first-character dispatch, O(1) tool-clause maps, zero-clone plain-paragraph fast path, and LRU promotion.
-  - **Lower observer & network overhead**: Removed unused style/visibility attribute filters, eliminated redundant trigger scans, cached overlay stylesheet injection, and added cancellation-aware shared in-flight request deduplication.
-
-### Highlights in v3.2.8
-- **Test Reliability & Verification Improvements**: Strengthened behavioral invariant assertions across DOM mutation guards, in-flight translation cancellation, resource disposal, and real DOM CSS selector matching, and enforced fail-closed Headless Chromium end-to-end verification in CI.
-
-### Highlights in v3.2.7
-- **Code Quality Standards & Maintenance**: Configured uniform static analysis across all tracked source and test directories with automated boundary checks and aligned host-integration comments with Extenra `AddonManifest.v3`.
-
-### Highlights in v3.2.6
-- **Security Hardening & Code Quality Improvements**: Replaced dynamic script parsing during build validation with static bundler syntax checks, replaced complex text/pattern regular expressions with linear-time parsing helpers, improved asynchronous error handling, and expanded automated test coverage across all modules.
-
-### Highlights in v3.2.5
-- **Anthropic Claude 5+ & Adaptive Thinking Compatibility**: Omits the deprecated `temperature` parameter for Anthropic Messages API requests (and OpenAI-compatible `claude-*` models), raises thinking-capable `max_tokens` headroom (probe `512`, translate `2048`), filters internal Gemini reasoning segments, and adds an automatic HTTP 400 `temperature` fallback retry with per-model caching.
-
-### Highlights in v3.2.4
-- **Anthropic Live `/v1/models` Query Parameter Fix**: Fixes HTTP 400 when fetching Claude models by sending the official Anthropic array query parameter `GET /v1/models?limit=100&lifecycle[]=active`.
-
-### Highlights in v3.2.3
-- **Userscript Packaging & Version Consistency**: Adds `npm run build:userscript` emitting `@grant GM_xmlhttpRequest`, all 10 manifest `@connect` hosts, and `@updateURL`/`@downloadURL` (`0` AST violations), completes runtime version parity checks, and enables zero-skip Extenra SDK verification across Ubuntu and Windows CI.
-
-### Highlights in v3.2.2
-- **Maintenance, Documentation & Packaging Alignment**: Synchronized version metadata across package, manifest, runtime, CLI, and bundle outputs with automated drift checks, refreshed docs and plugin skills for `AddonManifest.v3` and Cloud API, removed legacy `addon-manifest.v2.json`, and expanded CI branch coverage.
-
-### Highlights in v3.2.1
-- **Zero Hardcoded Cloud Model Presets**: Removed `CLOUD_API_PRESETS` hardcoded model lists; until live models are fetched from a provider, the dropdown displays only the prompt + `직접 입력...` (and any already-saved model for that provider).
-- **Actively-Served Text Models Only**: Filters OpenAI, Anthropic (`lifecycle=active`), Google Gemini (`generateContent`), and OpenAI-compatible `/models` responses to exclude retired, deprecated, voice/realtime, image/video, embedding, and duplicate snapshot models.
-
-### Highlights in v3.2.0
-- **Live Vendor Model `<select>` Box**: Fetches available models directly from **OpenAI**, **Anthropic**, **Google Gemini**, and **OpenAI-compatible** `/models` endpoints (via `ctx.secrets` + `secretHeaders`) into a clean dropdown with a `직접 입력...` custom option.
-- **OpenAI `gpt-6-luna` / `gpt-5*` / `o1`–`o4` Compatibility & Diagnostics**: Uses `max_completion_tokens`, omits `temperature: 0` on reasoning-capable OpenAI models, surfaces sanitized HTTP 4xx/5xx server error details (`[REDACTED]`), and fixes button text wrapping.
-
-### Highlights in v3.1.0
-- **External Cloud API Translator (`cloud-api`)**: Supports **OpenAI**, **Anthropic (Claude)**, **Google Gemini**, and **OpenAI-compatible** HTTPS endpoints directly from the Quick Settings modal (`외부 API`).
-- **Extenra v3.3.0 `ctx.secrets` + `net.fetch({ secretHeaders })` Integration**: API keys are stored strictly in the Extenra host secrets vault (Desktop OS encryption / Remote Bridge / standalone ephemeral session memory) and injected server-side by the host — never written to `ko_translator_settings.json` or `localStorage`.
-
-### 1-Click Remote Web Install (Public HTTPS Userscript — Zero Private IP / Zero Home PC)
-1. Install **Tampermonkey**, **Violentmonkey**, or **Userscripts (iOS/macOS Safari)** in your browser.
-2. Click the public HTTPS release link to install with automatic updates and `@require` host runtime:
-   - 👉 **[Install ko-thought-translator.user.js](https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download/ko-thought-translator.user.js)**
-3. Open `https://antigravity.google.com` — the translator joins the unified Shadow-DOM Addons drawer and coexists cleanly with other modular Userscripts (such as `antigravity-statusbar.user.js`).
-
-### Core Features
-- **Real-time Thinking translation** with multi-backtick code/identifier/path preservation (`⟦C0⟧`/`⟦T0⟧`), Korean particle normalization, and Kana/Hanja/leaked-token guards.
-- **Static English UI localization** with strict exclusions for code viewers, all 11 D-0042 diff/syntax selectors, terminals, inputs, assistant response bodies, and all host/sibling plugin UI slots (`[data-addon-host-ignore]`, `[data-addon-host-owner]`, `[data-addon-host-slot]`, `[data-addon-host-no-translate]`, `dom.isElementInsideIgnored()`).
-- **In-App Statusbar Button + Integrated Settings Page / Commands + Centered Shadow DOM Quick Settings Modal**:
-  - 3 built-in engines (**Google Translate**, **Local LLM**, **External Cloud API**) + custom HTTP providers.
-  - 4 accessible `role="switch"` slide ON/OFF toggles, live cache count, Retranslate Now, Clear Cache, and corrupted-settings one-click recovery (zero `innerHTML`).
-- **Hardened Zero-Interference `AddonManifest.v3` Architecture**:
-  - **Zero `app.asar` access, zero `mainHook`, zero Sidecar, zero `hooks.json`**: `app.asar` patching and rollback belong exclusively to [Extenra](https://github.com/jaeseongs95/extenra).
-  - **Zero HTML sinks & zero `eval`**: Passes Extenra Chrome Extension MV3 / Trusted Types Acorn AST verification (`0` violations).
-  - **Cache-only `localStorage`, zero plaintext API keys, & zero World `998` globals**: Security-sensitive settings never come from `localStorage`, plaintext keys never touch `ko_translator_settings.json`, and `window.__agyKoTranslator` is never exposed under host execution.
-
-## Architecture
-
-```text
-addon-manifest.v3.json     # Declarative AddonManifest.v3 contract (Desktop + Remote Web, minHostVersion 3.3.0)
-src/
-├── core/                  # Pure vendor- & DOM-independent domain (tokenizer, dictionary, cache, registry)
-├── adapters/
-│   ├── translators/       # google-translate, local-llm, cloud-api (ctx.secrets + live /models), custom-provider, endpoint-validator, gm-fetch
-│   └── antigravity/       # Pure read-only DOM overlay, AddonContextV3 host-capability-adapter, 4-switch quick-settings-ui, cache-only storage-port
-├── runtime/               # Vendor-neutral createTranslatorRuntime & observer-scheduler
-└── index.js               # Single bundle entry -> dist/renderer.js (closure-scoped under AddonContextV3 / addonHost)
-host/
-├── addon-registry.js      # AddonManifest.v3 validator & addons.d registration (0 app.asar access)
-├── config-store.js        # Fail-closed isolated ko_translator_settings.json store (rejects plaintext secrets)
-├── paths.js & profiles/   # Profile-driven path resolution (World 998)
-└── cli.js                 # Explicit zero-daemon CLI (--status, --install, --uninstall, --rollback)
+```mermaid
+flowchart LR
+  Host["Antigravity Desktop / Remote Web"] --> Extenra["Extenra Host (>= 3.3.0)\nAddonContextV3 · ctx.secrets · net.fetch"]
+  Extenra --> Bundle["dist/renderer.js\nRead-Only DOM Overlay + Quick Settings"]
+  Bundle --> Google["Google Translate (HTTPS)"]
+  Bundle --> LocalLLM["Local LLM (Ollama / OpenAI Loopback)"]
+  Bundle --> CloudAPI["External Cloud API\n(OpenAI · Anthropic · Gemini · Compatible)"]
 ```
 
-## Installation & Commands
+## Features
+- **Real-time Thinking translation**: Translates English reasoning blocks into Korean while preserving multi-backtick code spans, CLI flags, identifiers, and file paths, with Korean particle normalization and output quality guards.
+- **Non-destructive static UI localization**: Localizes English workbench chrome while excluding code viewers, diff and syntax-highlighted lines, terminals, inputs, assistant response bodies, and host/sibling plugin slots across Shadow DOM boundaries.
+- **Three built-in translation engines plus custom providers**: Switch between **Google Translate**, **Local LLM** (Ollama / OpenAI-compatible), **External Cloud API** (OpenAI, Anthropic Claude, Google Gemini, OpenAI-compatible with live `/models` discovery), or declarative custom HTTP providers from a centered Shadow DOM Quick Settings modal.
+- **Zero-interference `AddonManifest.v3` isolation**: Runs as a pure renderer plugin (`capabilities: ["renderer"]`) with zero `app.asar` direct patching, zero `mainHook`, zero Sidecar processes, and host-managed credential isolation (`permissions.secrets.allowRead: false`).
 
-Install real copied files (no symlinks) into `~/.gemini/config/plugins/ko-thought-translator/`, ensure **Extenra `>= v3.3.0`**, register `addon-manifest.v3.json`, and approve SHA-256 trust pinning:
+## Prerequisites
+- **OS**: Windows, macOS, or Linux
+- **Remote Web (Userscript)**: Chromium, Firefox, or Safari with **Tampermonkey**, **Violentmonkey**, or **Userscripts (iOS/macOS Safari)**
+- **Desktop Native App**: **Node.js `>= 20`** and **[Extenra](https://github.com/jaeseongs95/extenra) `>= 3.3.0`**
+
+## Installation
+
+### Remote Web (1-Click Public HTTPS Userscript)
+1. Install **Tampermonkey**, **Violentmonkey**, or **Userscripts (Safari)** in your browser.
+2. Open the public release Userscript link to install with automatic updates:
+   - [Install `ko-thought-translator.user.js`](https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download/ko-thought-translator.user.js)
+3. Open `https://antigravity.google.com`. The translator joins the unified Addons drawer alongside other modular Extenra Userscripts.
+
+### Desktop Native App (Extenra Host)
+Copy real files (no symlinks) into `~/.gemini/config/plugins/ko-thought-translator/`, register `addon-manifest.v3.json`, and approve SHA-256 trust pinning in Extenra:
 
 ```bash
-npm run build            # Build deterministic dist/renderer.js
-npm test                 # Verify bundle determinism and run all 15 unit, Extenra SDK v3 parity & Chromium E2E suites
-npm run status           # Read-only AddonManifest.v3 & settings status report
-npm run install:addon    # Register addon-manifest.v3.json & initialize missing settings file
-npm run uninstall:addon  # Unregister manifest and clean ko_translator_settings.json
+git clone https://github.com/jaeseongs95/antigravity-ko-translator.git
+cd antigravity-ko-translator
+npm ci
+npm run build
+```
 
-# In Extenra (>= v3.3.0):
+Copy the repository files into `~/.gemini/config/plugins/ko-thought-translator/`, then register and approve the plugin:
+
+```bash
+npm run install:addon
 addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manifest.v3.json
 addon-host trust approve ko-thought-translator
-addon-host --doctor
-addon-host --profile remote-web --doctor
 ```
+
+See [Installation Guide](docs/guides/installation.md) for Windows PowerShell and macOS/Linux copy commands, Remote Web host bundle builds, and custom Userscript builds.
+
+## Quickstart
+
+Verify plugin registration and host health in under two minutes:
+
+```bash
+npm run status
+addon-host --doctor
+```
+
+Expected `npm run status` output (excerpt):
+
+```json
+{
+  "manifestSchema": "AddonManifest.v3",
+  "pluginEnabled": true,
+  "manifestRegistered": true,
+  "addonHostInstalled": true,
+  "addonHostCompatible": true,
+  "settingsCorrupted": false
+}
+```
+
+In Antigravity, click the status bar button (`번역:구글` / `번역:LLM` / `번역:API` / `번역:꺼짐`) to open the Quick Settings modal, or `Shift+Click` to toggle between Google Translate and Local LLM.
+
+## Configuration
+
+Desktop settings are stored atomically in `~/.gemini/antigravity/ko_translator_settings.json` via Extenra `settingsBridge`. Remote Web settings are stored in host storage (`ctx.storage`). API keys are never written to settings files or `localStorage`.
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` | Master switch for Thinking and static UI localization |
+| `translateThinking` | boolean | `true` | Translate Thinking blocks into Korean |
+| `showThinking` | boolean | `true` | Keep Thinking containers visible in the UI |
+| `translateStaticUi` | boolean | `true` | Localize static English workbench UI labels |
+| `provider` | string | `"google-translate"` | Active engine: `google-translate`, `local-llm`, `cloud-api`, or custom ID |
+| `llmConfig` | object | `http://127.0.0.1:11434` (`gemma3:4b`) | Local LLM endpoint, model, API format (`ollama` \| `openai`), and timeout |
+| `cloudApiConfig` | object | `openai` (`https://api.openai.com/v1`) | External Cloud API preset, endpoint URL, model ID, and timeout |
+| `customProviders` | array | `[]` | Up to 16 declarative custom HTTP translation providers |
+
+For the complete schema, aliases, validation rules, and error codes, see [Configuration Reference](docs/reference/configuration.md).
+
+## Security Model
+- **Strict host boundary**: All `app.asar` patching, trust pinning, and rollback belong exclusively to Extenra (`addon-host`); this plugin executes only inside the renderer bundle (`dist/renderer.js`).
+- **Write-only credential isolation**: External Cloud API keys live in Extenra `ctx.secrets` (`allowRead: false`) and are injected by the host via `net.fetch({ secretHeaders })` only for verified HTTPS hosts.
+- **Fail-closed settings and network policy**: Corrupted settings or disallowed network targets fail closed without falling back to untrusted storage or unapproved transports; `localStorage` is reserved strictly for translation cache entries.
+- **Zero HTML sinks and zero dynamic evaluation**: Built outputs avoid `innerHTML` and `eval`, passing Extenra MV3 / Trusted Types AST checks.
+
+For full trust boundary analysis, see [Architecture and Trust Boundaries](docs/architecture/overview.md).
+
+## Documentation
+
+| Document | Description |
+| --- | --- |
+| [Documentation Index](docs/guide.md) | Complete Diátaxis documentation map |
+| [Getting Started Tutorial](docs/tutorials/getting-started.md) | First end-to-end setup and translation check |
+| [Installation Guide](docs/guides/installation.md) | Desktop, Remote Web Userscript, and custom build installation |
+| [Translation Engines Guide](docs/guides/translation-engines.md) | Configure Google Translate, Local LLM, Cloud API, and custom providers |
+| [Operations Guide](docs/guides/operations.md) | Upgrades, backup, corrupted-settings recovery, rollback, and troubleshooting |
+| [CLI Reference](docs/reference/cli.md) | `npm` scripts, `host/cli.js` flags, and Userscript builder options |
+| [Configuration Reference](docs/reference/configuration.md) | Settings schema, defaults, constraints, and error codes |
+| [Manifest Reference](docs/reference/manifest.md) | `addon-manifest.v3.json` permissions, UI slots, and isolation contract |
+| [Architecture and Trust Boundaries](docs/architecture/overview.md) | Hexagonal layers, security boundaries, and ADRs |
+| [Verification Matrix](docs/TEST_CASES.md) | Automated unit, Extenra SDK, policy, and Chromium E2E test suites |
+| [Releases](https://github.com/jaeseongs95/antigravity-ko-translator/releases) | Version history and upgrade notes |
+
+## Development
+
+```bash
+git clone https://github.com/jaeseongs95/antigravity-ko-translator.git
+cd antigravity-ko-translator
+npm ci
+npm run build
+npm test
+```
+
+To build reproducible Userscript release assets (requires a sibling `extenra` checkout):
+
+```bash
+npm run build:userscript -- --out-dir dist/userscript
+```
+
+## License
+
+Licensed under the MIT License. See [LICENSE](LICENSE).
