@@ -1,8 +1,11 @@
-# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.6`)
+# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.7`)
 
-[한국어 README](./README.ko.md) | [Release Notes (`v3.2.6` EN/KO)](./RELEASE_NOTES_v3.2.6.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
+[한국어 README](./README.ko.md) | [Release Notes (`v3.2.7` EN/KO)](./RELEASE_NOTES_v3.2.7.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
 
 Clean-slate, renderer-only Korean localization plugin for **Antigravity 2.0 Desktop Native App & Remote Web (`antigravity.google.com/r/...`)**, built for **[Extenra](https://github.com/jaeseongs95/extenra) `v3.3.0+`** under the **`AddonManifest.v3`** API-First architecture (zero `mainHook`, zero `app.asar` direct patching, zero Sidecar `AUX_PANE`, Desktop & Remote Web parity via `AddonContextV3`).
+
+### Highlights in v3.2.7
+- **Zero-Exclusion SonarQube Policy & Guard Test (`I-0050`, `I-0046`)**: Removed all exclusion/inclusion filter directives from `sonar-project.properties`, removed all 4 residual lint-suppression comments (`src/adapters/translators/gm-fetch.js`, `src/index.js`), updated remaining legacy host comment references (`test/unit/v3-sdk-parity.test.js`, `src/index.js`), and added an automated invariant test in `test/unit/architecture-boundaries.test.js` (**114/114 tests PASS, 0 skipped, SonarQube 0 issues / A/A/A / 98.4% coverage**).
 
 ### Highlights in v3.2.6
 - **SonarQube Zero-Issue Hardening & 98.2% Coverage (`I-0049`)**: Eliminated all 108 SonarQube findings (**0 Vulnerabilities / A, 0 Bugs / A, 0 Security Hotspots / A, 0 Code Smells / A, 98.2% overall coverage [99.6% line / 94.5% branch / 99.7% new], 0.0% duplication, Quality Gate PASSED**): removed `node:vm` from `scripts/build.js`, fixed all 6 Promise/sort/bitwise bugs, replaced all 99 super-linear `S8786` regular expressions with linear `O(n)` string/bounded helpers, added 4 dedicated unit coverage suites (**113/113 tests, 0 skipped**), and added `sonar-project.properties` (`sonar.verbose=false`, `sonar.log.level=INFO`) + `npm run test:coverage` / `npm run sonar`.
