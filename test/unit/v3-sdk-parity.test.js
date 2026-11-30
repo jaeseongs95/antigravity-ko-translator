@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * AddonManifest.v3 & AddonContextV3 Desktop + Remote Web Parity Tests (v3.0.0).
+ * AddonManifest.v3 & AddonContextV3 Desktop + Remote Web Parity Tests (Extenra v3.3+).
  *
- * Uses the real `antigravity-addons` v3.0.0 manifest validator and `@antigravity-addons/sdk`
+ * Uses the real Extenra manifest validator and `@extenra/sdk`
  * `createTestHost({ surface: 'desktop' | 'remote-web' })` when the sibling host repo is present,
  * and also runs standalone AddonContextV3 contract tests so CI stays 100% green in isolated repos.
  */
@@ -355,7 +355,7 @@ test(
       assert.equal(res.hasSecrets, true);
     }
 
-    // 2. Boot real antigravity-addons renderer kernel via SDK createTestHost on BOTH Desktop & Remote Web
+    // 2. Boot real Extenra renderer kernel via @extenra/sdk createTestHost on BOTH Desktop & Remote Web
     for (const surface of ['desktop', 'remote-web']) {
       const netSeen = [];
       const host = createTestHost({
