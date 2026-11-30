@@ -19,6 +19,7 @@ function normalizeProviderId(rawId, aliasMap = null) {
 
 function createProviderRegistry({ aliasMap = null } = {}) {
   const providers = Object.create(null);
+  const protectedIds = new Set();
   const listeners = new Set();
 
   function notify(event) {
@@ -33,6 +34,14 @@ function createProviderRegistry({ aliasMap = null } = {}) {
     return normalizeProviderId(rawId, aliasMap);
   }
 
+  function protectProvider(rawId) {
+    const normId = normalizeId(rawId);
+    if (normId) {
+      protectedIds.add(normId);
+    }
+    return Boolean(normId);
+  }
+
   function registerProvider(provider) {
     if (!provider || typeof provider !== 'object') {
       throw new TypeError('Provider must be an object');
@@ -40,6 +49,9 @@ function createProviderRegistry({ aliasMap = null } = {}) {
     const normId = normalizeId(provider.id);
     if (!normId) {
       throw new RangeError(`Invalid translation provider id: "${String(provider.id)}"`);
+    }
+    if (protectedIds.has(normId)) {
+      throw new RangeError(`Translation provider "${normId}" is protected`);
     }
     if (typeof provider.translate !== 'function') {
       throw new TypeError(`Translation provider "${normId}" must implement translate(text, ctx)`);
@@ -90,7 +102,7 @@ function createProviderRegistry({ aliasMap = null } = {}) {
 
   function unregisterProvider(rawId) {
     const normId = normalizeId(rawId);
-    if (!normId || !Object.prototype.hasOwnProperty.call(providers, normId)) {
+    if (!normId || protectedIds.has(normId) || !Object.prototype.hasOwnProperty.call(providers, normId)) {
       return false;
     }
     delete providers[normId];
@@ -128,6 +140,7 @@ function createProviderRegistry({ aliasMap = null } = {}) {
 
   return {
     normalizeId,
+    protectProvider,
     registerProvider,
     unregisterProvider,
     getProvider,

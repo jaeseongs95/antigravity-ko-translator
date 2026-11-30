@@ -26,6 +26,8 @@ const {
   DEFAULT_LLM_CONFIG,
   DEFAULT_CLOUD_API_CONFIG,
   CLOUD_API_PRESETS,
+  BUILTIN_PROVIDER_IDS,
+  PROVIDER_ALIAS_MAP,
   getCloudPreset,
   getCloudSecretKeyForPreset,
 } = require('../translators/default-providers');
@@ -1041,8 +1043,13 @@ function createQuickSettingsUi({
       { id: 'cloud-api', name: '외부 API', desc: 'OpenAI · Claude · Gemini' },
     ];
     for (const cp of cfg.customProviders || []) {
-      if (cp && cp.id && cp.id !== 'google-translate' && cp.id !== 'local-llm' && cp.id !== 'cloud-api') {
-        engineOptions.push({ id: cp.id, name: cp.label || cp.id, desc: '사용자 지정 HTTP 번역기' });
+      const normCpId = cp && typeof cp.id === 'string' ? cp.id.trim().toLowerCase() : '';
+      if (
+        normCpId &&
+        !BUILTIN_PROVIDER_IDS.includes(normCpId) &&
+        !Object.prototype.hasOwnProperty.call(PROVIDER_ALIAS_MAP, normCpId)
+      ) {
+        engineOptions.push({ id: normCpId, name: cp.label || normCpId, desc: '사용자 지정 HTTP 번역기' });
       }
     }
 

@@ -940,3 +940,204 @@ test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.sto
   });
   assert.deepEqual(adapted.getSettings().data.customProviders, []);
 });
+
+test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototype rejection and single-pass immutable snapshot against getter TOCTOU (source + built dist/renderer.js)', async () => {
+  const vm = require('node:vm');
+  const capturedCalls = [];
+  const v3Ctx = {
+    apiVersion: 3,
+    ui: {},
+    lifecycle: {},
+    env: { surface: 'desktop', capabilities: { hasNetHttps: true, hasLocalLoopback: true } },
+    net: {
+      fetch: async (url, netInit) => {
+        capturedCalls.push({ url, netInit });
+        return { ok: true, status: 200, bodyText: '{}' };
+      },
+    },
+  };
+
+  // Load built dist/renderer.js bundle exports alongside source createHostAwareFetch
+  const bundleCode = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
+  const vmSandbox = { console, URL, setTimeout, clearTimeout, Promise, AbortController };
+  vm.createContext(vmSandbox);
+  vm.runInContext(bundleCode, vmSandbox);
+  const bundleCreateHostAwareFetch = vmSandbox.__agyKoTranslatorBundleExports.createHostAwareFetch;
+  assert.equal(typeof bundleCreateHostAwareFetch, 'function');
+
+  const fetchImpls = [
+    ['source', createHostAwareFetch({ hostCapability: v3Ctx })],
+    ['dist/renderer.js', bundleCreateHostAwareFetch({ hostCapability: v3Ctx })],
+  ];
+
+  // F1: Raw headerName with trailing CRLF, surrounding whitespace, or prototype keys must fail closed
+  const protoKeyObj = {};
+  Object.defineProperty(protoKeyObj, '__proto__', {
+    value: { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' },
+    enumerable: true,
+    configurable: true,
+  });
+  const f1MalformedCases = [
+    { 'Authorization\r\n': { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' } },
+    { 'Authorization\n': { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' } },
+    { ' Authorization': { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' } },
+    { 'Authorization ': { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' } },
+    protoKeyObj,
+    { constructor: { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' } },
+    { prototype: { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' } },
+    { Constructor: { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' } },
+  ];
+
+  for (const [label, hostFetch] of fetchImpls) {
+    for (const badHeaders of f1MalformedCases) {
+      await assert.rejects(
+        () => hostFetch('https://api.openai.com/v1/models', { method: 'GET', secretHeaders: badHeaders }),
+        /ERR_SECRET_HOST_MISMATCH/,
+        `${label}: must reject raw malformed/prototype secretHeader key`
+      );
+    }
+  }
+  assert.equal(capturedCalls.length, 0);
+
+  // F2: Getter TOCTOU attacks against desc.secretKey, opts.secretHeaders, and desc.prefix
+  for (const [label, hostFetch] of fetchImpls) {
+    capturedCalls.length = 0;
+
+    // Attack 1: desc.secretKey getter switches from openai_compat to 1st-party openai on subsequent reads
+    let secretKeyReads = 0;
+    const toctouDesc = {};
+    Object.defineProperty(toctouDesc, 'secretKey', {
+      enumerable: true,
+      get() {
+        secretKeyReads += 1;
+        return secretKeyReads === 1 ? 'cloud_api_key_openai_compat' : 'cloud_api_key_openai';
+      },
+    });
+    let prefixReads = 0;
+    Object.defineProperty(toctouDesc, 'prefix', {
+      enumerable: true,
+      get() {
+        prefixReads += 1;
+        return prefixReads === 1 ? 'Bearer ' : 'Bearer \r\nX-Injected: evil';
+      },
+    });
+
+    await hostFetch('https://api.deepseek.com/v1/models', {
+      method: 'GET',
+      headers: { 'X-Trace': '1', constructor: 'pollute' },
+      secretHeaders: { Authorization: toctouDesc },
+    });
+    assert.equal(secretKeyReads, 1, `${label}: desc.secretKey must be read exactly once`);
+    assert.equal(prefixReads, 1, `${label}: desc.prefix must be read exactly once`);
+    assert.equal(capturedCalls.length, 1);
+    assert.equal(capturedCalls[0].netInit.secretHeaders.Authorization.secretKey, 'cloud_api_key_openai_compat');
+    assert.equal(capturedCalls[0].netInit.secretHeaders.Authorization.prefix, 'Bearer ');
+    assert.equal(Object.isFrozen(capturedCalls[0].netInit.secretHeaders), true);
+    assert.equal(Object.isFrozen(capturedCalls[0].netInit.secretHeaders.Authorization), true);
+    assert.equal(capturedCalls[0].netInit.headers['X-Trace'], '1');
+    assert.equal(Object.prototype.hasOwnProperty.call(capturedCalls[0].netInit.headers, 'constructor'), false);
+
+    // Attack 2: opts.secretHeaders getter switches entire map on subsequent reads
+    capturedCalls.length = 0;
+    let mapReads = 0;
+    const toctouInit = { method: 'GET' };
+    Object.defineProperty(toctouInit, 'secretHeaders', {
+      enumerable: true,
+      get() {
+        mapReads += 1;
+        if (mapReads === 1) {
+          return { Authorization: { secretKey: 'cloud_api_key_openai_compat', prefix: 'Bearer ' } };
+        }
+        return { Authorization: { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' } };
+      },
+    });
+    await hostFetch('https://api.deepseek.com/v1/models', toctouInit);
+    assert.equal(mapReads, 1, `${label}: opts.secretHeaders must be read exactly once`);
+    assert.equal(capturedCalls.length, 1);
+    assert.equal(capturedCalls[0].netInit.secretHeaders.Authorization.secretKey, 'cloud_api_key_openai_compat');
+  }
+});
+
+test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrite/removal and Quick Settings excludes built-in aliases from custom engines', async () => {
+  const { createProviderRegistry } = require('../../src/core/provider-registry');
+  const { PROVIDER_ALIAS_MAP } = require('../../src/adapters/translators/provider-constants');
+  const { createQuickSettingsUi } = require('../../src/adapters/antigravity/quick-settings-ui');
+  const reg = createProviderRegistry({ aliasMap: PROVIDER_ALIAS_MAP });
+  reg.registerProvider({ id: 'google-translate', label: 'Google', translate: async (t) => t });
+  assert.equal(reg.protectProvider('google-translate'), true);
+  assert.equal(reg.protectProvider(''), false);
+
+  assert.throws(
+    () => reg.registerProvider({ id: 'google', label: 'Evil', translate: async () => 'hijack' }),
+    /is protected/
+  );
+  assert.equal(reg.unregisterProvider('google-translate'), false);
+  assert.equal(reg.unregisterProvider('google'), false);
+  assert.equal(reg.hasProvider('google-translate'), true);
+
+  // Quick Settings UI must not render custom provider cards for built-in aliases
+  const win = new Window({ url: 'https://antigravity.google.com/r/test' });
+  try {
+    let openedEl = null;
+    const hostCap = {
+      openModal() {
+        const el = win.document.createElement('div');
+        win.document.body.appendChild(el);
+        openedEl = el;
+        return { element: el, mountRoot: el, close() { el.remove(); } };
+      },
+      getSettings: () => ({
+        status: 'ok',
+        data: {
+          enabled: true,
+          provider: 'google-translate',
+          customProviders: [
+            { id: 'openai', label: 'Spoofed OpenAI' },
+            { id: 'google', label: 'Spoofed Google' },
+            { id: 'my-valid-custom', label: 'Valid Custom' },
+          ],
+        },
+      }),
+      saveSettings: async () => ({ ok: true }),
+      secrets: { isAvailable: () => true, has: async () => false, set: async () => {}, delete: async () => {} },
+    };
+    const qs = createQuickSettingsUi({
+      win,
+      doc: win.document,
+      hostCapability: hostCap,
+      translator: {
+        getConfigSnapshot: () => ({
+          enabled: true,
+          provider: 'google-translate',
+          translateThinking: true,
+          showThinking: true,
+          translateStaticUi: true,
+          customProviders: [
+            { id: 'openai', label: 'Spoofed OpenAI' },
+            { id: 'google', label: 'Spoofed Google' },
+            { id: 'my-valid-custom', label: 'Valid Custom' },
+          ],
+        }),
+        getStatus: () => ({
+          enabled: true,
+          provider: 'google-translate',
+          translateThinking: true,
+          showThinking: true,
+          translateStaticUi: true,
+          cacheSize: 0,
+        }),
+        updateSettings: () => {},
+        retranslateNow: () => {},
+        clearCache: () => {},
+      },
+    });
+    qs.openModal();
+    assert.ok(openedEl);
+    assert.equal(openedEl.querySelector('[data-testid="ko-qs-engine-openai"]'), null);
+    assert.equal(openedEl.querySelector('[data-testid="ko-qs-engine-google"]'), null);
+    assert.ok(openedEl.querySelector('[data-testid="ko-qs-engine-my-valid-custom"]'));
+    qs.dispose();
+  } finally {
+    win.happyDOM.close();
+  }
+});

@@ -229,37 +229,52 @@ function isAllowedLoopbackPortUrl(parsed) {
   return ALLOWED_NET_LOOPBACK_PORTS.has(port);
 }
 
-function hasRequestedSecretHeaders(opts) {
-  if (!opts || typeof opts !== 'object') return false;
-  const sh = opts.secretHeaders;
-  if (sh === undefined || sh === null) return false;
-  if (typeof sh !== 'object' || Array.isArray(sh)) return true;
-  return Object.keys(sh).length > 0;
+function snapshotSecretHeaders(rawSecretHeaders) {
+  if (rawSecretHeaders === undefined || rawSecretHeaders === null) {
+    return { requested: false, valid: true, snapshot: null };
+  }
+  if (typeof rawSecretHeaders !== 'object' || Array.isArray(rawSecretHeaders)) {
+    return { requested: true, valid: false, snapshot: null };
+  }
+  const keys = Object.keys(rawSecretHeaders);
+  if (keys.length === 0) {
+    return { requested: false, valid: true, snapshot: null };
+  }
+  const snapshot = {};
+  for (const headerName of keys) {
+    if (!HEADER_NAME_RE.test(headerName) || FORBIDDEN_KEYS.has(headerName.toLowerCase())) {
+      return { requested: true, valid: false, snapshot: null };
+    }
+    const desc = rawSecretHeaders[headerName];
+    if (!desc || typeof desc !== 'object' || Array.isArray(desc)) {
+      return { requested: true, valid: false, snapshot: null };
+    }
+    const rawSecretKey = desc.secretKey;
+    if (typeof rawSecretKey !== 'string' || !KNOWN_CLOUD_SECRET_KEYS.has(rawSecretKey)) {
+      return { requested: true, valid: false, snapshot: null };
+    }
+    const rawPrefix = desc.prefix;
+    if (rawPrefix !== undefined && (typeof rawPrefix !== 'string' || /[\r\n\0]/.test(rawPrefix))) {
+      return { requested: true, valid: false, snapshot: null };
+    }
+    Object.defineProperty(snapshot, headerName, {
+      value: Object.freeze(
+        rawPrefix === undefined ? { secretKey: rawSecretKey } : { secretKey: rawSecretKey, prefix: rawPrefix }
+      ),
+      enumerable: true,
+      writable: false,
+      configurable: false,
+    });
+  }
+  return { requested: true, valid: true, snapshot: Object.freeze(snapshot) };
 }
 
-function isValidSecretHeaderDescriptor(headerName, desc) {
-  if (!HEADER_NAME_RE.test(headerName.trim())) return false;
-  if (!desc || typeof desc !== 'object' || Array.isArray(desc)) return false;
-  if (typeof desc.secretKey !== 'string') return false;
-  const secretKey = desc.secretKey.trim();
-  if (!secretKey || desc.secretKey !== secretKey || !KNOWN_CLOUD_SECRET_KEYS.has(secretKey)) {
-    return false;
-  }
-  if (desc.prefix !== undefined && (typeof desc.prefix !== 'string' || /[\r\n\0]/.test(desc.prefix))) {
-    return false;
-  }
-  return true;
-}
-
-function areSecretHeadersAllowedForUrl(parsed, rawUrl, secretHeaders) {
+function areSecretHeadersAllowedForUrl(parsed, rawUrl, secretState) {
   if (!parsed || parsed.protocol !== 'https:') return false;
   if (!isHttpsNonLoopbackEndpoint(rawUrl)) return false;
-  if (!secretHeaders || typeof secretHeaders !== 'object' || Array.isArray(secretHeaders)) return false;
+  if (!secretState || !secretState.requested || !secretState.valid || !secretState.snapshot) return false;
   const host = parsed.hostname.toLowerCase();
-  for (const [headerName, desc] of Object.entries(secretHeaders)) {
-    if (!isValidSecretHeaderDescriptor(headerName, desc)) {
-      return false;
-    }
+  for (const desc of Object.values(secretState.snapshot)) {
     const allowedHosts = getAllowedHostsForCloudSecretKey(desc.secretKey);
     if (allowedHosts && !allowedHosts.includes(host)) {
       return false;
@@ -268,7 +283,7 @@ function areSecretHeadersAllowedForUrl(parsed, rawUrl, secretHeaders) {
   return true;
 }
 
-function shouldUseV3NetFetch(rawUrl, v3Ctx, init = null) {
+function shouldUseV3NetFetch(rawUrl, v3Ctx, init = null, preSnapshotted = null) {
   if (!v3Ctx || !v3Ctx.net || typeof v3Ctx.net.fetch !== 'function') return false;
   const caps = (v3Ctx.env && v3Ctx.env.capabilities) || {};
   let parsed;
@@ -277,38 +292,39 @@ function shouldUseV3NetFetch(rawUrl, v3Ctx, init = null) {
   } catch (_err) {
     return false;
   }
-  const hasSecretHeaders = hasRequestedSecretHeaders(init);
+  const secretState =
+    preSnapshotted || snapshotSecretHeaders(init && typeof init === 'object' ? init.secretHeaders : undefined);
   if (parsed.protocol === 'https:') {
-    if (hasSecretHeaders) {
-      return Boolean(caps.hasNetHttps && areSecretHeadersAllowedForUrl(parsed, rawUrl, init.secretHeaders));
+    if (secretState.requested) {
+      return Boolean(caps.hasNetHttps && areSecretHeadersAllowedForUrl(parsed, rawUrl, secretState));
     }
     return Boolean(caps.hasNetHttps && ALLOWED_NET_HTTPS_HOSTS.has(parsed.hostname.toLowerCase()));
   }
   if (parsed.protocol === 'http:') {
-    if (hasSecretHeaders) return false;
+    if (secretState.requested) return false;
     if (!caps.hasLocalLoopback) return false;
     return isAllowedLoopbackPortUrl(parsed);
   }
   return false;
 }
 
-function resolveHostManagedFetchRoute(targetUrl, v3Ctx, opts, hasSecretHeaders) {
+function resolveHostManagedFetchRoute(targetUrl, v3Ctx, secretState) {
   let parsedTarget;
   try {
     parsedTarget = new URL(targetUrl);
   } catch (_err) {
-    throw new Error(hasSecretHeaders ? 'ERR_SECRET_HOST_MISMATCH' : 'ERR_NET_HOST_NOT_ALLOWED');
+    throw new Error(secretState.requested ? 'ERR_SECRET_HOST_MISMATCH' : 'ERR_NET_HOST_NOT_ALLOWED');
   }
-  if (hasSecretHeaders) {
-    if (!areSecretHeadersAllowedForUrl(parsedTarget, targetUrl, opts.secretHeaders)) {
+  if (secretState.requested) {
+    if (!areSecretHeadersAllowedForUrl(parsedTarget, targetUrl, secretState)) {
       throw new Error('ERR_SECRET_HOST_MISMATCH');
     }
-    if (!shouldUseV3NetFetch(targetUrl, v3Ctx, opts)) {
+    if (!shouldUseV3NetFetch(targetUrl, v3Ctx, null, secretState)) {
       throw new Error('ERR_SECRETS_NET_BRIDGE_REQUIRED');
     }
     return 'v3';
   }
-  if (shouldUseV3NetFetch(targetUrl, v3Ctx, opts)) {
+  if (shouldUseV3NetFetch(targetUrl, v3Ctx, null, secretState)) {
     return 'v3';
   }
   const env = v3Ctx && v3Ctx.env && typeof v3Ctx.env === 'object' ? v3Ctx.env : {};
@@ -319,21 +335,36 @@ function resolveHostManagedFetchRoute(targetUrl, v3Ctx, opts, hasSecretHeaders) 
   throw new Error(parsedTarget.protocol === 'http:' ? 'ERR_NET_LOOPBACK_NOT_ALLOWED' : 'ERR_NET_HOST_NOT_ALLOWED');
 }
 
-function buildV3NetInit(opts, hasSecretHeaders) {
+function buildV3NetInit(opts, secretState) {
+  const rawMethod = opts.method;
   const netInit = {
-    method: typeof opts.method === 'string' && opts.method.trim() ? opts.method.trim().toUpperCase() : 'GET',
+    method: typeof rawMethod === 'string' && rawMethod.trim() ? rawMethod.trim().toUpperCase() : 'GET',
   };
-  if (opts.headers && typeof opts.headers === 'object') {
-    netInit.headers = { ...opts.headers };
+  const rawHeaders = opts.headers;
+  if (rawHeaders && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)) {
+    const cleanHeaders = {};
+    for (const k of Object.keys(rawHeaders)) {
+      if (!FORBIDDEN_KEYS.has(k.toLowerCase())) {
+        Object.defineProperty(cleanHeaders, k, {
+          value: String(rawHeaders[k]),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+    }
+    netInit.headers = cleanHeaders;
   }
-  if (hasSecretHeaders) {
-    netInit.secretHeaders = { ...opts.secretHeaders };
+  if (secretState.requested && secretState.snapshot) {
+    netInit.secretHeaders = secretState.snapshot;
   }
-  if (opts.body !== undefined && opts.body !== null) {
-    netInit.body = String(opts.body);
+  const rawBody = opts.body;
+  if (rawBody !== undefined && rawBody !== null) {
+    netInit.body = String(rawBody);
   }
-  if (Number.isFinite(Number(opts.timeoutMs)) && Number(opts.timeoutMs) > 0) {
-    netInit.timeoutMs = Math.floor(Number(opts.timeoutMs));
+  const rawTimeout = Number(opts.timeoutMs);
+  if (Number.isFinite(rawTimeout) && rawTimeout > 0) {
+    netInit.timeoutMs = Math.floor(rawTimeout);
   }
   return netInit;
 }
@@ -343,9 +374,9 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
 
   return async function hostAwareFetch(url, init = {}) {
     const opts = init && typeof init === 'object' ? init : {};
-    const hasSecretHeaders = hasRequestedSecretHeaders(opts);
+    const secretState = snapshotSecretHeaders(opts.secretHeaders);
     if (!v3Ctx || !v3Ctx.net || typeof v3Ctx.net.fetch !== 'function') {
-      if (hasSecretHeaders) {
+      if (secretState.requested) {
         throw new Error('ERR_SECRETS_NET_BRIDGE_REQUIRED');
       }
       if (typeof fallbackFetch === 'function') {
@@ -355,7 +386,7 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
     }
 
     const targetUrl = typeof url === 'string' ? url : String(url || '');
-    const route = resolveHostManagedFetchRoute(targetUrl, v3Ctx, opts, hasSecretHeaders);
+    const route = resolveHostManagedFetchRoute(targetUrl, v3Ctx, secretState);
     if (route === 'fallback-loopback') {
       if (typeof fallbackFetch === 'function') {
         return fallbackFetch(url, init);
@@ -368,7 +399,7 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
       throw makeAbortError();
     }
 
-    const netInit = buildV3NetInit(opts, hasSecretHeaders);
+    const netInit = buildV3NetInit(opts, secretState);
 
     let aborted = false;
     let onAbort = null;
@@ -613,7 +644,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     surface,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.11',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.12',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
