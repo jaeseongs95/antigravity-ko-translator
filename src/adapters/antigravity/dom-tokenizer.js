@@ -115,7 +115,7 @@ function buildTranslatedBlockElement(origEl, savedNodes, translatedText, targetD
     } else {
       prevRestoredNodeText = null;
     }
-    const idx = parseInt(match[1], 10);
+    const idx = Number.parseInt(match[1], 10);
     if (nodes[idx]) {
       const nodeClone = nodes[idx].cloneNode(true);
       out.appendChild(nodeClone);

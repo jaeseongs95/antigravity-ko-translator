@@ -285,12 +285,16 @@ function createObserverScheduler({
     if (disposed || !running || !isEnabled()) return;
     if (!fastScanMicrotaskScheduled) {
       fastScanMicrotaskScheduled = true;
-      Promise.resolve().then(() => {
-        fastScanMicrotaskScheduled = false;
-        if (!disposed && running) {
-          runFastPass();
-        }
-      });
+      void Promise.resolve()
+        .then(() => {
+          fastScanMicrotaskScheduled = false;
+          if (!disposed && running) {
+            runFastPass();
+          }
+        })
+        .catch((err) => {
+          reportError(err);
+        });
     }
     if (!fullScanTimer) {
       fullScanTimer = setTimer(() => {
