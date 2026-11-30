@@ -111,6 +111,28 @@ test('DisposableRegistry: registerMethodHook, registerAccessorHook, registerEven
   });
   reg.registerMethodHook(el, 'ping', (prev) => (x) => `wrapped:${prev(x)}`);
 
+  const eventLog = [];
+  const activeListeners = [];
+  const removedCalls = [];
+  const evtOpts = { capture: true };
+  const evtTarget = {
+    addEventListener(type, fn, opts) {
+      activeListeners.push({ type, fn, opts });
+    },
+    removeEventListener(type, fn, opts) {
+      removedCalls.push({ type, fn, opts });
+      const idx = activeListeners.findIndex((item) => item.type === type && item.fn === fn && item.opts === opts);
+      if (idx >= 0) activeListeners.splice(idx, 1);
+    },
+    dispatch(type, payload) {
+      for (const item of [...activeListeners]) {
+        if (item.type === type) item.fn(payload);
+      }
+    },
+  };
+  const onClick = (payload) => eventLog.push(payload);
+  reg.registerEvent(evtTarget, 'click', onClick, evtOpts);
+
   const scope = { __agyMarker: 'v2.0.0' };
   reg.registerGlobalKey(scope, '__agyMarker');
 
@@ -118,10 +140,19 @@ test('DisposableRegistry: registerMethodHook, registerAccessorHook, registerEven
   assert.equal(val, 'set(hello)');
   assert.equal(el.src, 'get(set(hello))');
   assert.equal(el.ping('1'), 'wrapped:orig:1');
+  assert.equal(activeListeners.length, 1);
+  evtTarget.dispatch('click', 'before-dispose');
+  assert.deepEqual(eventLog, ['before-dispose']);
 
-  // Hot-reload dispose (fullRestore = false) preserves registered global key if not yet purged,
-  // wait: let's verify fullRestore = false vs fullRestore = true on a second registry
+  // Hot-reload dispose (fullRestore = false) unregisters event listeners and restores hooks while preserving global keys
   reg.disposeAll(false);
+  assert.equal(removedCalls.length, 1);
+  assert.equal(removedCalls[0].type, 'click');
+  assert.equal(removedCalls[0].fn, onClick);
+  assert.equal(removedCalls[0].opts, evtOpts);
+  assert.equal(activeListeners.length, 0);
+  evtTarget.dispatch('click', 'after-dispose');
+  assert.deepEqual(eventLog, ['before-dispose'], 'disposed event listener must NOT fire after disposeAll');
   assert.equal(scope.__agyMarker, 'v2.0.0');
   assert.equal(el.ping('2'), 'orig:2');
   el.src = 'plain';
