@@ -1,8 +1,13 @@
-# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.2`)
+# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.3`)
 
-[한국어 README](./README.ko.md) | [Release Notes (`v3.2.2` EN/KO)](./RELEASE_NOTES_v3.2.2.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
+[한국어 README](./README.ko.md) | [Release Notes (`v3.2.3` EN/KO)](./RELEASE_NOTES_v3.2.3.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
 
 Clean-slate, renderer-only Korean localization plugin for **Antigravity 2.0 Desktop Native App & Remote Web (`antigravity.google.com/r/...`)**, built for **[Extenra](https://github.com/jaeseongs95/extenra) `v3.3.0+`** under the **`AddonManifest.v3`** API-First architecture (zero `mainHook`, zero `app.asar` direct patching, zero Sidecar `AUX_PANE`, Desktop & Remote Web parity via `AddonContextV3`).
+
+### Highlights in v3.2.3
+- **Reproducible Userscript Builder & Full Header Parity (`F2`)**: Adds `scripts/build-userscript.js` (`npm run build:userscript`) emitting `@grant GM_xmlhttpRequest`, all 10 declared `permissions.net.httpsHosts` via `@connect`, and `@updateURL`/`@downloadURL` (`astViolations: 0`), enforced by `test/unit/v3-sdk-parity.test.js`.
+- **Full Runtime/Capability Version Parity (`I-0043` / `F3`)**: Synchronizes `src/adapters/antigravity/host-capability-adapter.js` and `scripts/build.js` into the automated version parity test (`test/unit/addon-manifest.test.js`).
+- **0-Skip 2-OS Extenra SDK CI (`F6`)**: Checks out sibling `jaeseongs95/extenra` in `.github/workflows/ci.yml` so all 64 tests (including real Extenra v3.3.0+ SDK Desktop/Remote Web & Userscript contract tests) pass with **0 skipped** on both Ubuntu and Windows.
 
 ### Highlights in v3.2.2
 - **Single-Source Version Parity & Guard (`I-0043`)**: Synchronized `package.json`, `package-lock.json`, `plugin.json`, `addon-manifest.v3.json`, `src/index.js`, `src/runtime/bootstrap.js`, `host/cli.js`, and the `dist/renderer.js` banner to `3.2.2` with an automated regression test in `test/unit/addon-manifest.test.js`.
