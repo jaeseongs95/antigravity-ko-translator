@@ -964,29 +964,60 @@ test('disposable-registry: cleanup, timers, events, property/descriptor/method/a
     throw new Error('clearTimeout boom');
   });
 
-  // registerEvent: invalid target, valid target, throwing removeEventListener, no removeEventListener
-  reg.registerEvent(null, 'click', () => {})();
+  // registerEvent: invalid target, valid target (with options & idempotent off), throwing removeEventListener, no removeEventListener
+  const noopOff = reg.registerEvent(null, 'click', () => {});
+  assert.equal(typeof noopOff, 'function');
+  assert.doesNotThrow(() => noopOff());
+
   const listeners = [];
+  const clickHandler = () => {};
+  const clickOpts = { capture: true };
   const fakeTarget = {
-    addEventListener(type, fn) {
-      listeners.push([type, fn]);
+    addEventListener(type, fn, opts) {
+      listeners.push({ type, fn, opts });
     },
-    removeEventListener(type, fn) {
-      log.push(`remove:${type}:${Boolean(fn)}`);
+    removeEventListener(type, fn, opts) {
+      log.push(`remove:${type}:${fn === clickHandler}:${opts === clickOpts}`);
     },
   };
-  const offEvt = reg.registerEvent(fakeTarget, 'click', () => {});
+  const offEvt = reg.registerEvent(fakeTarget, 'click', clickHandler, clickOpts);
+  assert.equal(listeners.length, 1);
+  assert.equal(listeners[0].type, 'click');
+  assert.equal(listeners[0].fn, clickHandler);
+  assert.equal(listeners[0].opts, clickOpts);
   offEvt();
-  offEvt(); // idempotent
+  offEvt(); // idempotent: removeEventListener must only run once
+  assert.deepEqual(
+    log.filter((entry) => entry.startsWith('remove:click:')),
+    ['remove:click:true:true'],
+    'offEvt() must call removeEventListener with original args exactly once'
+  );
 
+  let resizeAdded = 0;
+  let resizeRemoveAttempted = 0;
   const throwingTarget = {
-    addEventListener() {},
+    addEventListener(type) {
+      if (type === 'resize') resizeAdded += 1;
+    },
     removeEventListener() {
+      resizeRemoveAttempted += 1;
       throw new Error('remove boom');
     },
   };
   reg.registerEvent(throwingTarget, 'resize', () => {});
-  reg.registerEvent({ addEventListener() {} }, 'load', () => {});
+  assert.equal(resizeAdded, 1);
+
+  let loadAdded = 0;
+  reg.registerEvent(
+    {
+      addEventListener(type) {
+        if (type === 'load') loadAdded += 1;
+      },
+    },
+    'load',
+    () => {}
+  );
+  assert.equal(loadAdded, 1);
 
   // registerPropertyValue & registerDescriptorOverride invalid & valid + restoreOwnProperty fallback
   reg.registerPropertyValue(null, 'x', 1)();
@@ -1146,27 +1177,65 @@ test('disposable-registry: cleanup, timers, events, property/descriptor/method/a
   assert.equal(host3.SampleCtor(6), 'called:6');
   unhookEmptyTrap();
 
-  // Function targets + throwing cleanup + non-deletable global key in disposeAll
+  // Function targets (all 5 hook kinds) + throwing cleanup + non-deletable global key in disposeAll
   const fnTarget = function fnTarget() {};
   reg.registerPropertyValue(fnTarget, 'meta', 1);
+  assert.equal(fnTarget.meta, 1);
+
   reg.registerDescriptorOverride(fnTarget, 'meta2', { value: 2 });
+  assert.equal(fnTarget.meta2, 2);
+
   fnTarget.fn = () => 'a';
-  reg.registerMethodHook(fnTarget, 'fn', (orig) => () => orig());
-  reg.registerAccessorHook(fnTarget, 'acc', {});
-  fnTarget.C = function C() {};
-  reg.registerConstructorHook(fnTarget, 'C', () => ({}));
+  reg.registerMethodHook(fnTarget, 'fn', (orig) => () => `wrapped:${orig()}`);
+  assert.equal(fnTarget.fn(), 'wrapped:a');
+
+  reg.registerAccessorHook(fnTarget, 'acc', {
+    get(readOrig) {
+      return `get:${readOrig()}`;
+    },
+    set(nextVal, writeOrig) {
+      writeOrig(`set:${nextVal}`);
+    },
+  });
+  fnTarget.acc = 'v';
+  assert.equal(fnTarget.acc, 'get:set:v');
+
+  fnTarget.C = function C() {
+    this.kind = 'orig';
+  };
+  reg.registerConstructorHook(fnTarget, 'C', () => ({
+    construct(Target, args, nt) {
+      const inst = Reflect.construct(Target, args, nt);
+      inst.hooked = true;
+      return inst;
+    },
+  }));
+  const hookedInst = new fnTarget.C();
+  assert.equal(hookedInst.kind, 'orig');
+  assert.equal(hookedInst.hooked, true);
+
   reg.registerCleanup(() => {
     throw new Error('cleanup throw ignored');
   });
 
-  // Global keys + disposeAll(true) (including non-configurable global key)
+  // Global keys + disposeAll(true) (including non-configurable global key & function-target global key)
   const gScope = { __kttTestKey: 123 };
   Object.defineProperty(gScope, '__kttLocked', { value: 1, configurable: false });
+  fnTarget.fnGlobal = 'global-on-fn';
   reg.registerGlobalKey(gScope, '__kttTestKey');
   reg.registerGlobalKey(gScope, '__kttLocked');
   reg.registerGlobalKey(fnTarget, 'fnGlobal');
+
   reg.disposeAll(true);
+  assert.equal('meta' in fnTarget, false, 'disposeAll must restore function-target property value');
+  assert.equal('meta2' in fnTarget, false, 'disposeAll must restore function-target descriptor override');
+  assert.equal(fnTarget.fn(), 'a', 'disposeAll must restore function-target method hook');
+  assert.equal('acc' in fnTarget, false, 'disposeAll must restore function-target accessor hook');
+  assert.equal(new fnTarget.C().hooked, undefined, 'disposeAll must restore function-target constructor hook');
+  assert.equal('fnGlobal' in fnTarget, false, 'disposeAll(true) must delete registered function-target global key');
   assert.equal('__kttTestKey' in gScope, false);
+  assert.equal(gScope.__kttLocked, 1, 'non-configurable global key must fail safely without aborting disposeAll');
+  assert.equal(resizeRemoveAttempted, 1, 'disposeAll must invoke throwing removeEventListener once and continue');
   assert.equal(reg.size, 0);
   assert.ok(log.includes('cleanup'));
   assert.ok(log.includes('clearInterval:101'));

@@ -555,6 +555,14 @@ test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/e
   didChangeCb({ key: 'other', newValue: { enabled: false } });
   didChangeCb({ key: V3_SETTINGS_STORAGE_KEY, newValue: null });
   didChangeCb({ key: V3_SETTINGS_STORAGE_KEY, newValue: ['bad'] });
+  assert.deepEqual(seenRevs, [], 'unrelated storage keys and malformed payloads must not notify settings listeners');
+  assert.equal(adapted.getSettings().data.enabled, true, 'unrelated storage key must not mutate cached settings');
+
+  // Matching storage key with valid object notifies listener and updates cached snapshot
+  didChangeCb({ key: V3_SETTINGS_STORAGE_KEY, newValue: { enabled: false, provider: 'google-translate' } });
+  assert.equal(seenRevs.length, 1);
+  assert.equal(adapted.getSettings().data.enabled, false);
+  const revCountBeforeSave = seenRevs.length;
 
   // saveSettings rejects non-object / array
   const bad1 = await adapted.saveSettings(null);
@@ -590,7 +598,7 @@ test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/e
   assert.equal(resSanitized.snapshot.data.llmConfig.model, 'gemma3:4b');
   assert.equal(resSanitized.snapshot.data.cloudApiConfig.preset, 'openai');
   assert.equal(({}).polluted, undefined);
-  assert.ok(seenRevs.length >= 1);
+  assert.equal(seenRevs.length, revCountBeforeSave + 1, 'saveSettings must publish exactly one new revision');
 
   // Invalid URL in llmConfig triggers catch reset
   const resBadUrl = await adapted.saveSettings({
@@ -844,7 +852,7 @@ test('observer-scheduler: session switch freeze timer, fallback views, fastPass/
     scheduler.takeRecords();
     takeRecordsThrows = false;
 
-    // MutationObserver callback branches
+    // MutationObserver callback branches (each ignored guard isolated from triggering batches)
     assert.equal(typeof capturedObserverCb, 'function');
     const ignoredParent = doc.createElement('div');
     ignoredParent.setAttribute('data-host-ignored', '1');
@@ -863,25 +871,71 @@ test('observer-scheduler: session switch freeze timer, fallback views, fastPass/
     normalEl.appendChild(txtNode);
     doc.body.appendChild(normalEl);
 
-    // 1) childList with ignored/trigger targets skipped, text target falls back to parentElement
+    const getScanCounts = () => ({
+      trigger: scanTriggerCalls,
+      thought: scanThoughtCalls,
+      style: ensureStyleCalls,
+      localized: localizedRoots.length,
+    });
+
+    // 1a) childList on host-ignored, trigger-label, or no-translate targets must NOT schedule or run scans
+    const beforeChildIgnored = getScanCounts();
     capturedObserverCb([
       { type: 'childList', target: ignoredParent, addedNodes: [doc.createElement('span')], removedNodes: [] },
       { type: 'childList', target: trigLbl, addedNodes: [doc.createElement('span')], removedNodes: [] },
+      { type: 'childList', target: noTransEl, addedNodes: [doc.createElement('span')], removedNodes: [] },
+    ]);
+    assert.equal(timers.timeouts.size, 0, 'ignored childList batch must not schedule full scan timer');
+    await flushMicrotasks();
+    assert.deepEqual(getScanCounts(), beforeChildIgnored, 'ignored childList batch must not trigger fastPass or scanAll');
+
+    // 1b) childList on non-ignored text node falls back to parentElement and schedules fastPass + full scan
+    const beforeChildTrigger = getScanCounts();
+    capturedObserverCb([
       { type: 'childList', target: txtNode, addedNodes: [doc.createElement('span')], removedNodes: [] },
     ]);
+    assert.equal(timers.timeouts.size, 1, 'valid childList mutation must schedule coalesced full scan timer');
     await flushMicrotasks();
+    assert.equal(scanTriggerCalls, beforeChildTrigger.trigger + 1, 'microtask fastPass must invoke trigger scan');
+    assert.equal(scanThoughtCalls, beforeChildTrigger.thought + 1, 'microtask fastPass must invoke thought scan');
     timers.runAllTimeouts();
+    assert.equal(scanTriggerCalls, beforeChildTrigger.trigger + 2, 'full scan timer must invoke scanAll');
+    assert.equal(scanThoughtCalls, beforeChildTrigger.thought + 2, 'full scan timer must invoke thought scan');
 
-    // 2) characterData mutation: matching __koAppliedText ignored, changed text schedules scan
+    // 2a) characterData infinite-loop guard: text matching __koAppliedText must NOT schedule scan
     txtNode.__koAppliedText = 'Hello';
+    const beforeAppliedChar = getScanCounts();
     capturedObserverCb([{ type: 'characterData', target: txtNode }]);
+    assert.equal(timers.timeouts.size, 0, 'characterData matching __koAppliedText must not re-schedule scan');
+    await flushMicrotasks();
+    assert.deepEqual(getScanCounts(), beforeAppliedChar, 'matching __koAppliedText must not trigger scan');
+
+    // 2b) characterData inside trigger-label or no-translate parent must NOT schedule scan
+    const trigTxt = doc.createTextNode('5초 동안 생각함');
+    trigLbl.appendChild(trigTxt);
+    const noTransTxt = doc.createTextNode('Raw code');
+    noTransEl.appendChild(noTransTxt);
+    capturedObserverCb([
+      { type: 'characterData', target: trigTxt },
+      { type: 'characterData', target: noTransTxt },
+    ]);
+    assert.equal(timers.timeouts.size, 0, 'characterData in ignored/trigger parent must not schedule scan');
+    await flushMicrotasks();
+    assert.deepEqual(getScanCounts(), beforeAppliedChar);
+
+    // 2c) characterData with changed text schedules fastPass + full scan
+    const beforeUpdatedChar = getScanCounts();
     txtNode.nodeValue = 'Updated thought';
     capturedObserverCb([{ type: 'characterData', target: txtNode }]);
+    assert.equal(timers.timeouts.size, 1, 'changed characterData must schedule coalesced scan');
     await flushMicrotasks();
     timers.runAllTimeouts();
+    assert.equal(scanTriggerCalls, beforeUpdatedChar.trigger + 2);
+    assert.equal(scanThoughtCalls, beforeUpdatedChar.thought + 2);
 
-    // 3) attributes mutations: ignored subtree, cascadeIdAttr, aria-expanded (programmatic, autoExpanded, manual), class on origLabel
-    hostIgnoredThrows = true; // exercises catch in isHostIgnoredElement
+    // 3a) attributes ignored guards (isolated): no-translate subtree (with throwing isHostIgnoredElement),
+    //     programmatic click aria-expanded, auto-expanded aria-expanded="true", and non-orig-label class
+    hostIgnoredThrows = true; // exercises catch in isHostIgnoredElement while still respecting noTranslateSubtree
     const ariaBtn = doc.createElement('button');
     ariaBtn.__koProgrammaticClick = true;
     doc.body.appendChild(ariaBtn);
@@ -899,33 +953,54 @@ test('observer-scheduler: session switch freeze timer, fallback views, fastPass/
     origLblEl.setAttribute('data-orig-lbl', '1');
     doc.body.appendChild(origLblEl);
 
+    const beforeIgnoredAttrs = getScanCounts();
     capturedObserverCb([
       { type: 'attributes', target: noTransEl, attributeName: 'class' },
       { type: 'attributes', target: ariaBtn, attributeName: 'aria-expanded' },
       { type: 'attributes', target: autoExpBtn, attributeName: 'aria-expanded' },
-      { type: 'attributes', target: userBtn, attributeName: 'aria-expanded' },
+      { type: 'attributes', target: normalEl, attributeName: 'class' },
     ]);
+    assert.equal(timers.timeouts.size, 0, 'ignored attribute mutations must not schedule scan');
+    await flushMicrotasks();
+    assert.deepEqual(getScanCounts(), beforeIgnoredAttrs, 'ignored attribute mutations must not run scan');
+    hostIgnoredThrows = false;
+
+    // 3b) attributes triggering cases (isolated): manual aria-expanded, cascadeIdAttr, origLabel class
+    const beforeUserAria = getScanCounts();
+    capturedObserverCb([{ type: 'attributes', target: userBtn, attributeName: 'aria-expanded' }]);
+    assert.equal(timers.timeouts.size, 1, 'manual aria-expanded mutation must schedule scan');
     await flushMicrotasks();
     timers.runAllTimeouts();
+    assert.equal(scanTriggerCalls, beforeUserAria.trigger + 2);
 
-    capturedObserverCb([
-      { type: 'attributes', target: fallbackContainer, attributeName: 'data-cascade-id' },
-    ]);
+    const beforeCascade = getScanCounts();
+    fallbackContainer.setAttribute('data-cascade-id', 'c4');
+    capturedObserverCb([{ type: 'attributes', target: fallbackContainer, attributeName: 'data-cascade-id' }]);
+    assert.equal(fallbackContainer.getAttribute('data-ko-session-switching'), '1', 'cascadeIdAttr mutation must arm session switch guard');
+    assert.ok(timers.timeouts.size >= 1, 'cascadeIdAttr mutation must schedule scan');
     await flushMicrotasks();
     timers.runAllTimeouts();
+    assert.equal(scanTriggerCalls, beforeCascade.trigger + 2);
+    assert.equal(fallbackContainer.getAttribute('data-ko-session-switching'), null, 'freeze timer expiry must clear guard');
 
-    capturedObserverCb([
-      { type: 'attributes', target: origLblEl, attributeName: 'class' },
-    ]);
+    const beforeOrigLbl = getScanCounts();
+    capturedObserverCb([{ type: 'attributes', target: origLblEl, attributeName: 'class' }]);
+    assert.equal(timers.timeouts.size, 1, 'origLabel class mutation must schedule scan');
     await flushMicrotasks();
     timers.runAllTimeouts();
+    assert.equal(scanTriggerCalls, beforeOrigLbl.trigger + 2);
 
-    // 4) Disabled mode early returns
+    // 4) Disabled mode early returns must block observer callback, runFastPass, scanAll, and scheduleCoalescedScan
     enabledFlag = false;
+    const beforeDisabled = getScanCounts();
     capturedObserverCb([{ type: 'childList', target: normalEl, addedNodes: [doc.createElement('b')], removedNodes: [] }]);
     scheduler.runFastPass();
     scheduler.scanAll();
     scheduler.scheduleCoalescedScan();
+    assert.equal(timers.timeouts.size, 0, 'disabled scheduler must not schedule full scan timer');
+    await flushMicrotasks();
+    assert.deepEqual(getScanCounts(), beforeDisabled, 'disabled scheduler must execute zero scans');
+    enabledFlag = true;
 
     // 5) Microtask catch branch (line 296) when isEnabled throws inside microtask
     let throwInEnabled = false;
@@ -985,21 +1060,38 @@ test('observer-scheduler: session switch freeze timer, fallback views, fastPass/
       clearInterval: minTimers.clearInterval,
       MutationObserver: MockMutationObserver,
     };
+    const docElLocalizedRoots = [];
     const docElSched = createObserverScheduler({
       targetWin: minWin,
       targetDoc: docElWrapper,
       selectors: null,
-      uiLocalizer: { localizeStaticUiInRoot() {} },
+      uiLocalizer: {
+        localizeStaticUiInRoot(root) {
+          docElLocalizedRoots.push(root);
+        },
+      },
       scanIntervalMs: 0,
     });
     docElSched.start();
+    assert.equal(docElSched.isRunning(), true);
+    assert.deepEqual(docElLocalizedRoots, [docElOnly], 'scanAll must fall back to documentElement when body is null');
     docElSched.runFastPass();
     docElSched.scheduleCoalescedScan();
+    assert.equal(minTimers.timeouts.size, 1, 'scheduleCoalescedScan must arm fullScanTimer while running');
     qsaThrows = true;
-    // Capture fullScanTimer callback before stop clears it, then verify stopped guard
+    // Capture fullScanTimer callback before stop clears it, then verify stopped guard blocks scanAll
     const savedTimeouts = Array.from(minTimers.timeouts.values());
+    const localizeCountBeforeStop = docElLocalizedRoots.length;
     docElSched.stop();
+    assert.equal(docElSched.isRunning(), false);
+    assert.equal(minTimers.timeouts.size, 0, 'stop() must clear pending fullScanTimer');
     for (const t of savedTimeouts) t.fn();
+    await flushMicrotasks();
+    assert.equal(
+      docElLocalizedRoots.length,
+      localizeCountBeforeStop,
+      'stale fullScanTimer callback fired after stop() must NOT execute scanAll'
+    );
     docElSched.dispose();
 
     scheduler.dispose();
@@ -1140,9 +1232,18 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
     assert.equal(okNoSnap.persisted, true);
     assert.equal(bridgeRt.getStatus().enabled, true);
 
+    let statusEventsAfterDispose = 0;
+    bridgeRt.subscribeStatus(() => {
+      statusEventsAfterDispose += 1;
+    });
     bridgeRt.dispose();
-    // Snapshot after dispose is ignored
-    onChangeCb({ status: 'ok', data: { enabled: false, provider: 'google-translate' } });
+    statusEventsAfterDispose = 0;
+    // Snapshot after dispose is ignored: state, provider, and status listeners remain unchanged
+    onChangeCb({ status: 'ok', data: { enabled: false, provider: 'local-llm' } });
+    assert.equal(statusEventsAfterDispose, 0, 'onChangeCb after dispose must not emit status updates');
+    assert.equal(bridgeRt.getStatus().disposed, true);
+    assert.equal(bridgeRt.getStatus().enabled, true, 'onChangeCb after dispose must not mutate enabled flag');
+    assert.equal(bridgeRt.getConfigSnapshot().provider, 'google-translate', 'onChangeCb after dispose must not mutate provider');
 
     // 3. Standalone runtime: declarative & imperative customProviders, cloudApiConfig & llmConfig subscribers,
     //    updateSettings branches (corrupted, missing, clearCache, invalid provider, unregistered provider, toggles),
@@ -1151,6 +1252,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
     let scanShouldThrow = false;
     let triggerTranslateError = false;
     let fastPassShouldThrow = false;
+    let triggerScanCount = 0;
     const customAdapter = {
       ...hostAdapter,
       createTriggerController(opts) {
@@ -1158,6 +1260,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
         return {
           ...ctrl,
           scanTriggerButtonsSync(arg) {
+            triggerScanCount += 1;
             if (scanShouldThrow) throw new Error('trigger scan boom');
             if (fastPassShouldThrow) throw new Error('fastpass boom');
             return ctrl.scanTriggerButtonsSync(arg);
@@ -1255,14 +1358,36 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
       assert.equal(standaloneRt.unregisterCustomProvider('google-translate'), false);
 
       // updateSettings with null, unregistered provider, clearCache, toggle changes, showThinking, cloudApiConfig
+      const snapBeforeNull = standaloneRt.getConfigSnapshot();
       standaloneRt.updateSettings(null);
+      assert.deepEqual(standaloneRt.getConfigSnapshot(), snapBeforeNull, 'updateSettings(null) must be a no-op');
+
       standaloneRt.updateSettings({ cloudApiConfig: { model: 'gpt-5-mini' }, llmConfig: { model: 'qwen3:8b' } });
       assert.ok(cloudSubEvents.includes('gpt-5-mini'));
+      assert.equal(standaloneRt.getConfigSnapshot().llmConfig.model, 'qwen3:8b');
+      assert.equal(standaloneRt.getConfigSnapshot().cloudApiConfig.model, 'gpt-5-mini');
+
       standaloneRt.updateSettings({ provider: 'future-unregistered-id' });
+      assert.equal(standaloneRt.getConfigSnapshot().provider, 'future-unregistered-id');
+      assert.equal(standaloneRt.getStatus().provider, 'future-unregistered-id');
+      assert.equal(standaloneRt.getStatus().availableProviders.includes('future-unregistered-id'), false);
+
       standaloneRt.updateSettings({ provider: 'google-translate', clearCache: true });
+      assert.equal(standaloneRt.getStatus().provider, 'google-translate');
+      assert.equal(standaloneRt.getStatus().cacheSize, 0);
+
       standaloneRt.updateSettings({ translateThinking: false });
+      assert.equal(standaloneRt.getConfigSnapshot().translateThinking, false);
+      assert.equal(standaloneRt.getStatus().translateThinking, false);
+
       standaloneRt.updateSettings({ translateStaticUi: false });
+      assert.equal(standaloneRt.getConfigSnapshot().translateStaticUi, false);
+      assert.equal(standaloneRt.getStatus().translateStaticUi, false);
+
       standaloneRt.updateSettings({ showThinking: false });
+      assert.equal(standaloneRt.getConfigSnapshot().showThinking, false);
+      assert.equal(standaloneRt.getStatus().showThinking, false);
+      assert.equal(doc.documentElement.getAttribute('data-agy-hide-thinking'), '1');
 
       // Trigger scanAll error path (lines 478-480), then recover scanError with clean scanAll
       scanShouldThrow = true;
@@ -1308,8 +1433,10 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
     } finally {
       standaloneRt.dispose();
     }
-    // scanAll after dispose is a no-op
+    // scanAll after dispose is a strict no-op (zero trigger scans)
+    const triggerScansAtDispose = triggerScanCount;
     standaloneRt.scanAll();
+    assert.equal(triggerScanCount, triggerScansAtDispose, 'scanAll() after dispose must not invoke triggerController');
 
     // 4. Minimal providerBundle without createCustomProvider / signatures / builtinProviders throws on registerCustomProvider
     const minRt = createTranslatorRuntime({
@@ -1327,6 +1454,8 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
     });
     assert.throws(() => minRt.registerCustomProvider({ id: 'x' }), /does not support custom providers/);
     minRt.updateSettings({ llmConfig: { model: 'x' }, cloudApiConfig: { model: 'y' } });
+    assert.equal(minRt.getConfigSnapshot().llmConfig.model, 'x');
+    assert.equal(minRt.getConfigSnapshot().cloudApiConfig.model, 'y');
     minRt.dispose();
   } finally {
     closeWindowSafe(win);
@@ -1555,7 +1684,9 @@ test('quick-settings-ui: V3 statusbar transitions, registerSettingsPage render/c
     const canvasRoot = doc.createElement('div');
     doc.body.appendChild(canvasRoot);
     // Open a fallback modal first so render() closes the existing portal (lines 2238-2240)
-    ui.openModal();
+    const prevPortal = ui.openModal();
+    assert.equal(ui.isModalOpen(), true);
+    assert.equal(prevPortal.element.isConnected, true);
     let handleClosed = 0;
     const handle1 = {
       close() {
@@ -1563,6 +1694,7 @@ test('quick-settings-ui: V3 statusbar transitions, registerSettingsPage render/c
       },
     };
     pageDef.render(canvasRoot, handle1);
+    assert.equal(prevPortal.element.isConnected, false, 'settings page render must close and detach existing fallback modal');
     // Clicking cancel inside settings page calls handle.close()
     canvasRoot.querySelector('[data-testid="ko-qs-cancel"]').click();
     assert.equal(handleClosed, 1);
@@ -1571,8 +1703,13 @@ test('quick-settings-ui: V3 statusbar transitions, registerSettingsPage render/c
     const canvasRoot2 = doc.createElement('div');
     doc.body.appendChild(canvasRoot2);
     pageDef.render(canvasRoot2, {});
+    assert.equal(ui.isModalOpen(), true);
     canvasRoot2.querySelector('[data-testid="ko-qs-cancel"]').click();
+    assert.equal(ui.isModalOpen(), false, 'cancel button without handle.close must close active portal via closeModal()');
+    pageDef.render(canvasRoot2, {});
+    assert.equal(ui.isModalOpen(), true);
     pageDef.onClose();
+    assert.equal(ui.isModalOpen(), false, 'settings page onClose must clear active portal state');
 
     ui.dispose();
     assert.equal(regCmdCleanupCount, 2);
