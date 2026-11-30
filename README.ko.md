@@ -1,8 +1,11 @@
-# Antigravity 2.0 한국어 번역기 (`v3.2.3` · Desktop & Remote Web)
+# Antigravity 2.0 한국어 번역기 (`v3.2.4` · Desktop & Remote Web)
 
-[English README](./README.md) | [릴리스 노트 (`v3.2.3` 영문/국문)](./RELEASE_NOTES_v3.2.3.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
+[English README](./README.md) | [릴리스 노트 (`v3.2.4` 영문/국문)](./RELEASE_NOTES_v3.2.4.md) | [아키텍처](./docs/ARCHITECTURE.md) | [테스트 매트릭스](./docs/TEST_CASES.md)
 
 공용 네이티브 애드온 호스트([Extenra](https://github.com/jaeseongs95/extenra) `>= v3.3.0`, `AddonManifest.v3` API-First) 위에서 **Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(`antigravity.google.com/r/...`)** 양쪽을 지원하는 순수 렌더러 전용 한국어 번역 플러그인입니다(`mainHook`·`app.asar` 직접 패치·Sidecar `AUX_PANE`·`hooks.json` 0건).
+
+### v3.2.4 주요 업데이트
+- **Anthropic 라이브 `/v1/models` 조회 HTTP 400 수정 (`I-0047`)**: Anthropic(Claude) 모델 목록 불러오기 시 잘못된 `lifecycle=active` 대신 공식 배열 파라미터 `GET /v1/models?limit=100&lifecycle[]=active`를 전송하도록 수정해 HTTP 400(`the parameter name is 'lifecycle[]'`) 오류를 해결했습니다.
 
 ### v3.2.3 주요 업데이트
 - **재현 가능한 Userscript 빌더 및 헤더 완전 복원 (`F2`)**: `scripts/build-userscript.js`(`npm run build:userscript`)를 추가해 `@grant GM_xmlhttpRequest`, `addon-manifest.v3.json`의 10개 `@connect` 호스트 전체, `@updateURL`/`@downloadURL`을 빠짐없이 생성(`astViolations: 0`)하고 자동 계약 테스트로 고정했습니다.

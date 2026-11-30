@@ -1,8 +1,11 @@
-# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.3`)
+# Antigravity 2.0 Korean Thought & UI Translator (`v3.2.4`)
 
-[한국어 README](./README.ko.md) | [Release Notes (`v3.2.3` EN/KO)](./RELEASE_NOTES_v3.2.3.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
+[한국어 README](./README.ko.md) | [Release Notes (`v3.2.4` EN/KO)](./RELEASE_NOTES_v3.2.4.md) | [Architecture](./docs/ARCHITECTURE.md) | [Test Matrix](./docs/TEST_CASES.md)
 
 Clean-slate, renderer-only Korean localization plugin for **Antigravity 2.0 Desktop Native App & Remote Web (`antigravity.google.com/r/...`)**, built for **[Extenra](https://github.com/jaeseongs95/extenra) `v3.3.0+`** under the **`AddonManifest.v3`** API-First architecture (zero `mainHook`, zero `app.asar` direct patching, zero Sidecar `AUX_PANE`, Desktop & Remote Web parity via `AddonContextV3`).
+
+### Highlights in v3.2.4
+- **Anthropic Live `/v1/models` Query Parameter Fix (`I-0047`)**: Fixes HTTP 400 (`the parameter name is 'lifecycle[]'`) when fetching Claude models by sending the official Anthropic array query parameter `GET /v1/models?limit=100&lifecycle[]=active` instead of bare `lifecycle=active`.
 
 ### Highlights in v3.2.3
 - **Reproducible Userscript Builder & Full Header Parity (`F2`)**: Adds `scripts/build-userscript.js` (`npm run build:userscript`) emitting `@grant GM_xmlhttpRequest`, all 10 declared `permissions.net.httpsHosts` via `@connect`, and `@updateURL`/`@downloadURL` (`astViolations: 0`), enforced by `test/unit/v3-sdk-parity.test.js`.
