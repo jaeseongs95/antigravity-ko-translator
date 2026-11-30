@@ -708,3 +708,143 @@ test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini
     win.happyDOM.close();
   }
 });
+
+test('cloud-api omits deprecated temperature for Anthropic Claude 5+ (and compat Claude), provides thinking token headroom, filters Gemini thoughts, and auto-retries HTTP 400 temperature rejections', async () => {
+  // 1. Anthropic direct request must NEVER include `temperature` (Claude Opus 4.7+/5.x returns HTTP 400)
+  for (const model of ['claude-sonnet-5-5', 'claude-opus-4-7', 'claude-haiku-4-5-20251001']) {
+    const req = buildCloudApiRequest(
+      validateCloudApiConfig({ preset: 'anthropic', baseUrl: 'https://api.anthropic.com', model }),
+      'Hello',
+      { maxTokens: 512 }
+    );
+    const body = JSON.parse(req.body);
+    assert.equal('temperature' in body, false, `Anthropic ${model} must omit deprecated temperature`);
+    assert.equal(body.max_tokens, 512);
+  }
+
+  // 2. Strict Anthropic claude-sonnet-5-5 contract: rejects temperature with HTTP 400 & returns thinking + text blocks
+  const strictAnthropicFetch = async (_url, init) => {
+    const b = JSON.parse(init.body);
+    if ('temperature' in b) {
+      return {
+        ok: false,
+        status: 400,
+        text: async () => JSON.stringify({ error: { message: '`temperature` is deprecated for this model.' } }),
+      };
+    }
+    assert.ok(b.max_tokens >= 512, 'Anthropic probe/translate must provide adaptive thinking token headroom');
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        content: [
+          { type: 'thinking', thinking: 'Translate Ready to Korean cleanly.' },
+          { type: 'text', text: '준비 완료.' },
+        ],
+      }),
+    };
+  };
+  const anthProbe = await probeCloudApiConnection({
+    config: { preset: 'anthropic', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-5-5', timeoutMs: 20000 },
+    fetchFn: strictAnthropicFetch,
+  });
+  assert.equal(anthProbe.ok, true);
+  assert.equal(anthProbe.sample, '준비 완료.');
+
+  let translateMaxTokensSeen = 0;
+  const anthAdapter = createCloudApiAdapter({
+    cloudApiConfigPort: {
+      getCloudApiConfig: () => ({
+        preset: 'anthropic',
+        baseUrl: 'https://api.anthropic.com',
+        model: 'claude-sonnet-5-5',
+        timeoutMs: 20000,
+      }),
+    },
+    fetchFn: async (url, init) => {
+      translateMaxTokensSeen = JSON.parse(init.body).max_tokens;
+      return strictAnthropicFetch(url, init);
+    },
+  });
+  const anthOut = await anthAdapter.translate('Ready.');
+  assert.equal(anthOut, '준비 완료.');
+  assert.ok(translateMaxTokensSeen >= 2048);
+
+  // 3. OpenAI-compat routing to Claude (e.g. OpenRouter anthropic/claude-sonnet-5-5) proactively omits temperature
+  const compatClaudeReq = buildCloudApiRequest(
+    validateCloudApiConfig({
+      preset: 'openai-compat',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      model: 'anthropic/claude-sonnet-5-5',
+    }),
+    'Hello'
+  );
+  assert.equal('temperature' in JSON.parse(compatClaudeReq.body), false);
+
+  // 4. Defense-in-depth HTTP 400 temperature fallback retry (probe + cached adapter translate)
+  const probeCalls = [];
+  const fallbackProbe = await probeCloudApiConnection({
+    config: { preset: 'openai-compat', baseUrl: 'https://openrouter.ai/api/v1', model: 'vendor/custom-model', timeoutMs: 20000 },
+    fetchFn: async (_url, init) => {
+      const b = JSON.parse(init.body);
+      probeCalls.push('temperature' in b);
+      if ('temperature' in b) {
+        return {
+          ok: false,
+          status: 400,
+          text: async () => JSON.stringify({ error: { message: '`temperature` is deprecated for this model.' } }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: '준비 완료.' } }] }),
+      };
+    },
+  });
+  assert.equal(fallbackProbe.ok, true);
+  assert.deepEqual(probeCalls, [true, false]);
+
+  const translateCalls = [];
+  const fallbackAdapter = createCloudApiAdapter({
+    cloudApiConfigPort: {
+      getCloudApiConfig: () => ({
+        preset: 'gemini',
+        baseUrl: 'https://generativelanguage.googleapis.com',
+        model: 'gemini-future-strict',
+        timeoutMs: 20000,
+      }),
+    },
+    fetchFn: async (_url, init) => {
+      const b = JSON.parse(init.body);
+      const hasTemp = Boolean(b.generationConfig && 'temperature' in b.generationConfig);
+      translateCalls.push(hasTemp);
+      if (hasTemp) {
+        return {
+          ok: false,
+          status: 400,
+          text: async () => JSON.stringify({ error: { message: '`temperature` is deprecated for this model.' } }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { thought: true, text: 'Internal reasoning should not leak' },
+                  { text: '파일을 점검합니다.' },
+                ],
+              },
+            },
+          ],
+        }),
+      };
+    },
+  });
+  assert.equal(await fallbackAdapter.translate('Checking files.'), '파일을 점검합니다.');
+  assert.equal(await fallbackAdapter.translate('Checking files again.'), '파일을 점검합니다.');
+  assert.deepEqual(translateCalls, [true, false, false], 'Second translate call must remember omitTemperature without extra 400');
+});
