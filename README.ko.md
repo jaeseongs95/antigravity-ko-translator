@@ -103,7 +103,7 @@ Antigravity 화면 하단 상태바 버튼(`번역:구글` / `번역:LLM` / `번
 - **Fail-Closed 설정 및 네트워크 정책**: 손상된 설정이나 미허용 네트워크 대상은 비신뢰 저장소나 미승인 전송 경로로 우회하지 않고 즉시 차단되며, `localStorage`는 번역 캐시 전용으로만 사용됩니다.
 - **HTML Sink 0건 및 동적 평가 0건**: 빌드 산출물은 `innerHTML`과 `eval`을 사용하지 않으며 Extenra MV3 / Trusted Types AST 검사를 통과합니다.
 
-신뢰 경계와 아키텍처 상세 해설은 [아키텍처 및 신뢰 경계](docs/architecture/overview.ko.md)를 참고하세요.
+신뢰 경계와 아키텍처 상세 해설은 [아키텍처 및 신뢰 경계](docs/architecture/overview.ko.md)를, 취약점 비공개 제보 및 지원 버전 정책은 [SECURITY.ko.md](SECURITY.ko.md)를 참고하세요.
 
 ## 문서 안내
 
