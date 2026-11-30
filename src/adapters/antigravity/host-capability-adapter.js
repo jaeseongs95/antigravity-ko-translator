@@ -13,10 +13,12 @@
 
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../translators/default-providers');
 const {
+  CLOUD_API_PRESETS,
   validateCloudApiConfig,
   getAllowedHostsForCloudSecretKey,
   normalizeCloudPresetId,
 } = require('../translators/cloud-api');
+const { validateCustomProviderSpec } = require('../translators/custom-provider');
 const {
   stripTrailingSlashes,
   isHttpsNonLoopbackEndpoint,
@@ -40,6 +42,8 @@ const ALLOWED_NET_LOOPBACK_PORTS = new Set([11434]);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const FORBIDDEN_CLOUD_SECRET_KEYS = new Set(['apikey', 'api_key', 'secret', 'token', 'authorization', 'key']);
 const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
+const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const KNOWN_CLOUD_SECRET_KEYS = new Set(Object.values(CLOUD_API_PRESETS).map((preset) => preset.secretKey));
 
 function isAddonContextV3(candidate) {
   return Boolean(
@@ -172,10 +176,43 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
     }
   }
   if (Array.isArray(clean.customProviders)) {
-    next.customProviders = clean.customProviders.slice(0, 16);
+    next.customProviders = sanitizeStoredCustomProviders(clean.customProviders);
   }
   next.schemaVersion = 1;
   return next;
+}
+
+function sanitizeStoredCustomProviders(rawList) {
+  const out = [];
+  const seen = new Set();
+  for (const item of rawList.slice(0, 16)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    try {
+      const rawEndpoint = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
+      const spec = validateCustomProviderSpec({
+        ...item,
+        endpointUrl: rawEndpoint,
+        allowRemoteHttps: Boolean(item.allowRemoteHttps),
+      });
+      if (seen.has(spec.id)) continue;
+      seen.add(spec.id);
+      out.push({
+        id: spec.id,
+        label: spec.label,
+        endpointUrl: spec.endpointUrl,
+        method: spec.method,
+        headers: { ...spec.headers },
+        bodyTemplate: spec.bodyTemplate,
+        responsePath: spec.responsePath,
+        allowRemoteHttps: spec.allowRemoteHttps,
+        maxConcurrency: spec.maxConcurrency,
+        timeoutMs: spec.timeoutMs,
+      });
+    } catch (_err) {
+      // Fail-closed: drop invalid or reserved custom provider entries before persisting to v3Ctx.storage
+    }
+  }
+  return out;
 }
 
 function makeAbortError() {
@@ -192,13 +229,38 @@ function isAllowedLoopbackPortUrl(parsed) {
   return ALLOWED_NET_LOOPBACK_PORTS.has(port);
 }
 
+function hasRequestedSecretHeaders(opts) {
+  if (!opts || typeof opts !== 'object') return false;
+  const sh = opts.secretHeaders;
+  if (sh === undefined || sh === null) return false;
+  if (typeof sh !== 'object' || Array.isArray(sh)) return true;
+  return Object.keys(sh).length > 0;
+}
+
+function isValidSecretHeaderDescriptor(headerName, desc) {
+  if (!HEADER_NAME_RE.test(headerName.trim())) return false;
+  if (!desc || typeof desc !== 'object' || Array.isArray(desc)) return false;
+  if (typeof desc.secretKey !== 'string') return false;
+  const secretKey = desc.secretKey.trim();
+  if (!secretKey || desc.secretKey !== secretKey || !KNOWN_CLOUD_SECRET_KEYS.has(secretKey)) {
+    return false;
+  }
+  if (desc.prefix !== undefined && (typeof desc.prefix !== 'string' || /[\r\n\0]/.test(desc.prefix))) {
+    return false;
+  }
+  return true;
+}
+
 function areSecretHeadersAllowedForUrl(parsed, rawUrl, secretHeaders) {
   if (!parsed || parsed.protocol !== 'https:') return false;
   if (!isHttpsNonLoopbackEndpoint(rawUrl)) return false;
+  if (!secretHeaders || typeof secretHeaders !== 'object' || Array.isArray(secretHeaders)) return false;
   const host = parsed.hostname.toLowerCase();
-  for (const desc of Object.values(secretHeaders)) {
-    const secretKey = desc && typeof desc === 'object' ? desc.secretKey : null;
-    const allowedHosts = getAllowedHostsForCloudSecretKey(secretKey);
+  for (const [headerName, desc] of Object.entries(secretHeaders)) {
+    if (!isValidSecretHeaderDescriptor(headerName, desc)) {
+      return false;
+    }
+    const allowedHosts = getAllowedHostsForCloudSecretKey(desc.secretKey);
     if (allowedHosts && !allowedHosts.includes(host)) {
       return false;
     }
@@ -215,13 +277,7 @@ function shouldUseV3NetFetch(rawUrl, v3Ctx, init = null) {
   } catch (_err) {
     return false;
   }
-  const hasSecretHeaders = Boolean(
-    init &&
-      typeof init === 'object' &&
-      init.secretHeaders &&
-      typeof init.secretHeaders === 'object' &&
-      Object.keys(init.secretHeaders).length > 0
-  );
+  const hasSecretHeaders = hasRequestedSecretHeaders(init);
   if (parsed.protocol === 'https:') {
     if (hasSecretHeaders) {
       return Boolean(caps.hasNetHttps && areSecretHeadersAllowedForUrl(parsed, rawUrl, init.secretHeaders));
@@ -255,8 +311,9 @@ function resolveHostManagedFetchRoute(targetUrl, v3Ctx, opts, hasSecretHeaders) 
   if (shouldUseV3NetFetch(targetUrl, v3Ctx, opts)) {
     return 'v3';
   }
-  const caps = (v3Ctx.env && v3Ctx.env.capabilities) || {};
-  if (!caps.hasLocalLoopback && isAllowedLoopbackPortUrl(parsedTarget)) {
+  const env = v3Ctx && v3Ctx.env && typeof v3Ctx.env === 'object' ? v3Ctx.env : {};
+  const caps = env.capabilities && typeof env.capabilities === 'object' ? env.capabilities : {};
+  if (env.surface === 'remote-web' && !caps.hasLocalLoopback && isAllowedLoopbackPortUrl(parsedTarget)) {
     return 'fallback-loopback';
   }
   throw new Error(parsedTarget.protocol === 'http:' ? 'ERR_NET_LOOPBACK_NOT_ALLOWED' : 'ERR_NET_HOST_NOT_ALLOWED');
@@ -286,9 +343,7 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
 
   return async function hostAwareFetch(url, init = {}) {
     const opts = init && typeof init === 'object' ? init : {};
-    const hasSecretHeaders = Boolean(
-      opts.secretHeaders && typeof opts.secretHeaders === 'object' && Object.keys(opts.secretHeaders).length > 0
-    );
+    const hasSecretHeaders = hasRequestedSecretHeaders(opts);
     if (!v3Ctx || !v3Ctx.net || typeof v3Ctx.net.fetch !== 'function') {
       if (hasSecretHeaders) {
         throw new Error('ERR_SECRETS_NET_BRIDGE_REQUIRED');
@@ -558,7 +613,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     surface,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.10',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.11',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,

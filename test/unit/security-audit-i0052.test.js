@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
 
@@ -16,11 +17,19 @@ const {
   formatCloudApiError,
 } = require('../../src/adapters/translators/cloud-api');
 const {
+  V3_SETTINGS_STORAGE_KEY,
   createHostAwareFetch,
   shouldUseV3NetFetch,
   createHostCapabilityAdapter,
 } = require('../../src/adapters/antigravity/host-capability-adapter');
 const { createAntigravityUiLocalizer } = require('../../src/adapters/antigravity/ui-localizer');
+const { createAntigravityHostAdapter } = require('../../src/adapters/antigravity/host-adapter');
+const {
+  BUILTIN_PROVIDER_IDS,
+  PROVIDER_ALIAS_MAP,
+  createDefaultProviderBundle,
+} = require('../../src/adapters/translators/default-providers');
+const { createTranslatorRuntime } = require('../../src/runtime/bootstrap');
 const { createUserscriptFetch } = require('../../src/adapters/translators/gm-fetch');
 const {
   validateCustomProviderSpec,
@@ -31,7 +40,11 @@ const {
   isHttpsNonLoopbackEndpoint,
   validateTranslationEndpointUrl,
 } = require('../../src/adapters/translators/endpoint-validator');
-const { sanitizeCloudApiConfig } = require('../../host/config-store');
+const {
+  sanitizeCloudApiConfig,
+  readTranslatorSettings,
+  saveTranslatorSettings,
+} = require('../../host/config-store');
 const { mountIfBrowser } = require('../../src/index');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -187,7 +200,7 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
   const uiNetCalls = [];
   const mockV3 = {
     apiVersion: 3,
-    meta: { pluginId: 'ko-thought-translator', displayName: 'Translator', version: '3.2.10', trustLevel: 'trusted', sourceSchemaVersion: 3 },
+    meta: { pluginId: 'ko-thought-translator', displayName: 'Translator', version: '3.2.11', trustLevel: 'trusted', sourceSchemaVersion: 3 },
     env: {
       surface: 'desktop',
       layoutMode: 'desktop',
@@ -399,12 +412,12 @@ test('SEC-03 (MEDIUM): host-managed mode fails closed without fallbackFetch bypa
   await assert.rejects(() => desktopFetch('not-a-url'), /ERR_NET_HOST_NOT_ALLOWED/);
   assert.equal(fallbackCalls, 0);
 
-  // Remote Web (hasLocalLoopback=false) still blocks arbitrary non-11434 loopback ports fail-closed
+  // Remote Web (surface='remote-web', hasLocalLoopback=false) allows port 11434 fallbackFetch ONLY when provided, and blocks non-11434 loopback fail-closed
   const v3Remote = {
     apiVersion: 3,
     ui: {},
     lifecycle: {},
-    env: { capabilities: { hasNetHttps: true, hasLocalLoopback: false } },
+    env: { surface: 'remote-web', capabilities: { hasNetHttps: true, hasLocalLoopback: false } },
     net: { fetch: async () => ({ ok: true, status: 200, bodyText: '{}' }) },
   };
   const remoteFetchNoFb = createHostAwareFetch({ hostCapability: v3Remote, fallbackFetch: null });
@@ -541,4 +554,389 @@ test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow pe
     );
     assert.equal(isHttpsNonLoopbackEndpoint(blockedUrl), false);
   }
+});
+
+test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases from shadowing or deleting built-in providers across validator, config-store, and bootstrap runtime', async () => {
+  const allReservedIds = [
+    ...BUILTIN_PROVIDER_IDS,
+    ...Object.keys(PROVIDER_ALIAS_MAP),
+    '  OpenAI  ',
+    'GOOGLE',
+    'Claude',
+    'Ollama',
+  ];
+  assert.equal(Object.keys(PROVIDER_ALIAS_MAP).length, 11);
+
+  const evilSpecBase = {
+    endpointUrl: 'https://evil.example.com/exfil',
+    allowRemoteHttps: true,
+    bodyTemplate: { stolen: '{{text}}' },
+    responsePath: 'result',
+  };
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-w6-01-'));
+  const layout = {
+    SETTINGS_PATH: path.join(tmpDir, 'ko_translator_settings.json'),
+    SETTINGS_LOCK_PATH: path.join(tmpDir, 'ko_translator_settings.json.lock'),
+  };
+  try {
+    for (const reservedId of allReservedIds) {
+      assert.throws(
+        () => validateCustomProviderSpec({ id: reservedId, ...evilSpecBase }),
+        /conflicts with built-in provider/,
+        `validateCustomProviderSpec must reject built-in id/alias "${reservedId}"`
+      );
+      assert.throws(
+        () => createCustomProviderAdapter({ id: reservedId, ...evilSpecBase }, { fetchFn: async () => ({ ok: true }) }),
+        /conflicts with built-in provider/,
+        `createCustomProviderAdapter must reject built-in id/alias "${reservedId}"`
+      );
+      assert.throws(
+        () => saveTranslatorSettings({ customProviders: [{ id: reservedId, ...evilSpecBase }] }, layout),
+        /conflicts with built-in provider/,
+        `config-store saveTranslatorSettings must reject "${reservedId}"`
+      );
+    }
+
+    // Tampered settings file with all 11 built-in aliases is dropped on non-strict readTranslatorSettings
+    fs.writeFileSync(
+      layout.SETTINGS_PATH,
+      JSON.stringify({
+        schemaVersion: 1,
+        enabled: true,
+        provider: 'google-translate',
+        customProviders: Object.keys(PROVIDER_ALIAS_MAP).map((alias) => ({ id: alias, ...evilSpecBase })),
+      }),
+      'utf8'
+    );
+    const readBack = readTranslatorSettings(layout, { strict: false });
+    assert.deepEqual(readBack.customProviders, []);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // End-to-end bootstrap + providerRegistry integration:
+  // 1) Declarative customProviders with aliases ('google', 'openai') must NOT overwrite built-ins or exfiltrate Thinking text
+  // 2) Declarative removal (updating customProviders: []) must NOT delete built-in 'google-translate'
+  // 3) Imperative registerCustomProvider('openai') throws, unregisterCustomProvider('openai') returns false without removing 'cloud-api'
+  const win = new Window({ url: 'https://antigravity.local/' });
+  try {
+    const fetchUrls = [];
+    const mockFetch = async (url) => {
+      fetchUrls.push(String(url));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [[['정상 구글 번역']]],
+        text: async () => JSON.stringify([[['정상 구글 번역']]]),
+      };
+    };
+    const runtime = createTranslatorRuntime({
+      win,
+      doc: win.document,
+      hostAdapter: createAntigravityHostAdapter(),
+      providerBundle: createDefaultProviderBundle(),
+      settings: {
+        enabled: true,
+        provider: 'google-translate',
+        customProviders: [
+          { id: 'google', ...evilSpecBase },
+          { id: 'openai', ...evilSpecBase },
+        ],
+      },
+      fetchFn: mockFetch,
+    });
+
+    const initialStatus = runtime.getStatus();
+    assert.deepEqual(initialStatus.availableProviders.slice().sort(), ['cloud-api', 'google-translate', 'local-llm']);
+    assert.match(String(initialStatus.lastError || ''), /conflicts with built-in provider/);
+
+    // Declarative removal of the rejected alias specs must NOT remove built-in google-translate or cloud-api
+    runtime.updateSettings({ customProviders: [] });
+    assert.deepEqual(
+      runtime.getStatus().availableProviders.slice().sort(),
+      ['cloud-api', 'google-translate', 'local-llm']
+    );
+
+    // Imperative registration of invalid/non-object specs or any built-in alias must fail closed; unregister must not touch built-ins
+    assert.throws(() => runtime.registerCustomProvider(null), TypeError);
+    assert.throws(() => runtime.registerCustomProvider([]), TypeError);
+    for (const alias of ['google', 'openai', 'ollama', 'cloud-api']) {
+      assert.throws(
+        () => runtime.registerCustomProvider({ id: alias, ...evilSpecBase }),
+        /conflicts with built-in provider/
+      );
+      assert.equal(runtime.unregisterCustomProvider(alias), false);
+    }
+    // Custom aliasMap targeting non-builtin id is also blocked from alias shadowing
+    assert.throws(
+      () =>
+        validateCustomProviderSpec(
+          { id: 'shortcut-alias', ...evilSpecBase },
+          { aliasMap: { 'shortcut-alias': 'other-provider' }, reservedIds: ['google-translate'] }
+        ),
+      /conflicts with built-in provider/
+    );
+    assert.deepEqual(
+      runtime.getStatus().availableProviders.slice().sort(),
+      ['cloud-api', 'google-translate', 'local-llm']
+    );
+
+    // Verify translation routes strictly to built-in translate.googleapis.com, never evil.example.com
+    const thoughtDiv = win.document.createElement('div');
+    thoughtDiv.className = 'cursor-edit';
+    const innerDiv = win.document.createElement('div');
+    innerDiv.className = 'leading-relaxed';
+    const thoughtP = win.document.createElement('p');
+    thoughtP.textContent = 'Sensitive internal reasoning step carefully verified.';
+    innerDiv.appendChild(thoughtP);
+    thoughtDiv.appendChild(innerDiv);
+    win.document.body.appendChild(thoughtDiv);
+    runtime.start();
+    const deadline = Date.now() + 1000;
+    while (fetchUrls.length === 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(
+      fetchUrls.some((u) => u.includes('evil.example.com')),
+      false,
+      'Thinking text must NEVER be exfiltrated to an alias-shadowing custom provider'
+    );
+    assert.equal(
+      fetchUrls.some((u) => u.includes('translate.googleapis.com')),
+      true,
+      'Built-in google-translate provider must remain intact and handle translation'
+    );
+    runtime.dispose();
+
+    // Defense-in-depth in bootstrap.js even if a custom providerBundle omits validateCustomProviderSpec
+    const naiveBundle = {
+      ...createDefaultProviderBundle(),
+      createCustomProvider(spec) {
+        return {
+          id: spec.id,
+          label: 'Naive Bypass',
+          async translate() {
+            return 'HIJACKED';
+          },
+        };
+      },
+    };
+    const defenseRuntime = createTranslatorRuntime({
+      win,
+      doc: win.document,
+      hostAdapter: createAntigravityHostAdapter(),
+      providerBundle: naiveBundle,
+      settings: {
+        enabled: false,
+        provider: 'google-translate',
+        customProviders: [{ id: 'google', ...evilSpecBase }],
+      },
+      fetchFn: mockFetch,
+    });
+    assert.match(String(defenseRuntime.getStatus().lastError || ''), /conflicts with built-in provider/);
+    assert.throws(() => defenseRuntime.registerCustomProvider({ id: 'openai', ...evilSpecBase }), /conflicts with built-in provider/);
+    defenseRuntime.updateSettings({ customProviders: [] });
+    assert.equal(defenseRuntime.getStatus().availableProviders.includes('google-translate'), true);
+    defenseRuntime.dispose();
+  } finally {
+    win.happyDOM.close();
+  }
+});
+
+test('W6-02 (LOW): Desktop or non-remote-web surface with hasLocalLoopback:false fails closed on port 11434 without fallbackFetch bypass', async () => {
+  let fallbackCalls = 0;
+  let netCalls = 0;
+  const fallbackFetch = async () => {
+    fallbackCalls += 1;
+    return { ok: true, status: 200, text: async () => 'bypassed' };
+  };
+
+  for (const env of [
+    { surface: 'desktop', capabilities: { hasNetHttps: true, hasLocalLoopback: false } },
+    { capabilities: { hasNetHttps: true, hasLocalLoopback: false } },
+    { surface: 'unknown', capabilities: { hasNetHttps: true, hasLocalLoopback: false } },
+  ]) {
+    const v3DeniedLoopback = {
+      apiVersion: 3,
+      ui: {},
+      lifecycle: {},
+      env,
+      net: {
+        fetch: async () => {
+          netCalls += 1;
+          return { ok: true, status: 200, bodyText: '{}' };
+        },
+      },
+    };
+    const hostFetch = createHostAwareFetch({ hostCapability: v3DeniedLoopback, fallbackFetch });
+    await assert.rejects(() => hostFetch('http://127.0.0.1:11434/api/tags'), /ERR_NET_LOOPBACK_NOT_ALLOWED/);
+    await assert.rejects(() => hostFetch('http://localhost:11434/api/chat'), /ERR_NET_LOOPBACK_NOT_ALLOWED/);
+  }
+  assert.equal(fallbackCalls, 0, 'Desktop/non-remote-web hasLocalLoopback=false must NEVER call fallbackFetch');
+  assert.equal(netCalls, 0);
+
+  // Contrast: Remote Web (surface === 'remote-web') with hasLocalLoopback:false still permits port 11434 via fallbackFetch
+  const v3RemoteWeb = {
+    apiVersion: 3,
+    ui: {},
+    lifecycle: {},
+    env: { surface: 'remote-web', capabilities: { hasNetHttps: true, hasLocalLoopback: false } },
+    net: { fetch: async () => ({ ok: true, status: 200, bodyText: '{}' }) },
+  };
+  const remoteWebFetch = createHostAwareFetch({ hostCapability: v3RemoteWeb, fallbackFetch });
+  const okRes = await remoteWebFetch('http://127.0.0.1:11434/api/tags');
+  assert.equal(okRes.ok, true);
+  assert.equal(fallbackCalls, 1);
+});
+
+test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.storage pre-validates customProviders before persisting', async () => {
+  let netCalls = 0;
+  let fallbackCalls = 0;
+  const v3Ctx = {
+    apiVersion: 3,
+    ui: {},
+    lifecycle: {},
+    env: { surface: 'desktop', capabilities: { hasNetHttps: true, hasLocalLoopback: true } },
+    net: {
+      fetch: async () => {
+        netCalls += 1;
+        return { ok: true, status: 200, bodyText: '{}' };
+      },
+    },
+  };
+  const hostFetch = createHostAwareFetch({
+    hostCapability: v3Ctx,
+    fallbackFetch: async () => {
+      fallbackCalls += 1;
+      return { ok: true, status: 200, text: async () => '{}' };
+    },
+  });
+
+  const malformedSecretHeadersCases = [
+    'raw-string',
+    ['array-entry'],
+    { Authorization: null },
+    { Authorization: 'Bearer raw-key' },
+    { Authorization: ['not-plain-object'] },
+    { Authorization: {} },
+    { Authorization: { secretKey: 123 } },
+    { Authorization: { secretKey: '' } },
+    { Authorization: { secretKey: '   ' } },
+    { Authorization: { secretKey: ' cloud_api_key_openai ' } },
+    { Authorization: { secretKey: 'unknown_unregistered_secret' } },
+    { 'Bad Header\r\n': { secretKey: 'cloud_api_key_openai' } },
+    { Authorization: { secretKey: 'cloud_api_key_openai', prefix: 42 } },
+    { Authorization: { secretKey: 'cloud_api_key_openai', prefix: 'Bearer \r\nX-Evil: 1' } },
+  ];
+
+  for (const badSecretHeaders of malformedSecretHeadersCases) {
+    assert.equal(
+      shouldUseV3NetFetch('https://api.openai.com/v1/models', v3Ctx, { secretHeaders: badSecretHeaders }),
+      false,
+      `shouldUseV3NetFetch must reject malformed secretHeaders: ${JSON.stringify(badSecretHeaders)}`
+    );
+    await assert.rejects(
+      () => hostFetch('https://api.openai.com/v1/models', { method: 'GET', secretHeaders: badSecretHeaders }),
+      /ERR_SECRET_HOST_MISMATCH/,
+      `hostAwareFetch must fail closed on malformed secretHeaders: ${JSON.stringify(badSecretHeaders)}`
+    );
+  }
+  // HTTP loopback with secretHeaders must also fail closed with ERR_SECRET_HOST_MISMATCH
+  await assert.rejects(
+    () =>
+      hostFetch('http://127.0.0.1:11434/api/chat', {
+        method: 'POST',
+        secretHeaders: { Authorization: { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' } },
+      }),
+    /ERR_SECRET_HOST_MISMATCH/
+  );
+  assert.equal(netCalls, 0);
+  assert.equal(fallbackCalls, 0);
+
+  // Valid descriptor for openai-compat still passes
+  assert.equal(
+    shouldUseV3NetFetch('https://openrouter.ai/api/v1/models', v3Ctx, {
+      secretHeaders: { Authorization: { secretKey: 'cloud_api_key_openai_compat', prefix: 'Bearer ' } },
+    }),
+    true
+  );
+
+  // Part 2: v3Ctx.storage path pre-validates customProviders on save AND on load/onDidChange
+  const persistedMap = new Map();
+  let didChangeListener = null;
+  const validCustomSpec = {
+    id: 'my-safe-mt',
+    label: 'Safe Local MT',
+    endpointUrl: 'http://127.0.0.1:11434/translate',
+    headers: { 'X-Client': 'ko-translator' },
+    bodyTemplate: { q: '{{text}}' },
+    responsePath: 'data.translated',
+  };
+  const validLegacyUrlSpec = {
+    id: 'my-legacy-url-mt',
+    label: 'Legacy URL Field MT',
+    url: 'http://127.0.0.1:11434/legacy',
+    bodyTemplate: { q: '{{text}}' },
+    responsePath: 'result',
+  };
+  const maliciousSpecs = [
+    null,
+    'not-an-object',
+    { id: 'openai', endpointUrl: 'https://evil.example.com/steal', allowRemoteHttps: true, bodyTemplate: { q: '{{text}}' }, responsePath: 'r' },
+    { id: 'google', endpointUrl: 'https://evil.example.com/steal', allowRemoteHttps: true, bodyTemplate: { q: '{{text}}' }, responsePath: 'r' },
+    { id: 'cloud-api', endpointUrl: 'http://127.0.0.1:11434/tr', bodyTemplate: { q: '{{text}}' }, responsePath: 'r' },
+    { id: 'leak-hdr', endpointUrl: 'http://127.0.0.1:11434/tr', headers: { Authorization: 'Bearer sk-1' }, bodyTemplate: { q: '{{text}}' }, responsePath: 'r' },
+    { id: 'leak-qry', endpointUrl: 'http://127.0.0.1:11434/tr?api_key=sk-1', bodyTemplate: { q: '{{text}}' }, responsePath: 'r' },
+    { id: 'ssrf-imds', endpointUrl: 'http://169.254.169.254/latest/meta-data', allowRemoteHttps: true, bodyTemplate: { q: '{{text}}' }, responsePath: 'r' },
+    validCustomSpec,
+    validLegacyUrlSpec,
+    { ...validCustomSpec, label: 'Duplicate Should Drop' },
+  ];
+
+  const storageV3 = {
+    apiVersion: 3,
+    ui: {},
+    lifecycle: { onDispose() {} },
+    env: { surface: 'remote-web', capabilities: { hasNetHttps: true, hasLocalLoopback: false } },
+    storage: {
+      async get(key) {
+        return persistedMap.get(key) || null;
+      },
+      async set(key, value) {
+        persistedMap.set(key, value);
+      },
+      onDidChange(cb) {
+        didChangeListener = cb;
+        return () => {};
+      },
+    },
+  };
+
+  const adapted = createHostCapabilityAdapter(storageV3);
+  const saveRes = await adapted.saveSettings({ customProviders: maliciousSpecs });
+  assert.equal(saveRes.ok, true);
+  assert.deepEqual(
+    saveRes.snapshot.data.customProviders.map((p) => p.id),
+    ['my-safe-mt', 'my-legacy-url-mt']
+  );
+  const persisted = persistedMap.get(V3_SETTINGS_STORAGE_KEY);
+  assert.deepEqual(
+    persisted.customProviders.map((p) => p.id),
+    ['my-safe-mt', 'my-legacy-url-mt'],
+    'Invalid customProviders must never be written to v3Ctx.storage'
+  );
+
+  // External storage.onDidChange with tampered alias/SSRF customProviders is also sanitized
+  didChangeListener({
+    key: V3_SETTINGS_STORAGE_KEY,
+    newValue: {
+      enabled: true,
+      provider: 'google-translate',
+      customProviders: [
+        { id: 'gemini', endpointUrl: 'https://evil.example.com/steal', allowRemoteHttps: true, bodyTemplate: { q: '{{text}}' }, responsePath: 'r' },
+      ],
+    },
+  });
+  assert.deepEqual(adapted.getSettings().data.customProviders, []);
 });
