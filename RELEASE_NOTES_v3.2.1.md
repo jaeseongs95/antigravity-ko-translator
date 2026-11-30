@@ -1,23 +1,45 @@
-# Antigravity Korean Thought & UI Translator v3.2.1
-
 ## English
 
-### Bug Fixes
-- **Removed all hardcoded/stale preset model lists (`CLOUD_API_PRESETS`)**: The model `<select>` box no longer fabricates hardcoded model IDs (such as outdated Claude 4.5 / Gemini 2.5 / GPT-4o-mini presets) before fetching from a provider's API. Until live models are fetched for the selected provider, the dropdown shows only the placeholder prompt (`API 키 입력 후 [불러오기]로 조회`) + `직접 입력...` (plus the currently saved model when it belongs to that same provider).
-- **Active, currently-served models only across all vendors**:
-  - **Anthropic**: Queries `GET /v1/models?limit=100&lifecycle=active` and additionally filters out `deprecated`, `retired`, `legacy`, and `deprecated_at` entries client-side.
-  - **OpenAI**: Excludes non-Chat-Completions / voice / specialized / retired entries (`gpt-live-*`, `*-healthcare`, `*-pro`, `*-codex`, `chat-latest`, `whisper`, `tts`, `image`, `audio`, `realtime`, `embedding`, `moderation`, `sora`, `dall-e`, legacy `gpt-3.5`/`gpt-4`/`o1`, `ft:*`, and explicit deprecated/shutdown metadata) and collapses redundant dated snapshots (`-YYYY-MM-DD`) so only actively-served canonical chat models appear.
-  - **Google Gemini**: Requires `generateContent`, excludes deprecated/discontinued descriptions and non-text families (`imagen`, `veo`, `embedding`, `aqa`, `tts`, `image`, `audio`, `live`, `robotics`, `computer-use`), and deduplicates numbered revisions (`-001`) when the canonical alias is present.
-  - **OpenAI-compatible**: Excludes entries marked `deprecated`, `retired`, `inactive`, or past `shutdown_date`.
+# v3.2.1 (2026-11-27)
+
+This release removes hardcoded stale model presets from the Cloud API settings UI and filters vendor `/models` responses so only actively served text-translation models are displayed.
+
+## Highlights
+- Removed all hardcoded preset model lists from the Cloud API model dropdown; live models are loaded directly from each vendor's API.
+- Tightened model filtering across Anthropic, OpenAI, Google Gemini, and OpenAI-compatible endpoints to exclude deprecated, retired, and non-text models.
+
+## What's Changed
+
+### Removed
+- Removed hardcoded placeholder model presets from the Cloud API selector so only live-fetched models, the currently saved model for that provider, or manual custom entry (`직접 입력...`) are shown.
+
+### Fixed
+- Filtered live model lists across Anthropic, OpenAI, Google Gemini, and OpenAI-compatible endpoints to show only currently served text-translation models, excluding deprecated/retired entries, audio/image/embedding/specialized models, and duplicate dated snapshots.
+
+## Compatibility & Full Changelog
+- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
+- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.0...v3.2.1`
 
 ---
 
 ## 한국어
 
-### 결함 수정
-- **임의 하드코딩 모델 프리셋 목록 완전 제거**: API 제공자를 전환하거나 아직 모델 목록을 불러오지 않은 상태에서 임의로 하드코딩한 구버전 모델(Claude 4.5, Gemini 2.5 등)을 `<select>` 박스에 채우던 동작을 제거했습니다. 라이브 조회 전에는 `API 키 입력 후 [불러오기]로 조회` 안내와 `직접 입력...`(및 동일 제공자에 이미 저장된 모델)만 표시합니다.
-- **현재 서비스 중인 텍스트 번역용 모델만 표시**:
-  - **Anthropic**: `GET /v1/models?limit=100&lifecycle=active`로 활성 모델만 조회하고 클라이언트 측에서도 `deprecated`/`retired`/`legacy`/`deprecated_at` 항목을 제외합니다.
-  - **OpenAI**: 채팅 번역에 쓸 수 없는 실시간 음성(`gpt-live-*`), Responses 전용·특수 모델(`*-healthcare`, `*-pro`, `*-codex`, `chat-latest`), 음성/이미지/임베딩/종료 모델, 중복 날짜 스냅샷(`-YYYY-MM-DD`) 및 `deprecated` 메타데이터 항목을 제외하고 현재 서비스 중인 표준 채팅 모델만 표시합니다.
-  - **Google Gemini**: `generateContent` 지원 모델 중 비텍스트(`imagen`/`veo`/`tts`/`live`/`audio`/`embedding` 등)와 종료/지원 중단 설명 모델, 중복 숫자 리비전(`-001`)을 제외합니다.
-  - **OpenAI 호환**: 응답 메타데이터에 `deprecated`/`retired`/`inactive`/종료일이 지난 항목을 제외합니다.
+# v3.2.1 (2026-11-27)
+
+외부 Cloud API 설정의 하드코딩 구버전 모델 프리셋을 제거하고, 각 벤더의 라이브 `/models` API에서 현재 서비스 중인 텍스트 번역용 모델만 표시하도록 개선한 릴리즈입니다.
+
+## 핵심 변경사항
+- 하드코딩된 구버전 모델 프리셋 목록을 완전히 제거하고, 각 제공자의 실제 API에서 라이브 모델 목록을 불러오도록 변경했습니다.
+- Anthropic, OpenAI, Google Gemini 및 OpenAI 호환 엔드포인트에서 종료·지원 중단·비텍스트 모델을 제외하고 활성 채팅 모델만 표시합니다.
+
+## 상세 변경 내역
+
+### 제거
+- 외부 Cloud API 선택 박스에서 하드코딩된 모델 목록을 제거해 라이브 조회 결과, 현재 저장된 동일 제공자 모델 또는 `직접 입력...` 옵션만 표시합니다.
+
+### 버그 수정
+- Anthropic, OpenAI, Google Gemini, OpenAI 호환 API 모델 목록에서 지원 중단·종료 모델, 음성/이미지/임베딩/특수 모델 및 중복 날짜 스냅샷을 필터링해 현재 서비스 중인 표준 텍스트 모델만 노출하도록 수정했습니다.
+
+## 호환성 및 전체 변경 이력
+- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Extenra 3.3.0 이상` (`AddonManifest.v3`)
+- **전체 변경 비교**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.0...v3.2.1`
