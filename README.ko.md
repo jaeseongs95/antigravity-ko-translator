@@ -5,7 +5,7 @@
 공용 네이티브 애드온 호스트([Extenra](https://github.com/jaeseongs95/extenra) `>= v3.3.0`, `AddonManifest.v3` API-First) 위에서 **Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(`antigravity.google.com/r/...`)** 양쪽을 지원하는 순수 렌더러 전용 한국어 번역 플러그인입니다(`mainHook`·`app.asar` 직접 패치·Sidecar `AUX_PANE`·`hooks.json` 0건).
 
 ### v3.2.6 주요 업데이트
-- **SonarQube 정적 분석 108건 전량 해소 (`I-0049`)**: Vulnerability 1건·Bug 6건·Code Smell 101건을 모두 0건으로 정리해 **Security A · Reliability A · Maintainability A · Security Hotspots 0 · Coverage 80.4% · Duplication 0.0% · Quality Gate PASSED**를 달성했습니다(`scripts/build.js` `vm.Script` 제거, Promise/정렬/비트연산 6건 수정, ReDoS `S8786` 정규식 99건 선형화, `sonar-project.properties` 및 `test:coverage`/`sonar` 스크립트 추가).
+- **SonarQube 정적 분석 108건 전량 해소 및 커버리지 98.2% 달성 (`I-0049`)**: Vulnerability 1건·Bug 6건·Code Smell 101건을 모두 0건으로 정리하고 4개 영역 집중 단위 테스트 스위트를 추가해(**113/113 PASS, 0 skipped**) **Security A · Reliability A · Maintainability A · Security Hotspots 0 · 전체 Coverage 98.2%(라인 99.6% / 분기 94.5% / 신규 99.7%) · Duplication 0.0% · Quality Gate PASSED**를 달성했습니다(`scripts/build.js` `vm.Script` 제거, Promise/정렬/비트연산 6건 수정, ReDoS `S8786` 정규식 99건 선형화, `sonar-project.properties` 및 `test:coverage`/`sonar` 스크립트 추가).
 
 ### v3.2.5 주요 업데이트
 - **Anthropic Claude 5+ `temperature` 폐지 HTTP 400 수정 및 Adaptive Thinking 호환 (`I-0048`)**: Anthropic Messages API 및 OpenAI 호환 경로의 Claude 모델(`claude-sonnet-5-5`, Opus 4.7+/5.x 등)에서 폐지된 `temperature` 파라미터를 제거하고, Adaptive Thinking 기본 활성화에 맞춰 `max_tokens` 여유(연결 테스트 `512`, 번역 `2048`)를 확보했으며, Gemini `thought: true` 블록 필터링 및 범용 HTTP 400 `temperature` 자동 재시도(모델별 캐싱) 폴백을 추가했습니다.
