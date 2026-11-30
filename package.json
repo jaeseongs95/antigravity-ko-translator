@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node ./scripts/build.js",
     "build:check": "node ./scripts/build.js --check",
+    "build:userscript": "node ./scripts/build-userscript.js",
     "test:unit": "node --test test/unit/*.test.js",
     "test": "node ./scripts/build.js --check && node --test test/unit/*.test.js",
     "install:addon": "node ./scripts/ensure_ko_thought_patch.js --install",

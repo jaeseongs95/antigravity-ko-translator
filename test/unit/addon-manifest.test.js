@@ -259,14 +259,19 @@ test('addon-registry enforces v2 path confinement, rejects mainHook, restricted 
   }
 });
 
-test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.json, addon-manifest.v3.json, runtime, CLI, and dist/renderer.js match', () => {
+test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.json, addon-manifest.v3.json, runtime, host-capability-adapter, CLI, build script, and dist/renderer.js match', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   const pkgLock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8'));
   const pluginJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));
   const manifestV3 = loadSourceAddonManifest(SOURCE_MANIFEST_PATH);
-  const { PLUGIN_VERSION } = require('../../src/index');
+  const { PLUGIN_VERSION, createHostCapabilityAdapter } = require('../../src/index');
   const bootstrapSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'runtime', 'bootstrap.js'), 'utf8');
+  const capabilitySrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'src', 'adapters', 'antigravity', 'host-capability-adapter.js'),
+    'utf8'
+  );
   const cliSrc = fs.readFileSync(path.join(REPO_ROOT, 'host', 'cli.js'), 'utf8');
+  const buildSrc = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'build.js'), 'utf8');
   const bundleHeader = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8').split('\n')[0];
 
   const expected = pkg.version;
@@ -281,9 +286,36 @@ test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.
   assert.ok(bootstrapMatch, 'src/runtime/bootstrap.js default version parameter missing');
   assert.equal(bootstrapMatch[1], expected, 'src/runtime/bootstrap.js default version drift');
 
+  const capMatch = capabilitySrc.match(
+    /version:\s*\(rawHostCapability\.meta\s*&&\s*rawHostCapability\.meta\.version\)\s*\|\|\s*'([^']+)'/
+  );
+  assert.ok(capMatch, 'src/adapters/antigravity/host-capability-adapter.js fallback version missing');
+  assert.equal(capMatch[1], expected, 'src/adapters/antigravity/host-capability-adapter.js fallback version drift');
+
+  const adaptedNoMetaVer = createHostCapabilityAdapter({
+    apiVersion: 3,
+    meta: { pluginId: 'ko-thought-translator' },
+    env: { surface: 'desktop', hostProfile: 'antigravity-desktop', capabilities: {} },
+    ui: {
+      registerStatusItem: () => () => {},
+      registerSettingsPage: () => () => {},
+      registerCommand: () => () => {},
+      openModal: () => ({ close() {} }),
+      injectStyle: () => {},
+      removeStyle: () => {},
+    },
+    storage: { get: async () => null, set: async () => {} },
+    lifecycle: { onDispose: () => {} },
+  });
+  assert.equal(adaptedNoMetaVer.version, expected, 'adapted capability fallback version drift');
+
   const cliFallbackMatch = cliSrc.match(/const\s+PKG_VERSION\s*=\s*require\('\.\.\/package\.json'\)\.version\s*\|\|\s*'([^']+)'/);
   assert.ok(cliFallbackMatch, 'host/cli.js PKG_VERSION fallback missing');
   assert.equal(cliFallbackMatch[1], expected, 'host/cli.js PKG_VERSION fallback drift');
+
+  const buildFallbackMatch = buildSrc.match(/\.version\s*\|\|\s*'([^']+)'/);
+  assert.ok(buildFallbackMatch, 'scripts/build.js PLUGIN_VERSION fallback missing');
+  assert.equal(buildFallbackMatch[1], expected, 'scripts/build.js PLUGIN_VERSION fallback drift');
 
   assert.ok(
     bundleHeader.includes(`v${expected} `),

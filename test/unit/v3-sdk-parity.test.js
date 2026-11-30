@@ -11,8 +11,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
+const {
+  buildUserscript,
+  buildUserscriptArgs,
+  verifyUserscriptMetadata,
+  DEFAULT_UPDATE_BASE_URL,
+} = require('../../scripts/build-userscript');
 
 const {
   createKoTranslator,
@@ -326,8 +333,8 @@ test('AddonContextV3 full lifecycle (Desktop & Remote Web): Tier-1 statusItem/se
 });
 
 test(
-  'Real antigravity-addons v3.0.0 validator + @antigravity-addons/sdk createTestHost Desktop & Remote Web parity',
-  { skip: HAS_SIBLING_HOST ? false : 'Sibling antigravity-addons repo not present in CI' },
+  'Real Extenra validator + @extenra/sdk createTestHost Desktop & Remote Web parity',
+  { skip: HAS_SIBLING_HOST || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
   async () => {
     const { validateAddonManifest } = require(HOST_VALIDATOR_PATH);
     const { createTestHost } = require(SDK_TEST_HOST_PATH);
@@ -410,6 +417,48 @@ test(
       assert.equal(host.disposePlugin('ko-thought-translator'), true);
       assert.equal(host.getStatusItems().length, 0);
       assert.equal(host.getSettingsPages().length, 0);
+    }
+  }
+);
+
+test(
+  'Userscript build contract (F2): scripts/build-userscript.js emits @grant GM_xmlhttpRequest, all 10 manifest @connect hosts, and @updateURL/@downloadURL with 0 AST violations',
+  { skip: HAS_SIBLING_HOST || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
+  () => {
+    const manifest = JSON.parse(fs.readFileSync(MANIFEST_V3_PATH, 'utf8'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-userscript-parity-'));
+    try {
+      const { args, httpsHosts } = buildUserscriptArgs({
+        manifestPath: MANIFEST_V3_PATH,
+        outDir: tmpDir,
+        updateBaseUrl: DEFAULT_UPDATE_BASE_URL,
+      });
+      assert.equal(httpsHosts.length, manifest.permissions.net.httpsHosts.length);
+      assert.equal(args.includes('--grant-xhr'), true);
+      assert.equal(args.includes('--update-base-url'), true);
+
+      const res = buildUserscript({
+        manifestPath: MANIFEST_V3_PATH,
+        outDir: tmpDir,
+        updateBaseUrl: DEFAULT_UPDATE_BASE_URL,
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.astViolations, 0);
+      assert.equal(res.verification.ok, true);
+      assert.equal(res.verification.connectCount, manifest.permissions.net.httpsHosts.length);
+
+      const metaContent = fs.readFileSync(res.metaPath, 'utf8');
+      const userContent = fs.readFileSync(res.userscriptPath, 'utf8');
+      const recheck = verifyUserscriptMetadata({
+        metaContent,
+        userContent,
+        manifest,
+        updateBaseUrl: DEFAULT_UPDATE_BASE_URL,
+      });
+      assert.equal(recheck.ok, true);
+      assert.equal(recheck.version, manifest.version);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   }
 );

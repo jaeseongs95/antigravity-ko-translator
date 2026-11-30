@@ -373,7 +373,7 @@ test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secret
 
 test(
   'Real Extenra v3.3.0 SDK createTestHost end-to-end Desktop & Remote Web ctx.secrets + secretHeaders parity',
-  { skip: HAS_EXTENRA_SDK ? false : 'Sibling extenra repo not present in CI' },
+  { skip: HAS_EXTENRA_SDK || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
   async () => {
     const { createTestHost } = require(EXTENRA_SDK_PATH);
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_V3_PATH, 'utf8'));
