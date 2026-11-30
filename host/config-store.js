@@ -17,7 +17,7 @@ const lockfile = require('proper-lockfile');
 const { resolveHostPaths, PLUGIN_ID } = require('./paths');
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../src/adapters/translators/default-providers');
 const { validateCloudApiConfig } = require('../src/adapters/translators/cloud-api');
-const { validateTranslationEndpointUrl } = require('../src/adapters/translators/endpoint-validator');
+const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../src/adapters/translators/endpoint-validator');
 const { validateCustomProviderSpec } = require('../src/adapters/translators/custom-provider');
 
 const activeLockReleases = new Map();
@@ -245,7 +245,7 @@ function sanitizeLlmConfig(raw, existing = DEFAULT_LLM_CONFIG, { strict = false 
   }
 
   return {
-    baseUrl: parsedUrl.href.replace(/\/+$/, ''),
+    baseUrl: stripTrailingSlashes(parsedUrl.href),
     model,
     apiFormat,
     allowRemoteHttps,

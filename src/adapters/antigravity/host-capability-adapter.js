@@ -13,7 +13,7 @@
 
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../translators/default-providers');
 const { validateCloudApiConfig } = require('../translators/cloud-api');
-const { validateTranslationEndpointUrl } = require('../translators/endpoint-validator');
+const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../translators/endpoint-validator');
 
 const V3_SETTINGS_STORAGE_KEY = 'ko_translator_settings_v1';
 const ALLOWED_NET_HTTPS_HOSTS = new Set([
@@ -113,7 +113,7 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
     if (typeof mergedLlm.baseUrl === 'string' && mergedLlm.baseUrl.trim() && !SECRET_QUERY_RE.test(mergedLlm.baseUrl)) {
       try {
         const parsed = validateTranslationEndpointUrl(mergedLlm.baseUrl.trim(), { allowRemoteHttps });
-        mergedLlm.baseUrl = parsed.href.replace(/\/+$/, '');
+        mergedLlm.baseUrl = stripTrailingSlashes(parsed.href);
       } catch (_err) {
         mergedLlm.baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
         mergedLlm.allowRemoteHttps = false;
@@ -253,20 +253,20 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
 
     let aborted = false;
     let onAbort = null;
-    const abortPromise =
-      signal && typeof signal.addEventListener === 'function'
-        ? new Promise((_resolve, reject) => {
-            onAbort = () => {
-              aborted = true;
-              reject(makeAbortError());
-            };
-            signal.addEventListener('abort', onAbort, { once: true });
-          })
-        : null;
+    const hasAbortSignal = Boolean(signal && typeof signal.addEventListener === 'function');
+    const abortPromise = hasAbortSignal
+      ? new Promise((_resolve, reject) => {
+          onAbort = () => {
+            aborted = true;
+            reject(makeAbortError());
+          };
+          signal.addEventListener('abort', onAbort, { once: true });
+        })
+      : null;
 
     try {
       const fetchPromise = Promise.resolve(v3Ctx.net.fetch(targetUrl, netInit));
-      const res = abortPromise ? await Promise.race([fetchPromise, abortPromise]) : await fetchPromise;
+      const res = hasAbortSignal ? await Promise.race([fetchPromise, abortPromise]) : await fetchPromise;
       if (aborted) throw makeAbortError();
 
       if (
@@ -505,7 +505,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     surface,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.5',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.6',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,

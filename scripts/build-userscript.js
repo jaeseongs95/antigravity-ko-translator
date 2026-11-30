@@ -30,6 +30,15 @@ function resolveExtenraBinPath(customBinPath = null) {
   return candidates[0];
 }
 
+function stripTrailingSlashes(raw) {
+  const str = String(raw || '');
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === str.length ? str : str.slice(0, end);
+}
+
 function buildUserscriptArgs({
   manifestPath = DEFAULT_MANIFEST_PATH,
   outDir,
@@ -60,7 +69,7 @@ function buildUserscriptArgs({
     args.push('--connect', host.trim());
   }
   if (updateBaseUrl) {
-    args.push('--update-base-url', String(updateBaseUrl).replace(/\/+$/, ''));
+    args.push('--update-base-url', stripTrailingSlashes(updateBaseUrl));
   }
   return { args, manifest, httpsHosts };
 }
@@ -71,7 +80,7 @@ function verifyUserscriptMetadata({
   manifest,
   updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
 }) {
-  const baseUrl = String(updateBaseUrl || '').replace(/\/+$/, '');
+  const baseUrl = stripTrailingSlashes(updateBaseUrl);
   const expectedMetaUrl = `${baseUrl}/${manifest.pluginId}.meta.js`;
   const expectedUserUrl = `${baseUrl}/${manifest.pluginId}.user.js`;
   const httpsHosts =
