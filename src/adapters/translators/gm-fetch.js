@@ -72,7 +72,7 @@ function createUserscriptFetch({
     const targetUrl = typeof url === 'string' ? url : String(url || '');
     if (!isHttpsUrl(targetUrl)) {
       if (typeof fallbackFetch === 'function') {
-        return fallbackFetch(url, init);
+        return fallbackFetch(targetUrl, init);
       }
       return Promise.reject(new Error('ERR_NON_HTTPS_WITHOUT_FALLBACK_FETCH'));
     }
