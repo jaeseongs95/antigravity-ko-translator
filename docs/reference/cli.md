@@ -44,7 +44,7 @@ The CLI runs explicitly without background daemons and never modifies `app.asar`
 | `manifestValidation` | object | `{ ok: boolean, reason?: string }` |
 | `addonHostInstalled` | boolean | Whether Extenra loader script is present |
 | `addonHostVersion` | string \| null | Detected Extenra host version |
-| `addonHostCompatible` | boolean | `true` when `addonHostVersion >= minHostVersion` (`3.3.0`) |
+| `addonHostCompatible` | boolean | `true` when `addonHostVersion >= minHostVersion` (`3.7.0`) |
 | `settings` | object \| null | Parsed `ko_translator_settings.json` when valid |
 | `settingsCorrupted` | boolean | `true` if `ko_translator_settings.json` fails strict validation |
 | `settingsError` | string \| null | Validation error message when `settingsCorrupted` is `true` |

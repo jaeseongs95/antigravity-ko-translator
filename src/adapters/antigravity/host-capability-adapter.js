@@ -362,24 +362,39 @@ function resolveHostManagedFetchRoute(targetUrl, v3Ctx, secretState) {
   throw new Error(parsedTarget.protocol === 'http:' ? 'ERR_NET_LOOPBACK_NOT_ALLOWED' : 'ERR_NET_HOST_NOT_ALLOWED');
 }
 
+function sanitizeRequestHeaders(rawHeaders) {
+  if (rawHeaders === undefined || rawHeaders === null) return null;
+  if (typeof rawHeaders !== 'object' || Array.isArray(rawHeaders)) {
+    throw new Error('ERR_INVALID_NET_HEADER');
+  }
+  const cleanHeaders = {};
+  for (const k of Object.keys(rawHeaders)) {
+    if (FORBIDDEN_KEYS.has(k.toLowerCase())) continue;
+    if (!HEADER_NAME_RE.test(k)) {
+      throw new Error('ERR_INVALID_NET_HEADER');
+    }
+    const rawVal = rawHeaders[k];
+    const strVal = rawVal === undefined || rawVal === null ? '' : String(rawVal);
+    if (/[\r\n\0]/.test(strVal)) {
+      throw new Error('ERR_INVALID_NET_HEADER');
+    }
+    Object.defineProperty(cleanHeaders, k, {
+      value: strVal,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return cleanHeaders;
+}
+
 function buildV3NetInit(opts, secretState) {
   const rawMethod = opts.method;
   const netInit = {
     method: typeof rawMethod === 'string' && rawMethod.trim() ? rawMethod.trim().toUpperCase() : 'GET',
   };
-  const rawHeaders = opts.headers;
-  if (rawHeaders && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)) {
-    const cleanHeaders = {};
-    for (const k of Object.keys(rawHeaders)) {
-      if (!FORBIDDEN_KEYS.has(k.toLowerCase())) {
-        Object.defineProperty(cleanHeaders, k, {
-          value: String(rawHeaders[k]),
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
-      }
-    }
+  const cleanHeaders = sanitizeRequestHeaders(opts.headers);
+  if (cleanHeaders) {
     netInit.headers = cleanHeaders;
   }
   if (secretState.requested && secretState.snapshot) {
@@ -399,27 +414,51 @@ function buildV3NetInit(opts, secretState) {
   return netInit;
 }
 
+function buildFallbackLoopbackInit(opts) {
+  const rawMethod = opts.method;
+  const out = {
+    method: typeof rawMethod === 'string' && rawMethod.trim() ? rawMethod.trim().toUpperCase() : 'GET',
+  };
+  const cleanHeaders = sanitizeRequestHeaders(opts.headers);
+  if (cleanHeaders) {
+    out.headers = cleanHeaders;
+  }
+  if (opts.body !== undefined && opts.body !== null) {
+    out.body = String(opts.body);
+  }
+  if (opts.signal && typeof opts.signal === 'object') {
+    out.signal = opts.signal;
+  }
+  if (typeof opts.credentials === 'string') {
+    out.credentials = opts.credentials;
+  }
+  if (typeof opts.redirect === 'string') {
+    out.redirect = opts.redirect;
+  }
+  return out;
+}
+
 function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = {}) {
   const v3Ctx = extractV3Context(hostCapability);
 
   return async function hostAwareFetch(url, init = {}) {
     const opts = init && typeof init === 'object' ? init : {};
+    const targetUrl = typeof url === 'string' ? url : String(url || '');
     const secretState = snapshotSecretHeaders(opts.secretHeaders);
     if (!v3Ctx || !v3Ctx.net || typeof v3Ctx.net.fetch !== 'function') {
       if (secretState.requested) {
         throw new Error('ERR_SECRETS_NET_BRIDGE_REQUIRED');
       }
       if (typeof fallbackFetch === 'function') {
-        return fallbackFetch(url, init);
+        return fallbackFetch(targetUrl, init);
       }
       throw new Error('ERR_NET_FETCH_FALLBACK_UNAVAILABLE');
     }
 
-    const targetUrl = typeof url === 'string' ? url : String(url || '');
     const route = resolveHostManagedFetchRoute(targetUrl, v3Ctx, secretState);
     if (route === 'fallback-loopback') {
       if (typeof fallbackFetch === 'function') {
-        return fallbackFetch(url, init);
+        return fallbackFetch(targetUrl, buildFallbackLoopbackInit(opts));
       }
       throw new Error('ERR_NET_LOOPBACK_NOT_ALLOWED');
     }
@@ -853,7 +892,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.4.0',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.4.1',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,

@@ -20,7 +20,7 @@ One- or two-sentence summary explaining the purpose of this release and whether 
 ## Upgrading & Breaking Changes
 > Omit this section if there are no breaking changes or manual upgrade steps.
 - **Required action**: Describe what users must update in configuration, CLI flags, or host version.
-- **Compatibility**: Requires `Extenra >= 3.3.0`.
+- **Compatibility**: Requires `Extenra >= 3.7.0`.
 
 ## What's Changed
 
@@ -43,7 +43,7 @@ One- or two-sentence summary explaining the purpose of this release and whether 
 - Fixed an issue where `<user-visible symptom>` occurred when `<condition>`.
 
 ## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
+- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.7.0` (`AddonManifest.v3`)
 - **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/vPREV...vX.Y.Z`
 
 ---
@@ -61,7 +61,7 @@ One- or two-sentence summary explaining the purpose of this release and whether 
 ## 업그레이드 안내 및 호환성 변경
 > 호환성 변경이나 수동 업그레이드 절차가 없다면 이 섹션을 생략합니다.
 - **필수 조치**: 업그레이드 시 변경해야 할 설정, CLI 옵션 또는 설치 절차를 안내합니다.
-- **호환성**: `Extenra 3.3.0 이상` 필요.
+- **호환성**: `Extenra 3.7.0 이상` 필요.
 
 ## 상세 변경 내역
 
@@ -84,5 +84,5 @@ One- or two-sentence summary explaining the purpose of this release and whether 
 - `<조건>`에서 `<사용자 체감 증상>`이 발생하던 문제를 수정했습니다.
 
 ## 호환성 및 전체 변경 이력
-- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Extenra 3.3.0 이상` (`AddonManifest.v3`)
+- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Extenra 3.7.0 이상` (`AddonManifest.v3`)
 - **전체 변경 비교**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/vPREV...vX.Y.Z`
