@@ -294,14 +294,41 @@ function shouldUseV3NetFetch(rawUrl, v3Ctx, init = null, preSnapshotted = null) 
   }
   const secretState =
     preSnapshotted || snapshotSecretHeaders(init && typeof init === 'object' ? init.secretHeaders : undefined);
-  if (parsed.protocol === 'https:') {
-    if (secretState.requested) {
-      return Boolean(caps.hasNetHttps && areSecretHeadersAllowedForUrl(parsed, rawUrl, secretState));
+  if (secretState.requested) {
+    if (!areSecretHeadersAllowedForUrl(parsed, rawUrl, secretState)) {
+      return false;
     }
+    if (typeof v3Ctx.net.canFetch === 'function') {
+      try {
+        const check = v3Ctx.net.canFetch(String(rawUrl || ''));
+        return Boolean(
+          check &&
+            (check.allowed || (check.requiresUserApproval && caps.hasNetHttps))
+        );
+      } catch (_err) {
+        return false;
+      }
+    }
+    return Boolean(caps.hasNetHttps);
+  }
+  if (typeof v3Ctx.net.canFetch === 'function') {
+    try {
+      const check = v3Ctx.net.canFetch(String(rawUrl || ''));
+      if (parsed.protocol === 'https:') {
+        return Boolean(check && check.allowed && caps.hasNetHttps);
+      }
+      if (parsed.protocol === 'http:') {
+        return Boolean(check && check.allowed && caps.hasLocalLoopback && isAllowedLoopbackPortUrl(parsed));
+      }
+      return false;
+    } catch (_err) {
+      return false;
+    }
+  }
+  if (parsed.protocol === 'https:') {
     return Boolean(caps.hasNetHttps && ALLOWED_NET_HTTPS_HOSTS.has(parsed.hostname.toLowerCase()));
   }
   if (parsed.protocol === 'http:') {
-    if (secretState.requested) return false;
     if (!caps.hasLocalLoopback) return false;
     return isAllowedLoopbackPortUrl(parsed);
   }
@@ -366,6 +393,9 @@ function buildV3NetInit(opts, secretState) {
   if (Number.isFinite(rawTimeout) && rawTimeout > 0) {
     netInit.timeoutMs = Math.floor(rawTimeout);
   }
+  if (opts.signal && typeof opts.signal === 'object') {
+    netInit.signal = opts.signal;
+  }
   return netInit;
 }
 
@@ -419,6 +449,10 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
       const res = hasAbortSignal ? await Promise.race([fetchPromise, abortPromise]) : await fetchPromise;
       if (aborted) throw makeAbortError();
 
+      if (res && (res.aborted === true || res.reason === 'ERR_NET_ABORTED')) {
+        throw makeAbortError();
+      }
+
       if (!res || (res.ok === false && !res.status && res.reason)) {
         throw new Error((res && res.reason) || 'ERR_NET_FETCH_FAILED');
       }
@@ -431,9 +465,15 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
         status,
         statusText,
         async text() {
+          if (typeof res.text === 'function') {
+            return res.text();
+          }
           return bodyText;
         },
         async json() {
+          if (typeof res.json === 'function') {
+            return res.json();
+          }
           return JSON.parse(bodyText);
         },
       };
@@ -451,6 +491,7 @@ function createV3StorageSettingsBridge(v3Ctx) {
   const listeners = new Set();
   let revision = 1;
   let saveSeq = 0;
+  let lastStoredValue = undefined;
   let currentData = buildDefaultSettings();
   let currentSnap = Object.freeze({
     status: 'ok',
@@ -488,7 +529,9 @@ function createV3StorageSettingsBridge(v3Ctx) {
     const seqAtStart = saveSeq;
     Promise.resolve(storage.get(V3_SETTINGS_STORAGE_KEY))
       .then((stored) => {
-        if (saveSeq !== seqAtStart || !stored) return;
+        if (saveSeq !== seqAtStart) return;
+        lastStoredValue = stored;
+        if (!stored) return;
         const sanitized = sanitizeStoredSettings(stored, currentData);
         if (!sanitized) return;
         currentData = sanitized;
@@ -500,7 +543,9 @@ function createV3StorageSettingsBridge(v3Ctx) {
     if (typeof storage.onDidChange === 'function') {
       try {
         storageUnsub = storage.onDidChange((ev) => {
-          if (!ev || ev.key !== V3_SETTINGS_STORAGE_KEY || !ev.newValue) return;
+          if (!ev || ev.key !== V3_SETTINGS_STORAGE_KEY) return;
+          lastStoredValue = ev.newValue;
+          if (!ev.newValue) return;
           const sanitized = sanitizeStoredSettings(ev.newValue, currentData);
           if (!sanitized) return;
           currentData = sanitized;
@@ -509,6 +554,35 @@ function createV3StorageSettingsBridge(v3Ctx) {
         });
       } catch (_err) {}
     }
+  }
+
+  async function persistMergedSettings(initialMerged, nextData) {
+    if (!storage) return initialMerged;
+    if (typeof storage.compareAndSet === 'function') {
+      try {
+        await storage.compareAndSet(V3_SETTINGS_STORAGE_KEY, lastStoredValue, initialMerged);
+        lastStoredValue = initialMerged;
+        return initialMerged;
+      } catch (err) {
+        if (!err || err.message !== 'ERR_STORAGE_CONFLICT') {
+          throw err;
+        }
+        const latestRaw = await storage.get(V3_SETTINGS_STORAGE_KEY);
+        const latestBase = (latestRaw && sanitizeStoredSettings(latestRaw, currentData)) || currentData;
+        const retriedMerged = sanitizeStoredSettings({ ...latestBase, ...nextData }, latestBase);
+        if (!retriedMerged) {
+          throw new Error('ERR_SETTINGS_INVALID_JSON');
+        }
+        await storage.compareAndSet(V3_SETTINGS_STORAGE_KEY, latestRaw, retriedMerged);
+        lastStoredValue = retriedMerged;
+        return retriedMerged;
+      }
+    }
+    if (typeof storage.set === 'function') {
+      await storage.set(V3_SETTINGS_STORAGE_KEY, initialMerged);
+      lastStoredValue = initialMerged;
+    }
+    return initialMerged;
   }
 
   return {
@@ -526,23 +600,22 @@ function createV3StorageSettingsBridge(v3Ctx) {
       if (!nextData || typeof nextData !== 'object' || Array.isArray(nextData)) {
         return Object.freeze({ ok: false, reason: 'ERR_SETTINGS_MUST_BE_OBJECT', snapshot: null });
       }
-      const merged = sanitizeStoredSettings({ ...currentData, ...nextData }, currentData);
-      if (!merged) {
+      const initialMerged = sanitizeStoredSettings({ ...currentData, ...nextData }, currentData);
+      if (!initialMerged) {
         return Object.freeze({ ok: false, reason: 'ERR_SETTINGS_INVALID_JSON', snapshot: null });
       }
       saveSeq += 1;
-      if (storage && typeof storage.set === 'function') {
-        try {
-          await storage.set(V3_SETTINGS_STORAGE_KEY, merged);
-        } catch (err) {
-          return Object.freeze({
-            ok: false,
-            reason: (err && err.message) || 'ERR_SETTINGS_WRITE_FAILED',
-            snapshot: null,
-          });
-        }
+      let persisted = initialMerged;
+      try {
+        persisted = await persistMergedSettings(initialMerged, nextData);
+      } catch (err) {
+        return Object.freeze({
+          ok: false,
+          reason: (err && err.message) || 'ERR_SETTINGS_WRITE_FAILED',
+          snapshot: null,
+        });
       }
-      currentData = merged;
+      currentData = persisted;
       revision += 1;
       const snap = makeFrozenSnap(currentData, revision);
       emitSnapshot(snap);
@@ -570,6 +643,7 @@ function createSecretsFacade(v3Ctx) {
       has: async () => false,
       delete: async () => false,
       keys: async () => [],
+      onDidChange: () => () => {},
     });
   }
   return Object.freeze({
@@ -586,7 +660,69 @@ function createSecretsFacade(v3Ctx) {
     has: (key) => Promise.resolve(s.has(key)),
     delete: (key) => Promise.resolve(s.delete(key)),
     keys: () => (typeof s.keys === 'function' ? Promise.resolve(s.keys()) : Promise.resolve([])),
+    onDidChange: (cb) => (typeof s.onDidChange === 'function' && typeof cb === 'function' ? s.onDidChange(cb) : () => {}),
   });
+}
+
+function createLifecycleFacade(v3Ctx) {
+  const lc = v3Ctx && v3Ctx.lifecycle && typeof v3Ctx.lifecycle === 'object' ? v3Ctx.lifecycle : null;
+  if (!lc) return null;
+  return Object.freeze({
+    signal: lc.signal && typeof lc.signal === 'object' ? lc.signal : null,
+    isVisible: () => {
+      try {
+        return typeof lc.isVisible === 'boolean' ? lc.isVisible : true;
+      } catch (_err) {
+        return true;
+      }
+    },
+    onVisibilityChange:
+      typeof lc.onVisibilityChange === 'function' ? (cb) => lc.onVisibilityChange(cb) : null,
+    whenDomReady:
+      typeof lc.whenDomReady === 'function' ? () => lc.whenDomReady() : null,
+    setTimeout:
+      typeof lc.setTimeout === 'function' ? (fn, delayMs) => lc.setTimeout(fn, delayMs) : null,
+    clearTimeout:
+      typeof lc.clearTimeout === 'function' ? (id) => lc.clearTimeout(id) : null,
+    setInterval:
+      typeof lc.setInterval === 'function' ? (fn, intervalMs) => lc.setInterval(fn, intervalMs) : null,
+    clearInterval:
+      typeof lc.clearInterval === 'function' ? (id) => lc.clearInterval(id) : null,
+  });
+}
+
+function createDomCapabilityMethods(v3Ctx) {
+  const domApi = v3Ctx && v3Ctx.dom && typeof v3Ctx.dom === 'object' ? v3Ctx.dom : null;
+  return {
+    getNoTranslateSelector() {
+      if (domApi && typeof domApi.getNoTranslateSelector === 'function') {
+        try {
+          return domApi.getNoTranslateSelector();
+        } catch (_err) {}
+      }
+      return null;
+    },
+    observeMutations(targetOrSelector, callback, opts) {
+      if (domApi && typeof domApi.observeMutations === 'function') {
+        return domApi.observeMutations(targetOrSelector, callback, opts);
+      }
+      return null;
+    },
+    queryAnchor(anchorKey) {
+      if (domApi && typeof domApi.queryAnchor === 'function') {
+        try {
+          return domApi.queryAnchor(anchorKey);
+        } catch (_err) {}
+      }
+      return null;
+    },
+    isElementInsideIgnored(nodeOrEvent, opts) {
+      if (domApi && typeof domApi.isElementInsideIgnored === 'function') {
+        return domApi.isElementInsideIgnored(nodeOrEvent, opts);
+      }
+      return false;
+    },
+  };
 }
 
 function createHostCapabilityAdapter(rawHostCapability) {
@@ -600,6 +736,15 @@ function createHostCapabilityAdapter(rawHostCapability) {
   const v3Ctx = extractV3Context(rawHostCapability);
   const pureV3 = isAddonContextV3(rawHostCapability);
   const secretsFacade = createSecretsFacade(v3Ctx);
+  const lifecycleFacade = createLifecycleFacade(v3Ctx);
+  const domMethods = createDomCapabilityMethods(v3Ctx);
+  const hostVersion =
+    v3Ctx && v3Ctx.env && typeof v3Ctx.env.hostVersion === 'string'
+      ? v3Ctx.env.hostVersion
+      : typeof rawHostCapability.hostVersion === 'string'
+        ? rawHostCapability.hostVersion
+        : null;
+  const hostStorage = v3Ctx && v3Ctx.storage && typeof v3Ctx.storage === 'object' ? v3Ctx.storage : null;
   const surface =
     v3Ctx && v3Ctx.env && typeof v3Ctx.env.surface === 'string'
       ? v3Ctx.env.surface
@@ -614,9 +759,24 @@ function createHostCapabilityAdapter(rawHostCapability) {
       __isHostCapabilityAdapter: true,
       v3: v3Ctx,
       surface,
+      hostVersion,
       isV3: Boolean(v3Ctx),
       isPureV3: false,
       secrets: rawHostCapability.secrets || secretsFacade,
+      lifecycle: rawHostCapability.lifecycle || lifecycleFacade,
+      hostStorage: rawHostCapability.hostStorage || hostStorage,
+      getNoTranslateSelector:
+        typeof rawHostCapability.getNoTranslateSelector === 'function'
+          ? rawHostCapability.getNoTranslateSelector
+          : domMethods.getNoTranslateSelector,
+      observeMutations:
+        typeof rawHostCapability.observeMutations === 'function'
+          ? rawHostCapability.observeMutations
+          : domMethods.observeMutations,
+      queryAnchor:
+        typeof rawHostCapability.queryAnchor === 'function'
+          ? rawHostCapability.queryAnchor
+          : domMethods.queryAnchor,
     });
   }
 
@@ -642,12 +802,15 @@ function createHostCapabilityAdapter(rawHostCapability) {
     isPureV3: true,
     v3: rawHostCapability,
     surface,
+    hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.2.12',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.3.0',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
+    lifecycle: lifecycleFacade,
+    hostStorage,
     getSettings() {
       if (nativeSettingsBridge) return nativeSettingsBridge.get();
       return fallbackStorageBridge.getSettings();
@@ -668,12 +831,10 @@ function createHostCapabilityAdapter(rawHostCapability) {
     removeStyle(styleId) {
       return rawHostCapability.ui.removeStyle(styleId);
     },
-    isElementInsideIgnored(nodeOrEvent, opts) {
-      if (rawHostCapability.dom && typeof rawHostCapability.dom.isElementInsideIgnored === 'function') {
-        return rawHostCapability.dom.isElementInsideIgnored(nodeOrEvent, opts);
-      }
-      return false;
-    },
+    getNoTranslateSelector: domMethods.getNoTranslateSelector,
+    observeMutations: domMethods.observeMutations,
+    queryAnchor: domMethods.queryAnchor,
+    isElementInsideIgnored: domMethods.isElementInsideIgnored,
     onDispose(fn) {
       return rawHostCapability.lifecycle.onDispose(fn);
     },

@@ -41,6 +41,7 @@ const ANTIGRAVITY_SELECTORS = Object.freeze({
     '[data-testid="subagent-tab-conversation"]',
     '[data-testid="side-question-tab-conversation"]',
   ]),
+  conversationAnchorKey: 'conversation-view',
   mountedTurn:
     'button[data-testid="worked-for-collapsible"], button[data-testid="thinking-collapsible-trigger"], [data-testid="user-message-bubble"]',
   fastPassRoots:

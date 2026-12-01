@@ -25,7 +25,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: jaeseongs95/extenra
-          ref: c20c76b54a6a13fd04c1333b59c45da7c4ca8e6d # main (Extenra v3.3.12)
+          ref: 0556a16e9eb031efae58d7f94f58ba9d14c11389 # main (Extenra v3.5.0)
           path: extenra
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:

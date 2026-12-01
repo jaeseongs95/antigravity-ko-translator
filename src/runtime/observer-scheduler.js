@@ -12,6 +12,7 @@ const DEFAULT_SELECTORS = Object.freeze({
   triggerLabelClass: '',
   conversationViews: '',
   conversationViewFallbackList: Object.freeze([]),
+  conversationAnchorKey: '',
   mountedTurn: '',
   fastPassRoots: '',
   cascadeIdAttr: '',
@@ -35,6 +36,15 @@ function createObserverScheduler({
   thinkingTranslator = null,
   selectors = null,
   isHostIgnoredElement = null,
+  observeMutations = null,
+  whenDomReady = null,
+  queryAnchor = null,
+  isVisible = null,
+  onVisibilityChange = null,
+  setTimeoutFn = null,
+  clearTimeoutFn = null,
+  setIntervalFn = null,
+  clearIntervalFn = null,
   isEnabled = () => true,
   isTranslateThinkingEnabled = () => true,
   isTranslateStaticUiEnabled = () => true,
@@ -51,24 +61,43 @@ function createObserverScheduler({
     typeof scanIntervalMs === 'number' && Number.isFinite(scanIntervalMs) ? scanIntervalMs : periodicIntervalMs;
 
   const setTimer =
-    win && typeof win.setTimeout === 'function' ? win.setTimeout.bind(win) : setTimeout;
+    typeof setTimeoutFn === 'function'
+      ? setTimeoutFn
+      : win && typeof win.setTimeout === 'function'
+        ? win.setTimeout.bind(win)
+        : setTimeout;
   const clearTimer =
-    win && typeof win.clearTimeout === 'function' ? win.clearTimeout.bind(win) : clearTimeout;
+    typeof clearTimeoutFn === 'function'
+      ? clearTimeoutFn
+      : win && typeof win.clearTimeout === 'function'
+        ? win.clearTimeout.bind(win)
+        : clearTimeout;
   const setPeriodic =
-    win && typeof win.setInterval === 'function' ? win.setInterval.bind(win) : setInterval;
+    typeof setIntervalFn === 'function'
+      ? setIntervalFn
+      : win && typeof win.setInterval === 'function'
+        ? win.setInterval.bind(win)
+        : setInterval;
   const clearPeriodic =
-    win && typeof win.clearInterval === 'function' ? win.clearInterval.bind(win) : clearInterval;
+    typeof clearIntervalFn === 'function'
+      ? clearIntervalFn
+      : win && typeof win.clearInterval === 'function'
+        ? win.clearInterval.bind(win)
+        : clearInterval;
 
   let disposed = false;
   let running = false;
+  let waitingForDomReady = false;
   let inFastScan = false;
   let fastScanMicrotaskScheduled = false;
   let fullScanTimer = null;
   let periodicTimer = null;
+  let unsubVisibility = null;
   let lastObservedCascadeId = null;
   let sessionSwitchFreezeTimer = null;
   let sessionSwitchFreezeUntil = 0;
   let observer = null;
+  let hostManagedObserver = false;
 
   function reportError(err) {
     if (typeof onError === 'function') {
@@ -86,10 +115,21 @@ function createObserverScheduler({
     }
   }
 
+  function runWithPausedObserver(fn) {
+    if (observer && typeof observer.pauseWhile === 'function') {
+      return observer.pauseWhile(fn);
+    }
+    try {
+      return fn();
+    } finally {
+      drainObserverRecords();
+    }
+  }
+
   function queryConversationViews() {
-    if (!doc || !sel.conversationViews) return [];
+    if (!doc) return [];
     const views =
-      typeof doc.querySelectorAll === 'function'
+      sel.conversationViews && typeof doc.querySelectorAll === 'function'
         ? Array.from(doc.querySelectorAll(sel.conversationViews))
         : [];
     if (views.length === 0 && typeof doc.querySelector === 'function' && Array.isArray(sel.conversationViewFallbackList)) {
@@ -100,6 +140,14 @@ function createObserverScheduler({
           break;
         }
       }
+    }
+    if (views.length === 0 && typeof queryAnchor === 'function' && sel.conversationAnchorKey) {
+      try {
+        const anchored = queryAnchor(sel.conversationAnchorKey);
+        if (anchored) {
+          views.push(anchored);
+        }
+      } catch (_err) {}
     }
     return views;
   }
@@ -230,28 +278,33 @@ function createObserverScheduler({
     guardSessionSwitchTransitions();
     inFastScan = true;
     try {
-      if (typeof onEnsureStyle === 'function') {
-        onEnsureStyle();
-      }
-      if (triggerController) {
-        triggerController.scanTriggerButtonsSync(false);
-      }
-      if (uiLocalizer && isTranslateStaticUiEnabled()) {
-        if (sel.fastPassRoots && typeof doc.querySelectorAll === 'function') {
-          doc
-            .querySelectorAll(sel.fastPassRoots)
-            .forEach((convEl) => uiLocalizer.localizeStaticUiInRoot(convEl, observer));
-        } else {
-          const fallbackViews = queryConversationViews();
-          if (fallbackViews.length > 0) {
-            fallbackViews.forEach((convEl) => uiLocalizer.localizeStaticUiInRoot(convEl, observer));
+      runWithPausedObserver(() => {
+        if (typeof onEnsureStyle === 'function') {
+          onEnsureStyle();
+        }
+        if (triggerController) {
+          triggerController.scanTriggerButtonsSync(false);
+        }
+        if (uiLocalizer && isTranslateStaticUiEnabled()) {
+          if (sel.fastPassRoots && typeof doc.querySelectorAll === 'function') {
+            const roots = Array.from(doc.querySelectorAll(sel.fastPassRoots));
+            if (roots.length > 0) {
+              roots.forEach((convEl) => uiLocalizer.localizeStaticUiInRoot(convEl, observer));
+            } else {
+              const fallbackViews = queryConversationViews();
+              fallbackViews.forEach((convEl) => uiLocalizer.localizeStaticUiInRoot(convEl, observer));
+            }
+          } else {
+            const fallbackViews = queryConversationViews();
+            if (fallbackViews.length > 0) {
+              fallbackViews.forEach((convEl) => uiLocalizer.localizeStaticUiInRoot(convEl, observer));
+            }
           }
         }
-      }
-      if (thinkingTranslator && isTranslateThinkingEnabled()) {
-        thinkingTranslator.scanThoughtBlocks({ skipTriggerScan: Boolean(triggerController) });
-      }
-      drainObserverRecords();
+        if (thinkingTranslator && isTranslateThinkingEnabled()) {
+          thinkingTranslator.scanThoughtBlocks({ skipTriggerScan: Boolean(triggerController) });
+        }
+      });
     } catch (err) {
       reportError(err);
     } finally {
@@ -262,20 +315,21 @@ function createObserverScheduler({
   function scanAll() {
     if (disposed || !doc || !isEnabled()) return;
     try {
-      if (typeof onScanAll === 'function') {
-        onScanAll(observer);
-      } else {
-        if (typeof onEnsureStyle === 'function') onEnsureStyle();
-        if (triggerController) triggerController.scanTriggerButtonsSync(false);
-        const root = doc.body || doc.documentElement;
-        if (root && uiLocalizer && isTranslateStaticUiEnabled()) {
-          uiLocalizer.localizeStaticUiInRoot(root, observer);
+      runWithPausedObserver(() => {
+        if (typeof onScanAll === 'function') {
+          onScanAll(observer);
+        } else {
+          if (typeof onEnsureStyle === 'function') onEnsureStyle();
+          if (triggerController) triggerController.scanTriggerButtonsSync(false);
+          const root = doc.body || doc.documentElement;
+          if (root && uiLocalizer && isTranslateStaticUiEnabled()) {
+            uiLocalizer.localizeStaticUiInRoot(root, observer);
+          }
+          if (thinkingTranslator && isTranslateThinkingEnabled()) {
+            thinkingTranslator.scanThoughtBlocks({ skipTriggerScan: Boolean(triggerController) });
+          }
         }
-        if (thinkingTranslator && isTranslateThinkingEnabled()) {
-          thinkingTranslator.scanThoughtBlocks({ skipTriggerScan: Boolean(triggerController) });
-        }
-      }
-      drainObserverRecords();
+      });
     } catch (err) {
       reportError(err);
     }
@@ -320,89 +374,159 @@ function createObserverScheduler({
     return Boolean(sel.triggerLabelClass && el && el.classList && el.classList.contains(sel.triggerLabelClass));
   }
 
-  function createMutationObserver() {
-    const ObsCtor = (win && win.MutationObserver) || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
-    if (typeof ObsCtor !== 'function') return null;
-    return new ObsCtor((mutations) => {
-      if (disposed || !running || !isEnabled()) return;
-      for (const m of mutations) {
+  function handleMutations(mutations) {
+    if (disposed || !running || !isEnabled()) return;
+    for (const m of mutations) {
+      if (
+        m.type === 'childList' &&
+        ((m.addedNodes && m.addedNodes.length > 0) || (m.removedNodes && m.removedNodes.length > 0))
+      ) {
+        const tEl = m.target && m.target.nodeType === 1 ? m.target : m.target && m.target.parentElement;
+        if (tEl && (isIgnoredSubtree(tEl) || isTriggerLabelElement(tEl))) {
+          continue;
+        }
+        scheduleCoalescedScan();
+        return;
+      }
+      if (m.type === 'characterData' && m.target) {
+        const parent = m.target.parentElement;
         if (
-          m.type === 'childList' &&
-          ((m.addedNodes && m.addedNodes.length > 0) || (m.removedNodes && m.removedNodes.length > 0))
+          parent &&
+          !isTriggerLabelElement(parent) &&
+          !isIgnoredSubtree(parent) &&
+          m.target[sel.appliedTextProp] !== String(m.target.nodeValue || '').trim()
         ) {
-          const tEl = m.target && m.target.nodeType === 1 ? m.target : m.target && m.target.parentElement;
-          if (tEl && (isIgnoredSubtree(tEl) || isTriggerLabelElement(tEl))) {
+          scheduleCoalescedScan();
+          return;
+        }
+      }
+      if (m.type === 'attributes' && m.target && typeof m.target.closest === 'function') {
+        if (isIgnoredSubtree(m.target)) {
+          continue;
+        }
+        if (sel.cascadeIdAttr && m.attributeName === sel.cascadeIdAttr) {
+          guardSessionSwitchTransitions();
+          scheduleCoalescedScan();
+          return;
+        }
+        if (m.attributeName === 'aria-expanded') {
+          if (
+            m.target[sel.programmaticClickProp] ||
+            (sel.autoExpandedAttr &&
+              typeof m.target.getAttribute === 'function' &&
+              m.target.getAttribute(sel.autoExpandedAttr) === '1' &&
+              m.target.getAttribute('aria-expanded') === 'true')
+          ) {
             continue;
           }
           scheduleCoalescedScan();
           return;
         }
-        if (m.type === 'characterData' && m.target) {
-          const parent = m.target.parentElement;
-          if (
-            parent &&
-            !isTriggerLabelElement(parent) &&
-            !isIgnoredSubtree(parent) &&
-            m.target[sel.appliedTextProp] !== String(m.target.nodeValue || '').trim()
-          ) {
-            scheduleCoalescedScan();
-            return;
-          }
-        }
-        if (m.type === 'attributes' && m.target && typeof m.target.closest === 'function') {
-          if (isIgnoredSubtree(m.target)) {
-            continue;
-          }
-          if (sel.cascadeIdAttr && m.attributeName === sel.cascadeIdAttr) {
-            guardSessionSwitchTransitions();
-            scheduleCoalescedScan();
-            return;
-          }
-          if (m.attributeName === 'aria-expanded') {
-            if (
-              m.target[sel.programmaticClickProp] ||
-              (sel.autoExpandedAttr &&
-                typeof m.target.getAttribute === 'function' &&
-                m.target.getAttribute(sel.autoExpandedAttr) === '1' &&
-                m.target.getAttribute('aria-expanded') === 'true')
-            ) {
-              continue;
-            }
-            scheduleCoalescedScan();
-            return;
-          }
-          if (
-            m.attributeName === 'class' &&
-            sel.origLabelAttr &&
-            typeof m.target.getAttribute === 'function' &&
-            m.target.getAttribute(sel.origLabelAttr) === '1'
-          ) {
-            scheduleCoalescedScan();
-            return;
-          }
+        if (
+          m.attributeName === 'class' &&
+          sel.origLabelAttr &&
+          typeof m.target.getAttribute === 'function' &&
+          m.target.getAttribute(sel.origLabelAttr) === '1'
+        ) {
+          scheduleCoalescedScan();
+          return;
         }
       }
-    });
+    }
+  }
+
+  function createMutationObserver() {
+    const ObsCtor = (win && win.MutationObserver) || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
+    if (typeof ObsCtor !== 'function') return null;
+    return new ObsCtor(handleMutations);
+  }
+
+  function startPeriodicScan() {
+    if (disposed || !running || periodicTimer || effectiveIntervalMs <= 0) return;
+    periodicTimer = setPeriodic(scanAll, effectiveIntervalMs);
+  }
+
+  function stopPeriodicScan() {
+    if (periodicTimer) {
+      clearPeriodic(periodicTimer);
+      periodicTimer = null;
+    }
+  }
+
+  function checkIsDocumentVisible() {
+    if (typeof isVisible === 'function') {
+      try {
+        return Boolean(isVisible());
+      } catch (_err) {}
+    }
+    return doc ? !doc.hidden : true;
   }
 
   function start() {
     if (disposed || running || !doc) return;
     const root = doc.body || doc.documentElement;
-    if (!root) {
-      if (win && disposables && typeof disposables.registerEvent === 'function') {
-        disposables.registerEvent(win, 'DOMContentLoaded', start, { once: true });
+    if (!root || doc.readyState === 'loading') {
+      if (waitingForDomReady) return;
+      waitingForDomReady = true;
+      if (typeof whenDomReady === 'function') {
+        Promise.resolve(whenDomReady())
+          .then((ready) => {
+            const wasWaiting = waitingForDomReady;
+            waitingForDomReady = false;
+            if (ready && wasWaiting && !disposed && !running) {
+              start();
+            }
+          })
+          .catch(() => {
+            waitingForDomReady = false;
+          });
+      } else if (win && disposables && typeof disposables.registerEvent === 'function') {
+        disposables.registerEvent(
+          win,
+          'DOMContentLoaded',
+          () => {
+            waitingForDomReady = false;
+            start();
+          },
+          { once: true }
+        );
+      } else {
+        waitingForDomReady = false;
       }
       return;
     }
+    waitingForDomReady = false;
     running = true;
+    const attributeFilter = ['aria-expanded', 'class'];
+    if (sel.cascadeIdAttr && !attributeFilter.includes(sel.cascadeIdAttr)) {
+      attributeFilter.push(sel.cascadeIdAttr);
+    }
+    const obsOpts = {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter,
+      debounceMs: 0,
+      ignoreHostOwned: true,
+    };
+    if (typeof observeMutations === 'function') {
+      try {
+        const hostHandle = observeMutations(root, handleMutations, obsOpts);
+        if (hostHandle && typeof hostHandle === 'object') {
+          observer = hostHandle;
+          hostManagedObserver = true;
+        }
+      } catch (_err) {
+        observer = null;
+        hostManagedObserver = false;
+      }
+    }
     if (!observer) {
       observer = createMutationObserver();
+      hostManagedObserver = false;
     }
-    if (observer && typeof observer.observe === 'function') {
-      const attributeFilter = ['aria-expanded', 'class'];
-      if (sel.cascadeIdAttr && !attributeFilter.includes(sel.cascadeIdAttr)) {
-        attributeFilter.push(sel.cascadeIdAttr);
-      }
+    if (!hostManagedObserver && observer && typeof observer.observe === 'function') {
       observer.observe(root, {
         childList: true,
         subtree: true,
@@ -411,9 +535,26 @@ function createObserverScheduler({
         attributeFilter,
       });
     }
+    if (typeof onVisibilityChange === 'function' && !unsubVisibility) {
+      try {
+        const unsub = onVisibilityChange((ev) => {
+          if (disposed || !running || !ev) return;
+          // Never pause periodic scans on window blur; pause ONLY when document is actually hidden (visible === false).
+          if (ev.reason === 'blur') return;
+          if (ev.visible === false) {
+            stopPeriodicScan();
+          } else if (ev.visible === true) {
+            startPeriodicScan();
+          }
+        });
+        if (typeof unsub === 'function') {
+          unsubVisibility = unsub;
+        }
+      } catch (_err) {}
+    }
     scanAll();
-    if (!periodicTimer && effectiveIntervalMs > 0) {
-      periodicTimer = setPeriodic(scanAll, effectiveIntervalMs);
+    if (checkIsDocumentVisible()) {
+      startPeriodicScan();
     }
   }
 
@@ -445,6 +586,7 @@ function createObserverScheduler({
 
   function stop() {
     running = false;
+    waitingForDomReady = false;
     if (fullScanTimer) {
       clearTimer(fullScanTimer);
       fullScanTimer = null;
@@ -455,14 +597,21 @@ function createObserverScheduler({
       sessionSwitchFreezeUntil = 0;
     }
     clearSessionSwitchGuards();
-    if (periodicTimer) {
-      clearPeriodic(periodicTimer);
-      periodicTimer = null;
+    stopPeriodicScan();
+    if (typeof unsubVisibility === 'function') {
+      try {
+        unsubVisibility();
+      } catch (_err) {}
+      unsubVisibility = null;
     }
     if (observer && typeof observer.disconnect === 'function') {
       try {
         observer.disconnect();
       } catch (_err) {}
+    }
+    if (hostManagedObserver) {
+      observer = null;
+      hostManagedObserver = false;
     }
   }
 
