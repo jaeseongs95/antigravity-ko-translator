@@ -1,6 +1,6 @@
 {
   "name": "antigravity-ko-translator",
-  "version": "3.4.2",
+  "version": "3.4.3",
   "description": "Antigravity Korean Thinking & Static UI Translator for Desktop & Remote Web (Extenra AddonManifest.v3 API-First Plugin + Cloud API via ctx.secrets + Live Vendor /models + Slide-Switch Quick Settings + Public HTTPS Userscript).",
   "private": true,
   "scripts": {

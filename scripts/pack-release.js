@@ -21,6 +21,16 @@ const crypto = require('node:crypto');
 const { buildBundle } = require('./build');
 const { buildUserscript, DEFAULT_UPDATE_BASE_URL } = require('./build-userscript');
 const { validateAddonManifestContract } = require('../host/addon-registry');
+const {
+  WINDOWS_RESERVED_NAME_RE,
+  lstatNoFollow,
+  assertSafeLocalPath,
+  assertSafeExistingDirectory,
+  ensureSafeDirectorySync,
+  assertSafeOutputFilePath,
+  readRegularFileNoSymlink,
+  writeRegularFileNoSymlink,
+} = require('./fs-safety');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const RELEASE_ARCHIVE_PREFIX = 'antigravity-ko-translator';
@@ -34,19 +44,9 @@ const STATIC_ROOT_FILES = Object.freeze([
   'plugin.json',
 ]);
 const STATIC_DIRS = Object.freeze(['host', 'scripts', 'skills']);
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 
 function sha256Hex(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
-}
-
-function lstatNoFollow(filePath) {
-  try {
-    return fs.lstatSync(filePath);
-  } catch (err) {
-    if (err && err.code === 'ENOENT') return null;
-    throw err;
-  }
 }
 
 function assertSafeRelativeEntryPath(relPath) {
@@ -112,15 +112,16 @@ function buildDeterministicTarGz(entries) {
     }
   }
   chunks.push(Buffer.alloc(1024, 0));
-  return zlib.gzipSync(Buffer.concat(chunks), { level: 9 });
-}
-
-function readRegularFileNoSymlink(filePath) {
-  const st = lstatNoFollow(filePath);
-  if (!st || st.isSymbolicLink() || !st.isFile()) {
-    throw new Error(`ERR_RELEASE_NON_REGULAR_OR_MISSING:${filePath}`);
+  const gz = zlib.gzipSync(Buffer.concat(chunks), { level: 9 });
+  // RFC 1952: pin GZIP header MTIME (bytes 4..7 = 0) and OS byte (byte 9 = 0x03 Unix) for cross-OS determinism.
+  if (gz.length >= 10 && gz[0] === 0x1f && gz[1] === 0x8b) {
+    gz[4] = 0;
+    gz[5] = 0;
+    gz[6] = 0;
+    gz[7] = 0;
+    gz[9] = 0x03;
   }
-  return fs.readFileSync(filePath);
+  return gz;
 }
 
 function collectDirectoryEntries(baseRoot, relDir, rootPrefix, out) {
@@ -204,8 +205,11 @@ function packRelease({
   if (!outDir || typeof outDir !== 'string') {
     throw new Error('ERR_MISSING_OUT_DIR');
   }
-  const resolvedRoot = path.resolve(repoRoot);
-  const resolvedOutDir = path.resolve(outDir);
+  const resolvedRoot = assertSafeExistingDirectory(repoRoot, { label: 'repoRoot' });
+  assertSafeLocalPath(outDir, { label: 'outDir' });
+  if (extenraBinPath !== null && extenraBinPath !== undefined) {
+    assertSafeLocalPath(extenraBinPath, { label: 'extenraBinPath' });
+  }
 
   if (verifyBundle && resolvedRoot === REPO_ROOT) {
     buildBundle({ checkOnly: true });
@@ -225,7 +229,12 @@ function packRelease({
     throw new Error(`ERR_RELEASE_MANIFEST_INVALID:${manifestCheck.reason}`);
   }
 
-  fs.mkdirSync(resolvedOutDir, { recursive: true });
+  const resolvedOutDir = ensureSafeDirectorySync(outDir, { label: 'outDir' });
+
+  const rootPrefix = `${RELEASE_ARCHIVE_PREFIX}-v${version}`;
+  const tarballName = `${rootPrefix}.tar.gz`;
+  assertSafeOutputFilePath(resolvedOutDir, tarballName);
+  assertSafeOutputFilePath(resolvedOutDir, 'SHA256SUMS.txt');
 
   const assets = [];
   let userscriptResult = null;
@@ -247,12 +256,9 @@ function packRelease({
     }
   }
 
-  const rootPrefix = `${RELEASE_ARCHIVE_PREFIX}-v${version}`;
   const entries = collectReleaseEntries(resolvedRoot, rootPrefix);
-  const tarballName = `${rootPrefix}.tar.gz`;
-  const tarballPath = path.join(resolvedOutDir, tarballName);
   const tarGzBuf = buildDeterministicTarGz(entries);
-  fs.writeFileSync(tarballPath, tarGzBuf);
+  const tarballPath = writeRegularFileNoSymlink(resolvedOutDir, tarballName, tarGzBuf);
 
   const tarAsset = {
     fileName: tarballName,
@@ -263,8 +269,7 @@ function packRelease({
   assets.unshift(tarAsset);
 
   const checksumContent = formatSha256Sums(assets);
-  const checksumPath = path.join(resolvedOutDir, 'SHA256SUMS.txt');
-  fs.writeFileSync(checksumPath, checksumContent, 'utf8');
+  const checksumPath = writeRegularFileNoSymlink(resolvedOutDir, 'SHA256SUMS.txt', checksumContent, 'utf8');
 
   return {
     ok: true,
