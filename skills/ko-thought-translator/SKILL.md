@@ -1,13 +1,13 @@
 ---
 name: ko-thought-translator
-description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v3.3.0+, AddonManifest.v3) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
+description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v3.7.0+, AddonManifest.v3) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
 ---
 
-# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v3.3.0 · AddonManifest.v3)
+# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v3.4.2 · AddonManifest.v3)
 
 ## 역할 및 안전 경계
 
-- **단일 책임**: Antigravity 데스크톱 네이티브 앱(`antigravity-desktop`) 및 원격 웹(`antigravity-remote-web`, Extenra `>= v3.3.0`)의 영문 `Thinking` 블록과 고정 UI 텍스트를 순수 읽기 전용 DOM 오버레이로 한국어 표시합니다.
+- **단일 책임**: Antigravity 데스크톱 네이티브 앱(`antigravity-desktop`) 및 원격 웹(`antigravity-remote-web`, Extenra `>= 3.7.0`)의 영문 `Thinking` 블록과 고정 UI 텍스트를 순수 읽기 전용 DOM 오버레이로 한국어 표시합니다.
 - **호스트 불간섭**: `mainHook`과 `app.asar` 직접 패치, Sidecar `AUX_PANE`, `hooks.json`이 전혀 없는 순수 렌더러 전용(`capabilities: ["renderer"]`) 플러그인입니다. `lsClient`, Protobuf, `React Fiber`, `Angular`, `Worker`, `AudioWorklet`, `iframe`에 개입하지 않으며, 호스트 `app_storage.json`이나 `config.json`을 수정하지 않습니다.
 - **신뢰 경계 및 `ctx.secrets` / `settingsBridge`**:
   - Extenra `AddonContextV3`의 `settingsBridge` / `ctx.storage`를 통해 데스크톱은 `~/.gemini/antigravity/ko_translator_settings.json`, 원격 웹은 호스트 브리지/스토리지에 설정을 저장·구독합니다.
@@ -29,8 +29,8 @@ description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenr
 ## 설치 및 명시적 CLI 명령
 
 - 실제 파일 설치 경로(심볼릭 링크 금지): `~/.gemini/config/plugins/ko-thought-translator/`
-- 호스트 요구 버전: **Extenra `>= v3.3.0`** (`addon-manifest.v3.json`)
-- Extenra 매니페스트 등록 및 SHA-256 신뢰 승인(최초 설치·업데이트 후 1회):
+- 호스트 요구 버전: **Extenra `>= 3.7.0`** (`addon-manifest.v3.json`, 신뢰 자동 업데이트 `manifest.update` + `ctx.updates` 연동)
+- Extenra 매니페스트 등록 및 SHA-256 신뢰 승인(최초 설치·수동 업데이트 후 1회, 데스크톱 `v3.7.0+` 신뢰 자동 업데이트는 빠른 설정 모달 `ctx.updates` 및 Extenra UI 지원):
   - `addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manifest.v3.json`
   - `addon-host trust approve ko-thought-translator`
 - 플러그인 CLI 명령:

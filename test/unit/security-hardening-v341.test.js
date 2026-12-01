@@ -94,8 +94,8 @@ test('createHostAwareFetch passes single-pass validated targetUrl string on fall
   assert.deepEqual(seenDist, ['http://127.0.0.1:11434/api/tags']);
 });
 
-test('createHostAwareFetch rejects CRLF, whitespace, NUL, prototype, and non-object headers on both v3 net.fetch and fallback-loopback', async () => {
-  let netCalled = 0;
+test('createHostAwareFetch rejects CRLF, whitespace, NUL, and non-object headers and strips prototype-pollution keys on both v3 net.fetch and fallback-loopback', async () => {
+  const capturedV3Calls = [];
   const v3Ctx = {
     apiVersion: 3,
     env: { surface: 'desktop', hostVersion: '3.7.0', capabilities: { hasNetHttps: true, hasLocalLoopback: true } },
@@ -103,8 +103,8 @@ test('createHostAwareFetch rejects CRLF, whitespace, NUL, prototype, and non-obj
     lifecycle: {},
     net: {
       canFetch: () => ({ allowed: true, requiresUserApproval: false }),
-      fetch: async () => {
-        netCalled += 1;
+      fetch: async (url, netInit) => {
+        capturedV3Calls.push({ url, netInit });
         return { ok: true, status: 200, bodyText: '{}' };
       },
     },
@@ -117,6 +117,7 @@ test('createHostAwareFetch rejects CRLF, whitespace, NUL, prototype, and non-obj
     { 'X-Good': 'val\r\nX-Inject: 1' },
     { 'X-Good': 'val\0null' },
     ['not-an-object'],
+    'not-an-object',
   ];
 
   for (const badHeaders of invalidHeadersCases) {
@@ -125,26 +126,48 @@ test('createHostAwareFetch rejects CRLF, whitespace, NUL, prototype, and non-obj
       /ERR_INVALID_NET_HEADER/
     );
   }
-  assert.equal(netCalled, 0);
+  assert.equal(capturedV3Calls.length, 0);
 
-  // Also rejected on fallback-loopback route
-  let fbCalled = 0;
+  // Prototype-pollution header keys (`prototype`, `constructor`, `__proto__`, case-insensitive) are stripped, not forwarded
+  const makePrototypeHeaders = () => {
+    const h = { 'X-Client': 'ok', prototype: 'pollute-proto', Prototype: 'pollute-Proto', constructor: 'pollute-ctor' };
+    Object.defineProperty(h, '__proto__', { value: 'pollute-dunder', enumerable: true });
+    return h;
+  };
+  await hostFetch('https://translate.googleapis.com/translate_a/single?q=hi', { headers: makePrototypeHeaders() });
+  assert.equal(capturedV3Calls.length, 1);
+  assert.deepEqual(capturedV3Calls[0].netInit.headers, { 'X-Client': 'ok' });
+  for (const forbidden of ['prototype', 'Prototype', 'constructor', '__proto__']) {
+    assert.equal(Object.prototype.hasOwnProperty.call(capturedV3Calls[0].netInit.headers, forbidden), false);
+  }
+
+  // Same rejection and stripping invariants on fallback-loopback route
+  const capturedFbCalls = [];
   const remoteFetch = createHostAwareFetch({
     hostCapability: {
       ...v3Ctx,
       env: { surface: 'remote-web', hostVersion: '3.7.0', capabilities: { hasNetHttps: true, hasLocalLoopback: false } },
       net: { ...v3Ctx.net, canFetch: () => ({ allowed: false }) },
     },
-    fallbackFetch: async () => {
-      fbCalled += 1;
+    fallbackFetch: async (url, init) => {
+      capturedFbCalls.push({ url, init });
       return { ok: true, status: 200 };
     },
   });
-  await assert.rejects(
-    () => remoteFetch('http://127.0.0.1:11434/api/tags', { headers: { 'X-Bad\r\nName': '1' } }),
-    /ERR_INVALID_NET_HEADER/
-  );
-  assert.equal(fbCalled, 0);
+  for (const badHeaders of invalidHeadersCases) {
+    await assert.rejects(
+      () => remoteFetch('http://127.0.0.1:11434/api/tags', { headers: badHeaders }),
+      /ERR_INVALID_NET_HEADER/
+    );
+  }
+  assert.equal(capturedFbCalls.length, 0);
+
+  await remoteFetch('http://127.0.0.1:11434/api/tags', { headers: makePrototypeHeaders() });
+  assert.equal(capturedFbCalls.length, 1);
+  assert.deepEqual(capturedFbCalls[0].init.headers, { 'X-Client': 'ok' });
+  for (const forbidden of ['prototype', 'Prototype', 'constructor', '__proto__']) {
+    assert.equal(Object.prototype.hasOwnProperty.call(capturedFbCalls[0].init.headers, forbidden), false);
+  }
 });
 
 test('host/config-store acquireExclusiveLock fails closed on dangling symlink/junction sentinel and symlink lockPath', () => {
@@ -267,10 +290,17 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
   assert.match(notes340, /Extenra >= 3\.7\.0/);
   assert.match(notes340, /Extenra 3\.7\.0 이상/);
 
-  // Verify zero stale 3.3.0 minimum host version references in README and active docs
+  // Verify zero stale 3.3.0 minimum host version references in README, SECURITY, SKILL, and active docs
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v3.json'), 'utf8'));
+  const currentMinorLine = pkg.version.split('.').slice(0, 2).join('.') + '.x';
+  const currentMinorFloor = pkg.version.split('.').slice(0, 2).join('.') + '.0';
   const checkedDocs = [
     'README.md',
     'README.ko.md',
+    'SECURITY.md',
+    'SECURITY.ko.md',
+    'skills/ko-thought-translator/SKILL.md',
     'docs/TEST_CASES.md',
     'docs/architecture/overview.md',
     'docs/architecture/overview.ko.md',
@@ -287,9 +317,28 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
   for (const rel of checkedDocs) {
     const content = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
     assert.equal(
-      /(?:>=|older than|미만|minHostVersion.*?)\s*`?3\.3\.0`?/i.test(content),
+      /(?:>=|older than|미만|minHostVersion.*?|Extenra\s+v)\s*`?v?3\.3\.0`?/i.test(content),
       false,
       `stale 3.3.0 minimum host version found in ${rel}`
     );
+  }
+
+  // Verify SKILL.md aligns with current manifest version and minHostVersion
+  const skillMd = fs.readFileSync(path.join(REPO_ROOT, 'skills/ko-thought-translator/SKILL.md'), 'utf8');
+  assert.ok(skillMd.includes(`v${manifest.version}`), `SKILL.md must reference current version v${manifest.version}`);
+  assert.ok(
+    skillMd.includes(`>= ${manifest.compatibility.minHostVersion}`),
+    `SKILL.md must reference Extenra >= ${manifest.compatibility.minHostVersion}`
+  );
+
+  // Verify SECURITY.md & SECURITY.ko.md align with current supported minor line and minHostVersion
+  for (const secRel of ['SECURITY.md', 'SECURITY.ko.md']) {
+    const secMd = fs.readFileSync(path.join(REPO_ROOT, secRel), 'utf8');
+    assert.ok(secMd.includes(`\`${currentMinorLine}\``), `${secRel} must list active line ${currentMinorLine}`);
+    assert.ok(
+      secMd.includes(`Extenra >= ${manifest.compatibility.minHostVersion}`),
+      `${secRel} must reference Extenra >= ${manifest.compatibility.minHostVersion}`
+    );
+    assert.ok(secMd.includes(`\`< ${currentMinorFloor}\``), `${secRel} out-of-scope must match < ${currentMinorFloor}`);
   }
 });
