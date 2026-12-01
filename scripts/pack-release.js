@@ -126,8 +126,14 @@ function readRegularFileNoSymlink(filePath) {
 function collectDirectoryEntries(baseRoot, relDir, rootPrefix, out) {
   const startDir = path.join(baseRoot, relDir);
   const startStat = lstatNoFollow(startDir);
-  if (!startStat || startStat.isSymbolicLink() || !startStat.isDirectory()) {
-    return;
+  if (!startStat) {
+    throw new Error(`ERR_RELEASE_MISSING_DIR:${startDir}`);
+  }
+  if (startStat.isSymbolicLink()) {
+    throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${startDir}`);
+  }
+  if (!startStat.isDirectory()) {
+    throw new Error(`ERR_RELEASE_NON_DIRECTORY:${startDir}`);
   }
   function walk(curDir) {
     const names = fs.readdirSync(curDir).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -161,9 +167,20 @@ function collectReleaseEntries(repoRoot, rootPrefix) {
       content: readRegularFileNoSymlink(path.join(repoRoot, fileName)),
     });
   }
+  const distDir = path.join(repoRoot, 'dist');
+  const distStat = lstatNoFollow(distDir);
+  if (!distStat) {
+    throw new Error(`ERR_RELEASE_MISSING_DIR:${distDir}`);
+  }
+  if (distStat.isSymbolicLink()) {
+    throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${distDir}`);
+  }
+  if (!distStat.isDirectory()) {
+    throw new Error(`ERR_RELEASE_NON_DIRECTORY:${distDir}`);
+  }
   entries.push({
     name: `${rootPrefix}/dist/renderer.js`,
-    content: readRegularFileNoSymlink(path.join(repoRoot, 'dist', 'renderer.js')),
+    content: readRegularFileNoSymlink(path.join(distDir, 'renderer.js')),
   });
   for (const relDir of STATIC_DIRS) {
     collectDirectoryEntries(repoRoot, relDir, rootPrefix, entries);
