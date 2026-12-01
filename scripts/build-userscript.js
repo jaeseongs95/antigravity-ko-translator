@@ -9,9 +9,17 @@
  * and `--update-base-url` so published Userscript assets never lose CSP/CORS transport or auto-updates.
  */
 
-const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const {
+  lstatNoFollow,
+  assertSafeLocalPath,
+  assertNoSymlinkAncestors,
+  ensureSafeDirectorySync,
+  assertSafeOutputFilePath,
+  readRegularFileNoSymlink,
+  readRegularFileInsideDir,
+} = require('./fs-safety');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
@@ -19,13 +27,16 @@ const DEFAULT_UPDATE_BASE_URL =
   'https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download';
 
 function resolveExtenraBinPath(customBinPath = null) {
-  if (customBinPath) return path.resolve(customBinPath);
+  if (customBinPath) {
+    return assertSafeLocalPath(customBinPath, { label: 'extenraBinPath' });
+  }
   const candidates = [
     path.resolve(REPO_ROOT, '..', 'extenra', 'bin', 'addon-host.js'),
     path.resolve(REPO_ROOT, '..', 'antigravity-addons', 'bin', 'addon-host.js'),
   ];
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate;
+    const st = lstatNoFollow(candidate);
+    if (st && !st.isSymbolicLink() && st.isFile()) return candidate;
   }
   return candidates[0];
 }
@@ -48,7 +59,9 @@ function buildUserscriptArgs({
   if (!outDir || typeof outDir !== 'string') {
     throw new Error('ERR_MISSING_OUT_DIR');
   }
-  const manifest = manifestObj || JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const safeOutDir = assertSafeLocalPath(outDir, { label: 'outDir' });
+  const safeManifestPath = assertSafeLocalPath(manifestPath, { label: 'manifestPath' });
+  const manifest = manifestObj || JSON.parse(readRegularFileNoSymlink(safeManifestPath, { label: 'manifestPath' }).toString('utf8'));
   const httpsHosts =
     manifest && manifest.permissions && manifest.permissions.net && Array.isArray(manifest.permissions.net.httpsHosts)
       ? manifest.permissions.net.httpsHosts.filter((h) => typeof h === 'string' && h.trim())
@@ -60,9 +73,9 @@ function buildUserscriptArgs({
   const args = [
     '--build-addon-userscript',
     '--manifest',
-    path.resolve(manifestPath),
+    safeManifestPath,
     '--out-dir',
-    path.resolve(outDir),
+    safeOutDir,
     '--grant-xhr',
   ];
   for (const host of httpsHosts) {
@@ -131,12 +144,22 @@ function buildUserscript({
   updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
   extenraBinPath = null,
 } = {}) {
+  if (!outDir || typeof outDir !== 'string') {
+    throw new Error('ERR_MISSING_OUT_DIR');
+  }
+  assertSafeLocalPath(outDir, { label: 'outDir' });
   const binPath = resolveExtenraBinPath(extenraBinPath);
-  if (!fs.existsSync(binPath)) {
+  assertNoSymlinkAncestors(binPath);
+  const binStat = lstatNoFollow(binPath);
+  if (!binStat || !binStat.isFile()) {
     throw new Error(`ERR_EXTENRA_BIN_NOT_FOUND:${binPath}`);
   }
-  fs.mkdirSync(path.resolve(outDir), { recursive: true });
+
   const { args, manifest } = buildUserscriptArgs({ manifestPath, outDir, updateBaseUrl });
+  const safeOutDir = ensureSafeDirectorySync(outDir, { label: 'outDir' });
+  assertSafeOutputFilePath(safeOutDir, `${manifest.pluginId}.meta.js`);
+  assertSafeOutputFilePath(safeOutDir, `${manifest.pluginId}.user.js`);
+
   const stdout = execFileSync(process.execPath, [binPath, ...args], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -145,8 +168,11 @@ function buildUserscript({
   if (!result || result.ok !== true || result.astViolations !== 0) {
     throw new Error(`ERR_USERSCRIPT_BUILD_FAILED:${stdout}`);
   }
-  const metaContent = fs.readFileSync(result.metaPath, 'utf8');
-  const userContent = fs.readFileSync(result.userscriptPath, 'utf8');
+
+  const metaRead = readRegularFileInsideDir(safeOutDir, result.metaPath, { label: 'metaPath' });
+  const userRead = readRegularFileInsideDir(safeOutDir, result.userscriptPath, { label: 'userscriptPath' });
+  const metaContent = metaRead.content.toString('utf8');
+  const userContent = userRead.content.toString('utf8');
   const verification = verifyUserscriptMetadata({
     metaContent,
     userContent,
@@ -155,6 +181,8 @@ function buildUserscript({
   });
   return {
     ...result,
+    metaPath: metaRead.resolvedPath,
+    userscriptPath: userRead.resolvedPath,
     verification,
   };
 }
