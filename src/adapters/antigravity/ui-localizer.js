@@ -96,6 +96,7 @@ function createAntigravityUiLocalizer({
   translationService = null,
   extraExcludedSelector = null,
   isHostIgnoredElement = null,
+  queryAnchor = null,
   isDisposed = () => false,
 } = {}) {
   const doc = targetDoc || (typeof document !== 'undefined' ? document : null);
@@ -157,7 +158,16 @@ function createAntigravityUiLocalizer({
     }
 
     // D-0011, D-0018 & Rev7-F5 #2: Preserve Lexical sibling <p> placeholder & queued-messages-card static labels
-    if (el.closest('[data-testid="agent-input-box"]')) {
+    let inActiveComposer = Boolean(el.closest('[data-testid="agent-input-box"]'));
+    if (!inActiveComposer && typeof queryAnchor === 'function') {
+      try {
+        const composerAnchor = queryAnchor('active-composer');
+        if (composerAnchor && (composerAnchor === el || (typeof composerAnchor.contains === 'function' && composerAnchor.contains(el)))) {
+          inActiveComposer = true;
+        }
+      } catch (_err) {}
+    }
+    if (inActiveComposer) {
       const inQueuedCard = el.closest('[data-testid="queued-messages-card"]');
       if (inQueuedCard) {
         if (!forAttributes && el.classList && el.classList.contains('line-clamp-2')) {

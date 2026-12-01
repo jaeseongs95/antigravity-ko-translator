@@ -84,7 +84,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.2.12',
+  version = '3.3.0',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -163,7 +163,46 @@ function createTranslatorRuntime({
     }
   }
 
-  const storage = hostAdapter.createStoragePort({ targetWin, initialSettings: effectiveInitialSettings });
+  const hostLifecycle =
+    hostCapability && hostCapability.lifecycle && typeof hostCapability.lifecycle === 'object'
+      ? hostCapability.lifecycle
+      : null;
+  const hostStorage =
+    hostCapability && hostCapability.hostStorage && typeof hostCapability.hostStorage === 'object'
+      ? hostCapability.hostStorage
+      : null;
+  const managedSetTimer =
+    hostLifecycle && typeof hostLifecycle.setTimeout === 'function'
+      ? hostLifecycle.setTimeout
+      : targetWin.setTimeout
+        ? targetWin.setTimeout.bind(targetWin)
+        : setTimeout;
+  const managedClearTimer =
+    hostLifecycle && typeof hostLifecycle.clearTimeout === 'function'
+      ? hostLifecycle.clearTimeout
+      : targetWin.clearTimeout
+        ? targetWin.clearTimeout.bind(targetWin)
+        : clearTimeout;
+  const managedSetInterval =
+    hostLifecycle && typeof hostLifecycle.setInterval === 'function'
+      ? hostLifecycle.setInterval
+      : null;
+  const managedClearInterval =
+    hostLifecycle && typeof hostLifecycle.clearInterval === 'function'
+      ? hostLifecycle.clearInterval
+      : null;
+
+  let translationService = null;
+  const storage = hostAdapter.createStoragePort({
+    targetWin,
+    initialSettings: effectiveInitialSettings,
+    hostStorage,
+    onCacheHydrated: () => {
+      if (!disposed && translationService && typeof translationService.hydrateCache === 'function') {
+        translationService.hydrateCache();
+      }
+    },
+  });
   const initCfg = storage.getInitialSettings() || {};
   const settingsCorrupted = initCfg.settingsCorrupted === true;
   const settingsMissing = initCfg.settingsMissing === true;
@@ -346,14 +385,14 @@ function createTranslatorRuntime({
   }
   syncDeclarativeCustomProviders(state.customProviders);
 
-  const translationService = createTranslationService({
+  translationService = createTranslationService({
     registry: providerRegistry,
     storage,
     defaultProviderId,
     providerStorageKey: null, // Strictly forbid localStorage authority over provider selection
     cacheStorageKey: storageKeys.cache,
-    setTimer: targetWin.setTimeout ? targetWin.setTimeout.bind(targetWin) : setTimeout,
-    clearTimer: targetWin.clearTimeout ? targetWin.clearTimeout.bind(targetWin) : clearTimeout,
+    setTimer: managedSetTimer,
+    clearTimer: managedClearTimer,
     getProviderCacheVariant: (pid) => {
       if (typeof providerBundle.getProviderCacheVariant === 'function') {
         const builtinVariant = providerBundle.getProviderCacheVariant(pid, state.llmConfig, state.cloudApiConfig);
@@ -370,6 +409,9 @@ function createTranslatorRuntime({
     translationService.syncDesiredProviderFromExternal(state.provider);
   }
   disposables.register(() => translationService.dispose());
+  if (storage && typeof storage.dispose === 'function') {
+    disposables.register(() => storage.dispose());
+  }
 
   const hostNoTranslateSelector =
     hostCapability && typeof hostCapability.getNoTranslateSelector === 'function'
@@ -387,12 +429,29 @@ function createTranslatorRuntime({
         }
       : null;
 
+  const queryHostAnchor =
+    hostCapability && typeof hostCapability.queryAnchor === 'function'
+      ? (anchorKey) => {
+          try {
+            return hostCapability.queryAnchor(anchorKey);
+          } catch (_err) {
+            return null;
+          }
+        }
+      : null;
+
+  const observeHostMutations =
+    hostCapability && typeof hostCapability.observeMutations === 'function'
+      ? (root, cb, opts) => hostCapability.observeMutations(root, cb, opts)
+      : null;
+
   const uiLocalizer = hostAdapter.createUiLocalizer({
     targetDoc,
     catalog,
     translationService,
     extraExcludedSelector: hostNoTranslateSelector,
     isHostIgnoredElement,
+    queryAnchor: queryHostAnchor,
     isDisposed: () => disposed,
   });
 
@@ -415,8 +474,8 @@ function createTranslatorRuntime({
     isHostIgnoredElement,
     getTranslateThinkingEnabled: () => state.enabled && state.translateThinking,
     isDisposed: () => disposed,
-    setTimer: targetWin.setTimeout ? targetWin.setTimeout.bind(targetWin) : setTimeout,
-    clearTimer: targetWin.clearTimeout ? targetWin.clearTimeout.bind(targetWin) : clearTimeout,
+    setTimer: managedSetTimer,
+    clearTimer: managedClearTimer,
   });
 
   let scheduler = null;
@@ -520,6 +579,16 @@ function createTranslatorRuntime({
         thinkingTranslator,
         selectors: hostAdapter.selectors || null,
         isHostIgnoredElement,
+        observeMutations: observeHostMutations,
+        whenDomReady: hostLifecycle && hostLifecycle.whenDomReady ? hostLifecycle.whenDomReady : null,
+        queryAnchor: queryHostAnchor,
+        isVisible: hostLifecycle && hostLifecycle.isVisible ? hostLifecycle.isVisible : null,
+        onVisibilityChange:
+          hostLifecycle && hostLifecycle.onVisibilityChange ? hostLifecycle.onVisibilityChange : null,
+        setTimeoutFn: managedSetTimer,
+        clearTimeoutFn: managedClearTimer,
+        setIntervalFn: managedSetInterval,
+        clearIntervalFn: managedClearInterval,
         isEnabled: () => !disposed && state.enabled,
         isTranslateThinkingEnabled: () => state.translateThinking,
         isTranslateStaticUiEnabled: () => state.translateStaticUi,
