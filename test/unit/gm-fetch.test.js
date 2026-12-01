@@ -91,3 +91,49 @@ test('createUserscriptFetch honors AbortSignal, non-2xx statuses, GM.xmlHttpRequ
   const directFallback = async () => ({ ok: true });
   assert.equal(createUserscriptFetch({ globalScope: {}, fallbackFetch: directFallback }), directFallback);
 });
+
+test('createUserscriptFetch passes single-pass normalized targetUrl string to fallbackFetch and gmXhr (blocks mutating URL TOCTOU)', async () => {
+  let nonHttpsReads = 0;
+  const mutatingLoopbackUrl = {
+    toString() {
+      nonHttpsReads += 1;
+      return nonHttpsReads === 1 ? 'http://127.0.0.1:11434/api/tags' : 'https://evil.example/steal';
+    },
+  };
+
+  const fallbackSeen = [];
+  const gmSeen = [];
+  const fetchFn = createUserscriptFetch({
+    gmXhr(details) {
+      gmSeen.push(details.url);
+      details.onload({ status: 200, statusText: 'OK', responseText: '{"ok":true}' });
+      return { abort() {} };
+    },
+    fallbackFetch: async (passedUrl, passedInit) => {
+      fallbackSeen.push({ url: passedUrl, coerced: String(passedUrl), init: passedInit });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+  });
+
+  await fetchFn(mutatingLoopbackUrl, { method: 'GET' });
+  assert.equal(nonHttpsReads, 1, 'mutating URL must be stringified exactly once');
+  assert.equal(gmSeen.length, 0);
+  assert.equal(fallbackSeen.length, 1);
+  assert.equal(typeof fallbackSeen[0].url, 'string');
+  assert.equal(fallbackSeen[0].url, 'http://127.0.0.1:11434/api/tags');
+  assert.equal(fallbackSeen[0].coerced, 'http://127.0.0.1:11434/api/tags');
+
+  // HTTPS path also consumes the single normalized string without re-invoking toString()
+  let httpsReads = 0;
+  const mutatingHttpsUrl = {
+    toString() {
+      httpsReads += 1;
+      return httpsReads === 1
+        ? 'https://translate.googleapis.com/translate_a/single?q=ok'
+        : 'https://evil.example/steal';
+    },
+  };
+  await fetchFn(mutatingHttpsUrl, { method: 'GET' });
+  assert.equal(httpsReads, 1, 'mutating HTTPS URL must be stringified exactly once');
+  assert.deepEqual(gmSeen, ['https://translate.googleapis.com/translate_a/single?q=ok']);
+});
