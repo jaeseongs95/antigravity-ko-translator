@@ -1,0 +1,308 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * Deterministic Release Packager for `antigravity-ko-translator` (Extenra v3.7.0 Trusted Auto-Update).
+ *
+ * Produces all GitHub Release assets ready for Extenra strict trusted-asset verification:
+ *   1. `antigravity-ko-translator-v<version>.tar.gz` — deterministic POSIX USTAR archive
+ *      (zero external tar binary) containing `addon-manifest.v3.json`, `package.json`,
+ *      `plugin.json`, verified `dist/renderer.js`, `host/`, `scripts/`, `skills/`, and docs.
+ *   2. Optional Userscript assets (`ko-thought-translator.user.js` + `ko-thought-translator.meta.js`)
+ *      when built via `scripts/build-userscript.js` (default enabled unless `--skip-userscript`).
+ *   3. `SHA256SUMS.txt` — canonical lowercase SHA-256 manifest matching every generated release asset.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const crypto = require('node:crypto');
+
+const { buildBundle } = require('./build');
+const { buildUserscript, DEFAULT_UPDATE_BASE_URL } = require('./build-userscript');
+const { validateAddonManifestContract } = require('../host/addon-registry');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+const RELEASE_ARCHIVE_PREFIX = 'antigravity-ko-translator';
+const STATIC_ROOT_FILES = Object.freeze([
+  'LICENSE',
+  'README.ko.md',
+  'README.md',
+  'addon-manifest.v3.json',
+  'package-lock.json',
+  'package.json',
+  'plugin.json',
+]);
+const STATIC_DIRS = Object.freeze(['host', 'scripts', 'skills']);
+const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+function sha256Hex(buffer) {
+  return crypto.createHash('sha256').update(buffer).digest('hex');
+}
+
+function lstatNoFollow(filePath) {
+  try {
+    return fs.lstatSync(filePath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function assertSafeRelativeEntryPath(relPath) {
+  const clean = String(relPath || '').replaceAll('\\', '/');
+  if (!clean || clean.startsWith('/') || /^[A-Za-z]:/.test(clean) || clean.includes('\0')) {
+    throw new Error(`ERR_RELEASE_UNSAFE_ENTRY_PATH:${clean}`);
+  }
+  const segs = clean.split('/');
+  if (segs.some((s) => !s || s === '.' || s === '..' || WINDOWS_RESERVED_NAME_RE.test(s))) {
+    throw new Error(`ERR_RELEASE_UNSAFE_ENTRY_PATH:${clean}`);
+  }
+  return clean;
+}
+
+function writeUstarHeader({ name, size = 0, typeflag = '0', mode = '0000644' }) {
+  let tarName = name;
+  let tarPrefix = '';
+  if (Buffer.byteLength(tarName, 'utf8') > 100) {
+    const slash = tarName.lastIndexOf('/');
+    if (slash > 0 && Buffer.byteLength(tarName.slice(0, slash), 'utf8') <= 155 && Buffer.byteLength(tarName.slice(slash + 1), 'utf8') <= 100) {
+      tarPrefix = tarName.slice(0, slash);
+      tarName = tarName.slice(slash + 1);
+    } else {
+      throw new Error(`ERR_TAR_PATH_TOO_LONG:${name}`);
+    }
+  }
+  const hdr = Buffer.alloc(512, 0);
+  hdr.write(tarName, 0, 100, 'utf8');
+  hdr.write(`${mode}\0`, 100, 'ascii');
+  hdr.write('0000000\0', 108, 'ascii');
+  hdr.write('0000000\0', 116, 'ascii');
+  hdr.write(size.toString(8).padStart(11, '0') + '\0', 124, 'ascii');
+  hdr.write('00000000000\0', 136, 'ascii');
+  hdr.fill(0x20, 148, 156);
+  hdr.write(typeflag, 156, 'ascii');
+  hdr.write('ustar\0', 257, 'ascii');
+  hdr.write('00', 263, 'ascii');
+  if (tarPrefix) {
+    hdr.write(tarPrefix, 345, 155, 'utf8');
+  }
+  let sum = 0;
+  for (let i = 0; i < 512; i += 1) sum += hdr[i];
+  hdr.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 'ascii');
+  return hdr;
+}
+
+function buildDeterministicTarGz(entries) {
+  const chunks = [];
+  const sorted = entries.slice().sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (const ent of sorted) {
+    const data = ent.content
+      ? Buffer.isBuffer(ent.content)
+        ? ent.content
+        : Buffer.from(ent.content, 'utf8')
+      : Buffer.alloc(0);
+    chunks.push(writeUstarHeader({ name: ent.name, size: data.length, typeflag: '0' }));
+    if (data.length > 0) {
+      chunks.push(data);
+      const rem = data.length % 512;
+      if (rem !== 0) {
+        chunks.push(Buffer.alloc(512 - rem, 0));
+      }
+    }
+  }
+  chunks.push(Buffer.alloc(1024, 0));
+  return zlib.gzipSync(Buffer.concat(chunks), { level: 9 });
+}
+
+function readRegularFileNoSymlink(filePath) {
+  const st = lstatNoFollow(filePath);
+  if (!st || st.isSymbolicLink() || !st.isFile()) {
+    throw new Error(`ERR_RELEASE_NON_REGULAR_OR_MISSING:${filePath}`);
+  }
+  return fs.readFileSync(filePath);
+}
+
+function collectDirectoryEntries(baseRoot, relDir, rootPrefix, out) {
+  const startDir = path.join(baseRoot, relDir);
+  const startStat = lstatNoFollow(startDir);
+  if (!startStat || startStat.isSymbolicLink() || !startStat.isDirectory()) {
+    return;
+  }
+  function walk(curDir) {
+    const names = fs.readdirSync(curDir).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const name of names) {
+      const full = path.join(curDir, name);
+      const st = lstatNoFollow(full);
+      if (!st) continue;
+      if (st.isSymbolicLink()) {
+        throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${full}`);
+      }
+      if (st.isDirectory()) {
+        walk(full);
+      } else if (st.isFile()) {
+        const rel = assertSafeRelativeEntryPath(path.relative(baseRoot, full));
+        out.push({
+          name: `${rootPrefix}/${rel}`,
+          content: fs.readFileSync(full),
+        });
+      }
+    }
+  }
+  walk(startDir);
+}
+
+function collectReleaseEntries(repoRoot, rootPrefix) {
+  const entries = [];
+  for (const fileName of STATIC_ROOT_FILES) {
+    const rel = assertSafeRelativeEntryPath(fileName);
+    entries.push({
+      name: `${rootPrefix}/${rel}`,
+      content: readRegularFileNoSymlink(path.join(repoRoot, fileName)),
+    });
+  }
+  entries.push({
+    name: `${rootPrefix}/dist/renderer.js`,
+    content: readRegularFileNoSymlink(path.join(repoRoot, 'dist', 'renderer.js')),
+  });
+  for (const relDir of STATIC_DIRS) {
+    collectDirectoryEntries(repoRoot, relDir, rootPrefix, entries);
+  }
+  return entries;
+}
+
+function formatSha256Sums(assetList) {
+  const sorted = assetList.slice().sort((a, b) => (a.fileName < b.fileName ? -1 : a.fileName > b.fileName ? 1 : 0));
+  return sorted.map((a) => `${a.sha256}  ${a.fileName}`).join('\n') + '\n';
+}
+
+function packRelease({
+  repoRoot = REPO_ROOT,
+  outDir,
+  includeUserscript = true,
+  verifyBundle = true,
+  updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
+  extenraBinPath = null,
+} = {}) {
+  if (!outDir || typeof outDir !== 'string') {
+    throw new Error('ERR_MISSING_OUT_DIR');
+  }
+  const resolvedRoot = path.resolve(repoRoot);
+  const resolvedOutDir = path.resolve(outDir);
+
+  if (verifyBundle && resolvedRoot === REPO_ROOT) {
+    buildBundle({ checkOnly: true });
+  }
+
+  const pkg = JSON.parse(readRegularFileNoSymlink(path.join(resolvedRoot, 'package.json')).toString('utf8'));
+  const manifest = JSON.parse(readRegularFileNoSymlink(path.join(resolvedRoot, 'addon-manifest.v3.json')).toString('utf8'));
+  const version = String(pkg.version || '').trim();
+  if (!version || manifest.version !== version) {
+    throw new Error(`ERR_RELEASE_VERSION_MISMATCH:${version}!=${manifest.version}`);
+  }
+  if (manifest.pluginId !== 'ko-thought-translator') {
+    throw new Error(`ERR_RELEASE_PLUGIN_ID_MISMATCH:${manifest.pluginId}`);
+  }
+  const manifestCheck = validateAddonManifestContract(manifest, null, { checkFilesExist: false });
+  if (!manifestCheck.ok) {
+    throw new Error(`ERR_RELEASE_MANIFEST_INVALID:${manifestCheck.reason}`);
+  }
+
+  fs.mkdirSync(resolvedOutDir, { recursive: true });
+
+  const assets = [];
+  let userscriptResult = null;
+  if (includeUserscript) {
+    userscriptResult = buildUserscript({
+      manifestPath: path.join(resolvedRoot, 'addon-manifest.v3.json'),
+      outDir: resolvedOutDir,
+      updateBaseUrl,
+      extenraBinPath,
+    });
+    for (const p of [userscriptResult.userscriptPath, userscriptResult.metaPath]) {
+      const buf = readRegularFileNoSymlink(p);
+      assets.push({
+        fileName: path.basename(p),
+        filePath: p,
+        bytes: buf.length,
+        sha256: sha256Hex(buf),
+      });
+    }
+  }
+
+  const rootPrefix = `${RELEASE_ARCHIVE_PREFIX}-v${version}`;
+  const entries = collectReleaseEntries(resolvedRoot, rootPrefix);
+  const tarballName = `${rootPrefix}.tar.gz`;
+  const tarballPath = path.join(resolvedOutDir, tarballName);
+  const tarGzBuf = buildDeterministicTarGz(entries);
+  fs.writeFileSync(tarballPath, tarGzBuf);
+
+  const tarAsset = {
+    fileName: tarballName,
+    filePath: tarballPath,
+    bytes: tarGzBuf.length,
+    sha256: sha256Hex(tarGzBuf),
+  };
+  assets.unshift(tarAsset);
+
+  const checksumContent = formatSha256Sums(assets);
+  const checksumPath = path.join(resolvedOutDir, 'SHA256SUMS.txt');
+  fs.writeFileSync(checksumPath, checksumContent, 'utf8');
+
+  return {
+    ok: true,
+    version,
+    pluginId: manifest.pluginId,
+    outDir: resolvedOutDir,
+    entryCount: entries.length,
+    tarballName,
+    tarballPath,
+    tarballSha256: tarAsset.sha256,
+    checksumPath,
+    checksumSha256: sha256Hex(Buffer.from(checksumContent, 'utf8')),
+    assets,
+    userscript: userscriptResult,
+  };
+}
+
+if (require.main === module) {
+  const argv = process.argv.slice(2);
+  let outDir = path.join(REPO_ROOT, 'dist', 'release');
+  let includeUserscript = true;
+  let verifyBundle = true;
+  let updateBaseUrl = DEFAULT_UPDATE_BASE_URL;
+  let extenraBinPath = null;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--out-dir' && argv[i + 1]) outDir = argv[++i];
+    else if (argv[i] === '--skip-userscript') includeUserscript = false;
+    else if (argv[i] === '--skip-bundle-check') verifyBundle = false;
+    else if (argv[i] === '--update-base-url' && argv[i + 1]) updateBaseUrl = argv[++i];
+    else if (argv[i] === '--extenra-bin' && argv[i + 1]) extenraBinPath = argv[++i];
+  }
+
+  try {
+    const res = packRelease({
+      outDir,
+      includeUserscript,
+      verifyBundle,
+      updateBaseUrl,
+      extenraBinPath,
+    });
+    process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+  } catch (err) {
+    process.stderr.write(`[pack-release] ${err && err.message ? err.message : String(err)}\n`);
+    process.exitCode = 1;
+  }
+}
+
+module.exports = {
+  RELEASE_ARCHIVE_PREFIX,
+  STATIC_ROOT_FILES,
+  STATIC_DIRS,
+  sha256Hex,
+  buildDeterministicTarGz,
+  collectReleaseEntries,
+  formatSha256Sums,
+  packRelease,
+};
