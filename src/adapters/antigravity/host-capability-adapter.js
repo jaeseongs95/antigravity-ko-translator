@@ -691,6 +691,52 @@ function createLifecycleFacade(v3Ctx) {
   });
 }
 
+function createUpdatesFacade(v3Ctx) {
+  const u = v3Ctx && v3Ctx.updates && typeof v3Ctx.updates === 'object' ? v3Ctx.updates : null;
+  if (!u || typeof u.getStatus !== 'function') {
+    return Object.freeze({
+      available: false,
+      getStatus: async () =>
+        Object.freeze({ ok: false, supported: false, updateAvailable: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
+      check: async () =>
+        Object.freeze({ ok: false, supported: false, updateAvailable: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
+      requestUpdate: async () =>
+        Object.freeze({ ok: false, supported: false, applied: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
+      onStatusChange: () => () => {},
+    });
+  }
+  return Object.freeze({
+    available: true,
+    getStatus: () =>
+      Promise.resolve()
+        .then(() => u.getStatus())
+        .catch(() => ({ ok: false, supported: false, updateAvailable: false, reason: 'ERR_UPDATE_STATUS_FAILED' })),
+    check: () =>
+      typeof u.check === 'function'
+        ? Promise.resolve()
+            .then(() => u.check())
+            .catch(() => ({ ok: false, supported: true, updateAvailable: false, reason: 'ERR_UPDATE_CHECK_FAILED' }))
+        : Promise.resolve({ ok: false, supported: false, updateAvailable: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
+    requestUpdate: () =>
+      typeof u.requestUpdate === 'function'
+        ? Promise.resolve()
+            .then(() => u.requestUpdate())
+            .catch(() => ({ ok: false, supported: true, applied: false, reason: 'ERR_PLUGIN_UPDATE_FAILED' }))
+        : Promise.resolve({ ok: false, supported: false, applied: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
+    onStatusChange: (cb) => {
+      if (typeof u.onStatusChange !== 'function' || typeof cb !== 'function') {
+        return () => {};
+      }
+      try {
+        const unsub = u.onStatusChange(cb);
+        return typeof unsub === 'function' ? unsub : () => {};
+      } catch (_err) {
+        return () => {};
+      }
+    },
+  });
+}
+
 function createDomCapabilityMethods(v3Ctx) {
   const domApi = v3Ctx && v3Ctx.dom && typeof v3Ctx.dom === 'object' ? v3Ctx.dom : null;
   return {
@@ -737,6 +783,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
   const pureV3 = isAddonContextV3(rawHostCapability);
   const secretsFacade = createSecretsFacade(v3Ctx);
   const lifecycleFacade = createLifecycleFacade(v3Ctx);
+  const updatesFacade = createUpdatesFacade(v3Ctx);
   const domMethods = createDomCapabilityMethods(v3Ctx);
   const hostVersion =
     v3Ctx && v3Ctx.env && typeof v3Ctx.env.hostVersion === 'string'
@@ -764,6 +811,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
       isPureV3: false,
       secrets: rawHostCapability.secrets || secretsFacade,
       lifecycle: rawHostCapability.lifecycle || lifecycleFacade,
+      updates: rawHostCapability.updates || updatesFacade,
       hostStorage: rawHostCapability.hostStorage || hostStorage,
       getNoTranslateSelector:
         typeof rawHostCapability.getNoTranslateSelector === 'function'
@@ -805,11 +853,12 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.3.0',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.4.0',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
     lifecycle: lifecycleFacade,
+    updates: updatesFacade,
     hostStorage,
     getSettings() {
       if (nativeSettingsBridge) return nativeSettingsBridge.get();

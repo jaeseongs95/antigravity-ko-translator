@@ -22,6 +22,8 @@ const {
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const HOST_PROFILE_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const SETTINGS_FILE_RE = /^[a-z0-9][a-z0-9._-]{1,63}\.json$/;
+const GITHUB_SLUG_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+const UPDATE_ASSET_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const WINDOWS_DOS_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 const RESERVED_SETTINGS_FILES = new Set([
@@ -125,6 +127,46 @@ function resolveConfinedScript(relScript, pluginDir, pluginsRootDir, { checkFile
   } catch (_err) {
     return { ok: false, reason: 'ERR_ENTRY_REALPATH_FAILED' };
   }
+}
+
+function isSafeUpdateAssetName(raw) {
+  if (typeof raw !== 'string') return false;
+  if (!UPDATE_ASSET_NAME_RE.test(raw) || raw === '.' || raw === '..' || raw.includes('..')) {
+    return false;
+  }
+  return !WINDOWS_DOS_DEVICE_RE.test(raw.toLowerCase());
+}
+
+function validateUpdateMetadata(update) {
+  if (update === undefined) return { ok: true };
+  if (!update || typeof update !== 'object' || Array.isArray(update)) {
+    return { ok: false, reason: 'ERR_INVALID_UPDATE_METADATA' };
+  }
+  const allowedKeys = new Set(['github', 'assetName', 'checksumAsset', 'channel']);
+  for (const key of Object.keys(update)) {
+    if (!allowedKeys.has(key)) {
+      return { ok: false, reason: 'ERR_INVALID_UPDATE_METADATA' };
+    }
+  }
+  if (update.github !== undefined) {
+    if (typeof update.github !== 'string' || !GITHUB_SLUG_RE.test(update.github)) {
+      return { ok: false, reason: 'ERR_INVALID_UPDATE_METADATA' };
+    }
+    const repoPart = update.github.split('/')[1];
+    if (repoPart === '.' || repoPart === '..') {
+      return { ok: false, reason: 'ERR_INVALID_UPDATE_METADATA' };
+    }
+  }
+  if (update.assetName !== undefined && !isSafeUpdateAssetName(update.assetName)) {
+    return { ok: false, reason: 'ERR_INVALID_UPDATE_METADATA' };
+  }
+  if (update.checksumAsset !== undefined && !isSafeUpdateAssetName(update.checksumAsset)) {
+    return { ok: false, reason: 'ERR_INVALID_UPDATE_METADATA' };
+  }
+  if (update.channel !== undefined && update.channel !== 'stable' && update.channel !== 'prerelease') {
+    return { ok: false, reason: 'ERR_INVALID_UPDATE_METADATA' };
+  }
+  return { ok: true };
 }
 
 function validateAddonManifestContract(
@@ -298,6 +340,11 @@ function validateAddonManifestContract(
         return { ok: false, reason: 'ERR_RESTRICTED_SECRETS_FORBIDDEN' };
       }
     }
+  }
+
+  const updateCheck = validateUpdateMetadata(manifest.update);
+  if (!updateCheck.ok) {
+    return updateCheck;
   }
 
   const pluginDir = pluginsRootDir

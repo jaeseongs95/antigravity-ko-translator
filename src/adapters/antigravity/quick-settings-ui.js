@@ -555,6 +555,53 @@ const MODAL_CSS = `
 .ko-qs-test-result[data-kind="err"] {
   color: #ff9c9a;
 }
+.ko-qs-update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ag-border, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.02);
+}
+.ko-qs-update-bar[hidden] {
+  display: none;
+}
+.ko-qs-update-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+.ko-qs-update-status {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ag-text-muted, #aeb9cc);
+  word-break: keep-all;
+}
+.ko-qs-update-status[data-kind="ok"] {
+  color: #7ee2a8;
+}
+.ko-qs-update-status[data-kind="info"] {
+  color: #9ec0ff;
+}
+.ko-qs-update-status[data-kind="warn"] {
+  color: #fbbf24;
+}
+.ko-qs-update-status[data-kind="err"] {
+  color: #ff9c9a;
+}
+.ko-qs-update-sub {
+  font-size: 11px;
+  color: var(--ag-text-muted, #8c98ae);
+  word-break: keep-all;
+}
+.ko-qs-update-sub[hidden] {
+  display: none;
+}
 `;
 
 function isTranslationActiveStatus(status) {
@@ -589,6 +636,264 @@ function formatErrorMessage(reason) {
     return '설정 파일을 저장하지 못했습니다. 파일 잠금이나 권한을 확인해 주세요.';
   }
   return `저장 실패 (${code})`;
+}
+
+function formatUpdateErrorMessage(reason) {
+  const code = String(reason || 'ERR_PLUGIN_UPDATE_FAILED');
+  if (code === 'ERR_UPDATE_DESKTOP_ONLY') {
+    return '자동 업데이트는 Antigravity 데스크톱 앱에서만 지원됩니다.';
+  }
+  if (code === 'ERR_UPDATE_SOURCE_UNBOUND') {
+    return '업데이트 저장소가 연결되지 않았습니다. Extenra 설정에서 저장소를 연결해 주세요.';
+  }
+  if (code === 'ERR_UNTRUSTED_ASSET_SOURCE' || code === 'ERR_UNTRUSTED_NO_RELEASE') {
+    return '신뢰된 GitHub 릴리즈 정책을 통과하지 못했습니다.';
+  }
+  if (code === 'ERR_ASSET_CHECKSUM_MISMATCH' || code === 'ERR_ASSET_DIGEST_MISMATCH') {
+    return '릴리즈 파일 무결성(SHA-256) 검증에 실패했습니다.';
+  }
+  if (code === 'ERR_UPDATE_DOWNGRADE_BLOCKED') {
+    return '현재 버전보다 낮거나 같은 버전으로의 다운그레이드는 차단됩니다.';
+  }
+  if (code === 'ERR_ALREADY_UP_TO_DATE') {
+    return '이미 최신 버전입니다.';
+  }
+  if (code === 'ERR_PLUGIN_UPDATE_BUSY') {
+    return '다른 업데이트 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.';
+  }
+  return `업데이트 실패 (${code})`;
+}
+
+function resolveUpdatesFacade(hostCapability, v3Ctx) {
+  if (hostCapability && hostCapability.updates && typeof hostCapability.updates === 'object') {
+    return hostCapability.updates;
+  }
+  if (v3Ctx && v3Ctx.updates && typeof v3Ctx.updates.getStatus === 'function') {
+    return {
+      available: true,
+      getStatus: () => Promise.resolve().then(() => v3Ctx.updates.getStatus()),
+      check: () =>
+        typeof v3Ctx.updates.check === 'function'
+          ? Promise.resolve().then(() => v3Ctx.updates.check())
+          : Promise.resolve({ ok: false, supported: false, updateAvailable: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
+      requestUpdate: () =>
+        typeof v3Ctx.updates.requestUpdate === 'function'
+          ? Promise.resolve().then(() => v3Ctx.updates.requestUpdate())
+          : Promise.resolve({ ok: false, supported: false, applied: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
+      onStatusChange: (cb) =>
+        typeof v3Ctx.updates.onStatusChange === 'function' && typeof cb === 'function'
+          ? v3Ctx.updates.onStatusChange(cb)
+          : () => {},
+    };
+  }
+  return {
+    available: false,
+    getStatus: async () => ({ ok: false, supported: false, updateAvailable: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
+    check: async () => ({ ok: false, supported: false, updateAvailable: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
+    requestUpdate: async () => ({ ok: false, supported: false, applied: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
+    onStatusChange: () => () => {},
+  };
+}
+
+function summarizePluginUpdateInfo(info, fallbackVersion) {
+  const curVer = (info && info.currentVersion) || fallbackVersion || '';
+  const latestVer = (info && info.latestVersion) || curVer;
+  const verTag = curVer ? `v${curVer}` : '';
+  if (info && info.pendingTrustApproval) {
+    return {
+      text: `플러그인 ${latestVer ? `v${latestVer}` : verTag} · Extenra 설정 화면에서 신뢰 승인 필요`,
+      kind: 'warn',
+      showApply: false,
+    };
+  }
+  if (info && info.updateAvailable && latestVer) {
+    return {
+      text: `새 버전 v${latestVer} 사용 가능 (현재 ${verTag || '설치됨'})`,
+      kind: 'info',
+      showApply: true,
+    };
+  }
+  if (info && info.ok === false && info.reason) {
+    return {
+      text: formatUpdateErrorMessage(info.reason),
+      kind: 'err',
+      showApply: false,
+    };
+  }
+  return {
+    text: verTag ? `플러그인 ${verTag} · 최신 버전` : '최신 버전',
+    kind: 'ok',
+    showApply: false,
+  };
+}
+
+function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCardClosed, activeCardCleanups }) {
+  const updateBar = targetDoc.createElement('div');
+  updateBar.className = 'ko-qs-update-bar';
+  updateBar.setAttribute('data-testid', 'ko-qs-update-bar');
+  updateBar.hidden = true;
+
+  const metaCol = targetDoc.createElement('div');
+  metaCol.className = 'ko-qs-update-meta';
+  const statusEl = targetDoc.createElement('span');
+  statusEl.className = 'ko-qs-update-status';
+  statusEl.setAttribute('role', 'status');
+  statusEl.setAttribute('aria-live', 'polite');
+  statusEl.setAttribute('data-testid', 'ko-qs-update-status');
+  const hostHintEl = targetDoc.createElement('span');
+  hostHintEl.className = 'ko-qs-update-sub';
+  hostHintEl.setAttribute('data-testid', 'ko-qs-update-host-hint');
+  hostHintEl.hidden = true;
+  metaCol.appendChild(statusEl);
+  metaCol.appendChild(hostHintEl);
+
+  const btnGroup = targetDoc.createElement('div');
+  btnGroup.className = 'ko-qs-btn-group';
+  const checkBtn = targetDoc.createElement('button');
+  checkBtn.type = 'button';
+  checkBtn.className = 'ko-qs-btn';
+  checkBtn.setAttribute('data-testid', 'ko-qs-update-check');
+  checkBtn.textContent = '업데이트 확인';
+  const applyBtn = targetDoc.createElement('button');
+  applyBtn.type = 'button';
+  applyBtn.className = 'ko-qs-btn ko-qs-btn-primary';
+  applyBtn.setAttribute('data-testid', 'ko-qs-update-apply');
+  applyBtn.textContent = '업데이트 적용';
+  applyBtn.hidden = true;
+
+  btnGroup.appendChild(checkBtn);
+  btnGroup.appendChild(applyBtn);
+  updateBar.appendChild(metaCol);
+  updateBar.appendChild(btnGroup);
+  body.appendChild(updateBar);
+
+  if (!updatesFacade || !updatesFacade.available) {
+    return;
+  }
+
+  let busy = false;
+  let lastInfo = null;
+
+  function renderHostHint(hostInfo) {
+    if (hostInfo && hostInfo.restartRequired) {
+      const staged = hostInfo.stagedVersion ? ` v${hostInfo.stagedVersion}` : '';
+      hostHintEl.textContent = `Extenra 호스트${staged} 업데이트가 준비되었습니다. 앱을 재시작해 주세요.`;
+      hostHintEl.hidden = false;
+      return;
+    }
+    if (hostInfo && hostInfo.updateAvailable && hostInfo.latestVersion) {
+      hostHintEl.textContent = `Extenra 호스트 v${hostInfo.latestVersion} 업데이트 가능 (Extenra 설정에서 적용)`;
+      hostHintEl.hidden = false;
+      return;
+    }
+    hostHintEl.textContent = '';
+    hostHintEl.hidden = true;
+  }
+
+  function applyStatus(info) {
+    if (isCardClosed()) return;
+    if (!info || info.supported === false || info.reason === 'ERR_UPDATE_DESKTOP_ONLY') {
+      updateBar.hidden = true;
+      return;
+    }
+    lastInfo = info;
+    updateBar.hidden = false;
+    const view = summarizePluginUpdateInfo(info, currentVersion);
+    statusEl.textContent = view.text;
+    statusEl.setAttribute('data-kind', view.kind);
+    applyBtn.hidden = !view.showApply;
+    renderHostHint(info.host || null);
+  }
+
+  checkBtn.addEventListener('click', async () => {
+    if (busy || isCardClosed()) return;
+    busy = true;
+    checkBtn.disabled = true;
+    applyBtn.disabled = true;
+    statusEl.textContent = '업데이트를 확인하는 중...';
+    statusEl.setAttribute('data-kind', 'info');
+    try {
+      const res = await updatesFacade.check();
+      applyStatus(res);
+    } catch (_err) {
+      if (!isCardClosed()) {
+        statusEl.textContent = formatUpdateErrorMessage('ERR_UPDATE_CHECK_FAILED');
+        statusEl.setAttribute('data-kind', 'err');
+      }
+    } finally {
+      busy = false;
+      checkBtn.disabled = false;
+      applyBtn.disabled = false;
+    }
+  });
+
+  applyBtn.addEventListener('click', async () => {
+    if (busy || isCardClosed()) return;
+    busy = true;
+    checkBtn.disabled = true;
+    applyBtn.disabled = true;
+    statusEl.textContent = '업데이트를 검증·적용하는 중...';
+    statusEl.setAttribute('data-kind', 'info');
+    try {
+      const res = await updatesFacade.requestUpdate();
+      if (isCardClosed()) return;
+      if (!res || res.supported === false || res.reason === 'ERR_UPDATE_DESKTOP_ONLY') {
+        updateBar.hidden = true;
+        return;
+      }
+      if (res.ok && res.applied) {
+        const nextVer = res.version ? `v${res.version}` : '';
+        applyBtn.hidden = true;
+        if (res.requiresTrustApproval) {
+          statusEl.textContent = `${nextVer ? `${nextVer} ` : ''}설치 완료 · Extenra 설정 화면에서 신뢰 승인 후 적용됩니다.`;
+          statusEl.setAttribute('data-kind', 'warn');
+        } else {
+          statusEl.textContent = `${nextVer ? `${nextVer} ` : ''}업데이트 적용 완료`;
+          statusEl.setAttribute('data-kind', 'ok');
+        }
+      } else {
+        statusEl.textContent = formatUpdateErrorMessage(res.reason);
+        statusEl.setAttribute('data-kind', res.reason === 'ERR_ALREADY_UP_TO_DATE' ? 'ok' : 'err');
+        if (res.reason === 'ERR_ALREADY_UP_TO_DATE') {
+          applyBtn.hidden = true;
+        }
+      }
+    } catch (_err) {
+      if (!isCardClosed()) {
+        statusEl.textContent = formatUpdateErrorMessage('ERR_PLUGIN_UPDATE_FAILED');
+        statusEl.setAttribute('data-kind', 'err');
+      }
+    } finally {
+      busy = false;
+      checkBtn.disabled = false;
+      applyBtn.disabled = false;
+    }
+  });
+
+  if (typeof updatesFacade.onStatusChange === 'function') {
+    try {
+      const unsubUpdates = updatesFacade.onStatusChange((ev) => {
+        if (isCardClosed() || !ev || typeof ev !== 'object') return;
+        if (ev.plugin && typeof ev.plugin === 'object') {
+          applyStatus({
+            ...(lastInfo || {}),
+            ...ev.plugin,
+            supported: ev.plugin.supported !== false,
+            host: ev.host || (lastInfo && lastInfo.host) || null,
+          });
+        } else if (ev.host && typeof ev.host === 'object' && !updateBar.hidden) {
+          renderHostHint(ev.host);
+        }
+      });
+      if (typeof unsubUpdates === 'function') {
+        activeCardCleanups.push(unsubUpdates);
+      }
+    } catch (_err) {}
+  }
+
+  Promise.resolve(updatesFacade.getStatus())
+    .then((initialStatus) => applyStatus(initialStatus))
+    .catch(() => {});
 }
 
 function computeStatusbarMeta(status) {
@@ -1848,6 +2153,20 @@ function createQuickSettingsUi({
     actionsBar.appendChild(actionBtns);
     body.appendChild(actionsBar);
 
+    let cardClosed = false;
+    activeCardCleanups.push(() => {
+      cardClosed = true;
+    });
+    const updatesFacade = resolveUpdatesFacade(hostCapability, v3Ctx);
+    wireUpdatesBar({
+      targetDoc,
+      body,
+      updatesFacade,
+      currentVersion: (status && status.version) || (hostCapability && hostCapability.version) || null,
+      isCardClosed: () => disposed || cardClosed,
+      activeCardCleanups,
+    });
+
     card.appendChild(body);
 
     // Footer
@@ -2523,5 +2842,7 @@ module.exports = {
   deriveToggleSaveState,
   computeStatusbarMeta,
   buildProbeUrl,
+  formatUpdateErrorMessage,
+  summarizePluginUpdateInfo,
   createQuickSettingsUi,
 };

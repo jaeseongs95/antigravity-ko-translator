@@ -1,12 +1,13 @@
 {
   "name": "antigravity-ko-translator",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "Antigravity Korean Thinking & Static UI Translator for Desktop & Remote Web (Extenra AddonManifest.v3 API-First Plugin + Cloud API via ctx.secrets + Live Vendor /models + Slide-Switch Quick Settings + Public HTTPS Userscript).",
   "private": true,
   "scripts": {
     "build": "node ./scripts/build.js",
     "build:check": "node ./scripts/build.js --check",
     "build:userscript": "node ./scripts/build-userscript.js",
+    "pack:release": "node ./scripts/pack-release.js",
     "test:unit": "node --test test/unit/*.test.js",
     "test:coverage": "node -e \"require('fs').mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-include=\"host/**\" --test-coverage-include=\"scripts/**\" --test-coverage-exclude=\"node_modules/**\" --test-coverage-exclude=\"test/**\" --test-coverage-exclude=\"dist/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"test/unit/*.test.js\"",
     "test": "node ./scripts/build.js --check && node --test test/unit/*.test.js",
