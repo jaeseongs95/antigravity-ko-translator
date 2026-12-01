@@ -360,6 +360,24 @@ test(
       const netSeen = [];
       const host = createTestHost({
         surface,
+        // Desktop enforces Fail-Closed when native settingsBridge returns null; provide persisted host snapshot.
+        // Remote Web intentionally starts with empty initialSettings to verify first-run safe default boot.
+        initialSettings:
+          surface === 'desktop'
+            ? {
+                'ko-thought-translator': {
+                  status: 'ok',
+                  revision: 1,
+                  data: {
+                    enabled: true,
+                    translateThinking: true,
+                    showThinking: true,
+                    translateStaticUi: true,
+                    provider: 'google-translate',
+                  },
+                },
+              }
+            : {},
         netHandler: (_pid, url) => {
           netSeen.push(String(url));
           return { ok: true, status: 200, statusText: 'OK', bodyText: JSON.stringify([[['SDK 테스트 번역']]]) };
@@ -417,6 +435,45 @@ test(
       assert.equal(host.disposePlugin('ko-thought-translator'), true);
       assert.equal(host.getStatusItems().length, 0);
       assert.equal(host.getSettingsPages().length, 0);
+    }
+
+    // 3. Desktop Fail-Closed check: when Extenra exposes native settingsBridge.get() and no settings exist, Desktop boots disabled
+    {
+      const failClosedHost = createTestHost({ surface: 'desktop', initialSettings: {} });
+      let hasNativeGet = false;
+      const fcCtx = await failClosedHost.mountPlugin(manifest, (v3Ctx) => {
+        hasNativeGet = Boolean(
+          v3Ctx.settingsBridge &&
+            typeof v3Ctx.settingsBridge.get === 'function' &&
+            typeof v3Ctx.settingsBridge.save === 'function'
+        );
+        const adapted = createHostCapabilityAdapter(v3Ctx);
+        const translator = createKoTranslator({
+          win: failClosedHost.win,
+          doc: failClosedHost.doc,
+          hostCapability: adapted,
+        });
+        const ui = createQuickSettingsUi({
+          win: failClosedHost.win,
+          doc: failClosedHost.doc,
+          translator,
+          hostCapability: adapted,
+        });
+        v3Ctx.lifecycle.onDispose(() => {
+          ui.dispose();
+          translator.dispose();
+        });
+        translator.start();
+        ui.start();
+      });
+      assert.ok(fcCtx);
+      const fcItems = failClosedHost.getStatusItems();
+      assert.equal(fcItems.length, 1);
+      if (hasNativeGet) {
+        assert.equal(fcItems[0].label, '번역:꺼짐', 'Desktop with missing native settingsBridge snapshot must Fail-Closed');
+      }
+      assert.equal(failClosedHost.disposePlugin('ko-thought-translator'), true);
+      assert.equal(failClosedHost.getStatusItems().length, 0);
     }
   }
 );
