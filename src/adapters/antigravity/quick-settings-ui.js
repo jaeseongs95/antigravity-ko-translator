@@ -659,10 +659,109 @@ function createQuickSettingsUi({
           ? fetch.bind(globalThis)
           : null;
 
+  const hostLifecycle =
+    (hostCapability && hostCapability.lifecycle && typeof hostCapability.lifecycle === 'object'
+      ? hostCapability.lifecycle
+      : null) ||
+    (v3Ctx && v3Ctx.lifecycle && typeof v3Ctx.lifecycle === 'object' ? v3Ctx.lifecycle : null);
+
+  function managedSetTimeout(fn, delayMs) {
+    if (hostLifecycle && typeof hostLifecycle.setTimeout === 'function') {
+      return hostLifecycle.setTimeout(fn, delayMs);
+    }
+    return (targetWin.setTimeout || setTimeout)(fn, delayMs);
+  }
+
+  function managedClearTimeout(id) {
+    if (id === null || id === undefined) return;
+    if (hostLifecycle && typeof hostLifecycle.clearTimeout === 'function') {
+      try {
+        hostLifecycle.clearTimeout(id);
+        return;
+      } catch (_err) {}
+    }
+    try {
+      (targetWin.clearTimeout || clearTimeout)(id);
+    } catch (_err) {}
+  }
+
+  function managedSetInterval(fn, intervalMs) {
+    if (hostLifecycle && typeof hostLifecycle.setInterval === 'function') {
+      return hostLifecycle.setInterval(fn, intervalMs);
+    }
+    return (targetWin.setInterval || setInterval)(fn, intervalMs);
+  }
+
+  function managedClearInterval(id) {
+    if (id === null || id === undefined) return;
+    if (hostLifecycle && typeof hostLifecycle.clearInterval === 'function') {
+      try {
+        hostLifecycle.clearInterval(id);
+        return;
+      } catch (_err) {}
+    }
+    try {
+      (targetWin.clearInterval || clearInterval)(id);
+    } catch (_err) {}
+  }
+
+  function createLinkedAbortController(timeoutMs) {
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    if (!ac) {
+      return { signal: undefined, cleanup() {} };
+    }
+    const lifecycleSignal =
+      hostLifecycle && hostLifecycle.signal && typeof hostLifecycle.signal === 'object'
+        ? hostLifecycle.signal
+        : null;
+    const onLifecycleAbort = () => {
+      try {
+        ac.abort();
+      } catch (_err) {}
+    };
+    if (lifecycleSignal) {
+      if (lifecycleSignal.aborted) {
+        onLifecycleAbort();
+      } else if (typeof lifecycleSignal.addEventListener === 'function') {
+        try {
+          lifecycleSignal.addEventListener('abort', onLifecycleAbort, { once: true });
+        } catch (_err) {}
+      }
+    }
+    const timer = managedSetTimeout(() => {
+      try {
+        ac.abort();
+      } catch (_err) {}
+    }, timeoutMs);
+    return {
+      signal: ac.signal,
+      cleanup() {
+        managedClearTimeout(timer);
+        if (lifecycleSignal && typeof lifecycleSignal.removeEventListener === 'function') {
+          try {
+            lifecycleSignal.removeEventListener('abort', onLifecycleAbort);
+          } catch (_err) {}
+        }
+      },
+    };
+  }
+
+  function getToggleEngineCommandLabel() {
+    try {
+      const cfg = translator.getConfigSnapshot();
+      const targetName =
+        cfg && (cfg.provider === 'local-llm' || cfg.provider === 'cloud-api') ? '구글 번역' : '로컬 LLM';
+      return `번역 엔진 전환 (→ ${targetName})`;
+    } catch (_err) {
+      return '번역 엔진 전환 (구글 ↔ 로컬 LLM)';
+    }
+  }
+
   let started = false;
   let disposed = false;
   let statusbarRegistered = false;
   let v3StatusItemHandle = null;
+  let v3ToggleCommandHandle = null;
   let pollTimer = null;
   let pollTicks = 0;
   let shiftKeyDown = false;
@@ -672,8 +771,18 @@ function createQuickSettingsUi({
 
   let activePortal = null;
   let activeModalHandles = null;
+  let activeCardCleanups = [];
   const cleanupListeners = [];
   const hostRegistrations = [];
+
+  function cleanupActiveCard() {
+    while (activeCardCleanups.length > 0) {
+      const fn = activeCardCleanups.pop();
+      try {
+        if (typeof fn === 'function') fn();
+      } catch (_err) {}
+    }
+  }
 
   function addTrackedListener(target, type, fn, opts) {
     if (!target || typeof target.addEventListener !== 'function') return;
@@ -689,9 +798,7 @@ function createQuickSettingsUi({
 
   function clearPollTimer() {
     if (pollTimer !== null) {
-      try {
-        (targetWin.clearInterval || clearInterval)(pollTimer);
-      } catch (_err) {}
+      managedClearInterval(pollTimer);
       pollTimer = null;
     }
   }
@@ -742,6 +849,7 @@ function createQuickSettingsUi({
         if (v3StatusItemHandle && typeof v3StatusItemHandle.update === 'function') {
           v3StatusItemHandle.update({
             label: meta.label,
+            getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
             tooltip: meta.title,
             priority: meta.order,
           });
@@ -749,6 +857,8 @@ function createQuickSettingsUi({
           v3StatusItemHandle = v3Ctx.ui.registerStatusItem({
             id: STATUSBAR_ADDON_ID,
             label: meta.label,
+            getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
+            surfaces: ['desktop', 'remote-web'],
             tooltip: meta.title,
             align: 'right',
             priority: meta.order,
@@ -913,6 +1023,7 @@ function createQuickSettingsUi({
   }
 
   function closeModal() {
+    cleanupActiveCard();
     if (!activePortal) return false;
     const p = activePortal;
     activePortal = null;
@@ -950,6 +1061,7 @@ function createQuickSettingsUi({
   }
 
   function mountSettingsCard(mountRoot, { embedded = false, onClose = () => closeModal(), initialError = null } = {}) {
+    cleanupActiveCard();
     const styleEl = targetDoc.createElement('style');
     styleEl.textContent = MODAL_CSS;
     mountRoot.appendChild(styleEl);
@@ -1237,6 +1349,10 @@ function createQuickSettingsUi({
               set: (k, v) => Promise.resolve(v3Ctx.secrets.set(k, v)),
               has: (k) => Promise.resolve(v3Ctx.secrets.has(k)),
               delete: (k) => Promise.resolve(v3Ctx.secrets.delete(k)),
+              onDidChange: (cb) =>
+                typeof v3Ctx.secrets.onDidChange === 'function' && typeof cb === 'function'
+                  ? v3Ctx.secrets.onDidChange(cb)
+                  : () => {},
             }
           : {
               available: false,
@@ -1244,6 +1360,7 @@ function createQuickSettingsUi({
               set: async () => ({ ok: false, reason: 'ERR_SECRETS_UNAVAILABLE' }),
               has: async () => false,
               delete: async () => false,
+              onDidChange: () => () => {},
             };
 
     const cloudHeader = targetDoc.createElement('div');
@@ -1535,14 +1652,7 @@ function createQuickSettingsUi({
         cloudTestResultEl.textContent = 'API 제공자에서 모델 목록을 불러오는 중...';
         cloudTestResultEl.setAttribute('data-kind', 'info');
       }
-      const ac = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = ac
-        ? (targetWin.setTimeout || setTimeout)(() => {
-            try {
-              ac.abort();
-            } catch (_e) {}
-          }, 10000)
-        : null;
+      const reqCtrl = createLinkedAbortController(10000);
       try {
         const res = await fetchCloudApiModels({
           config: {
@@ -1552,7 +1662,7 @@ function createQuickSettingsUi({
             timeoutMs: Number(cloudTimeoutInput.value) || 20000,
           },
           fetchFn: effectiveFetch,
-          signal: ac ? ac.signal : undefined,
+          signal: reqCtrl.signal,
         });
         if (seq !== modelFetchSeq || presetSelect.value !== activePresetId) return false;
         if (res.ok && Array.isArray(res.models) && res.models.length > 0) {
@@ -1571,11 +1681,7 @@ function createQuickSettingsUi({
         }
         return false;
       } finally {
-        if (timer !== null) {
-          try {
-            (targetWin.clearTimeout || clearTimeout)(timer);
-          } catch (_e) {}
-        }
+        reqCtrl.cleanup();
         cloudModelRefreshBtn.textContent = '불러오기';
         cloudModelRefreshBtn.disabled = !secretsFacade.available;
       }
@@ -1924,21 +2030,14 @@ function createQuickSettingsUi({
       testBtn.disabled = true;
       testResultEl.textContent = '연결 확인 중...';
       testResultEl.setAttribute('data-kind', 'info');
-      const ac = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = ac
-        ? (targetWin.setTimeout || setTimeout)(() => {
-            try {
-              ac.abort();
-            } catch (_e) {}
-          }, 5000)
-        : null;
+      const reqCtrl = createLinkedAbortController(5000);
       try {
         const probeUrl = buildProbeUrl(nextLlm.baseUrl, nextLlm.apiFormat);
         const res = await effectiveFetch(probeUrl, {
           method: 'GET',
           credentials: 'omit',
           redirect: 'error',
-          signal: ac ? ac.signal : undefined,
+          signal: reqCtrl.signal,
         });
         if (!res || !res.ok) {
           testResultEl.textContent = `연결 실패 (HTTP ${res ? res.status : 'ERR'})`;
@@ -1958,11 +2057,7 @@ function createQuickSettingsUi({
         testResultEl.textContent = `연결 실패 (${err && err.message ? err.message : String(err)})`;
         testResultEl.setAttribute('data-kind', 'err');
       } finally {
-        if (timer !== null) {
-          try {
-            (targetWin.clearTimeout || clearTimeout)(timer);
-          } catch (_e) {}
-        }
+        reqCtrl.cleanup();
         testBtn.disabled = false;
       }
     }
@@ -2002,19 +2097,12 @@ function createQuickSettingsUi({
           cloudTestResultEl.setAttribute('data-kind', 'err');
           return;
         }
-        const ac = typeof AbortController === 'function' ? new AbortController() : null;
-        const timer = ac
-          ? (targetWin.setTimeout || setTimeout)(() => {
-              try {
-                ac.abort();
-              } catch (_e) {}
-            }, 10000)
-          : null;
+        const reqCtrl = createLinkedAbortController(10000);
         try {
           const probe = await probeCloudApiConnection({
             config: nextCloud,
             fetchFn: effectiveFetch,
-            signal: ac ? ac.signal : undefined,
+            signal: reqCtrl.signal,
           });
           if (probe.ok) {
             cloudTestResultEl.textContent = probe.sample
@@ -2026,11 +2114,7 @@ function createQuickSettingsUi({
             cloudTestResultEl.setAttribute('data-kind', 'err');
           }
         } finally {
-          if (timer !== null) {
-            try {
-              (targetWin.clearTimeout || clearTimeout)(timer);
-            } catch (_e) {}
-          }
+          reqCtrl.cleanup();
         }
       } finally {
         cloudTestBtn.disabled = !secretsFacade.available;
@@ -2075,6 +2159,21 @@ function createQuickSettingsUi({
       setFeedback,
     };
 
+    if (secretsFacade.available && typeof secretsFacade.onDidChange === 'function') {
+      try {
+        const unsubSecrets = secretsFacade.onDidChange((ev) => {
+          if (disposed || !activeModalHandles) return;
+          const activeSecretKey = getCloudSecretKeyForPreset(presetSelect.value);
+          if (!ev || !ev.key || ev.key === activeSecretKey) {
+            void refreshCloudKeyStatus({ autoLoadModels: false });
+          }
+        });
+        if (typeof unsubSecrets === 'function') {
+          activeCardCleanups.push(unsubSecrets);
+        }
+      } catch (_err) {}
+    }
+
     syncSelectedEngineUi();
     void refreshCloudKeyStatus();
     updateModalLiveHeader(status);
@@ -2104,6 +2203,7 @@ function createQuickSettingsUi({
     }
 
     const onPortalClosed = () => {
+      cleanupActiveCard();
       activePortal = null;
       activeModalHandles = null;
     };
@@ -2238,6 +2338,14 @@ function createQuickSettingsUi({
       unsubStatus = translator.subscribeStatus((st) => {
         if (disposed) return;
         syncStatusbarButton();
+        if (v3ToggleCommandHandle && typeof v3ToggleCommandHandle.update === 'function') {
+          try {
+            v3ToggleCommandHandle.update({
+              label: getToggleEngineCommandLabel(),
+              getLabel: getToggleEngineCommandLabel,
+            });
+          } catch (_err) {}
+        }
         updateModalLiveHeader(st);
       });
     }
@@ -2267,6 +2375,7 @@ function createQuickSettingsUi({
             });
           },
           onClose() {
+            cleanupActiveCard();
             activePortal = null;
             activeModalHandles = null;
           },
@@ -2288,16 +2397,21 @@ function createQuickSettingsUi({
       try {
         const openReg = v3Ctx.ui.registerCommand(HOST_ACTION_IDS.openQuickSettings, {
           label: '한국어 번역 설정 열기',
+          getLabel: () => '한국어 번역 설정 열기',
           run: () => openModal(),
         });
         if (openReg) hostRegistrations.push(openReg);
       } catch (_err) {}
       try {
         const toggleReg = v3Ctx.ui.registerCommand(HOST_ACTION_IDS.toggleEngine, {
-          label: '번역 엔진 전환 (구글 ↔ 로컬 LLM)',
+          label: getToggleEngineCommandLabel(),
+          getLabel: getToggleEngineCommandLabel,
           run: () => toggleEngineQuick(),
         });
-        if (toggleReg) hostRegistrations.push(toggleReg);
+        if (toggleReg) {
+          v3ToggleCommandHandle = toggleReg;
+          hostRegistrations.push(toggleReg);
+        }
       } catch (_err) {}
     } else if (hostCapability && typeof hostCapability.registerAction === 'function') {
       try {
@@ -2316,10 +2430,25 @@ function createQuickSettingsUi({
       } catch (_err) {}
     }
 
-    if (!syncStatusbarButton()) {
-      const setInt = targetWin.setInterval || setInterval;
+    const hasServiceSubscription = Boolean(
+      v3Ctx && v3Ctx.services && typeof v3Ctx.services.onDidChange === 'function'
+    );
+    if (hasServiceSubscription) {
+      try {
+        const unsubService = v3Ctx.services.onDidChange('host.statusbar', () => {
+          if (!disposed) {
+            syncStatusbarButton();
+          }
+        });
+        if (typeof unsubService === 'function') {
+          hostRegistrations.push(unsubService);
+        }
+      } catch (_err) {}
+    }
+
+    if (!syncStatusbarButton() && !hasServiceSubscription) {
       pollTicks = 0;
-      pollTimer = setInt(() => {
+      pollTimer = managedSetInterval(() => {
         pollTicks += 1;
         if (disposed || syncStatusbarButton() || pollTicks >= 20) {
           clearPollTimer();
@@ -2337,6 +2466,8 @@ function createQuickSettingsUi({
     started = false;
     clearPollTimer();
     closeModal();
+    cleanupActiveCard();
+    v3ToggleCommandHandle = null;
     if (typeof unsubStatus === 'function') {
       try {
         unsubStatus();

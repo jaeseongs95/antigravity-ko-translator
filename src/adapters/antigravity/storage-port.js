@@ -1,17 +1,15 @@
 'use strict';
 
 /**
- * Isolated Renderer Storage Port (Cache-Only `localStorage` Boundary — v2.1.0).
+ * Isolated Renderer Storage Port (Cache-Only Boundary — Extenra v3.5.0 Durable Storage + Local Fallback).
  *
  * Security Invariant (V1 / V2):
- * - `window.localStorage` is strictly confined to the ephemeral translation text cache
- *   (`STORAGE_KEYS.cache`).
+ * - Ephemeral translation text cache (`STORAGE_KEYS.cache`) is stored exclusively via:
+ *   1. Extenra durable host-backed `ctx.storage` (when `getPersistenceMode() !== 'local-storage'`)
+ *      backed by an in-memory map + asynchronous quota-guarded sync (reserving >= 16 KB for settings), OR
+ *   2. `window.localStorage` fallback in standalone / legacy v2 / `local-storage` modes.
  * - Security-sensitive settings (`enabled`, `provider`, `llmConfig`, `customProviders`,
- *   toggles) MUST NEVER be read from or written to `window.localStorage`, because World 998
- *   shares origin `localStorage` with Page World 0 and restricted peer plugins, and dynamic
- *   loopback port rotations wipe origin `localStorage`.
- * - Authoritative settings arrive exclusively via host `settingsBridge` (`addonHost.getSettings()`
- *   / `addonHost.onSettingsChange()`) or explicit `initialSettings` in standalone tests.
+ *   toggles) MUST NEVER be read from or written to `window.localStorage`.
  */
 
 const STORAGE_KEYS = Object.freeze({
@@ -23,6 +21,82 @@ const STORAGE_KEYS = Object.freeze({
   llmConfig: 'agy-ko-llm-config-v2',
   customProviders: 'agy-ko-custom-providers-v2',
 });
+
+const SETTINGS_RESERVE_BYTES = 16384;
+const DEFAULT_STORAGE_MAX_BYTES = 65536;
+const MIN_CACHE_BUDGET_BYTES = 64;
+
+function utf8ByteLength(str) {
+  const s = String(str || '');
+  if (typeof TextEncoder === 'function') {
+    try {
+      return new TextEncoder().encode(s).length;
+    } catch (_err) {}
+  }
+  return s.length;
+}
+
+function isDurableHostStorage(hostStorage) {
+  if (
+    !hostStorage ||
+    typeof hostStorage !== 'object' ||
+    typeof hostStorage.get !== 'function' ||
+    typeof hostStorage.set !== 'function' ||
+    typeof hostStorage.getPersistenceMode !== 'function'
+  ) {
+    return false;
+  }
+  try {
+    const mode = hostStorage.getPersistenceMode();
+    return typeof mode === 'string' && mode !== '' && mode !== 'local-storage';
+  } catch (_err) {
+    return false;
+  }
+}
+
+function trimCacheJsonToBudget(rawJson, budgetBytes) {
+  if (!Number.isFinite(budgetBytes) || budgetBytes < MIN_CACHE_BUDGET_BYTES) {
+    return null;
+  }
+  const str = String(rawJson || '');
+  if (utf8ByteLength(str) <= budgetBytes) {
+    return str;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(str);
+  } catch (_err) {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return null;
+  }
+  const keys = Object.keys(parsed);
+  if (keys.length === 0) return '{}';
+
+  // Keep the most recent entries (tail of insertion-ordered object) that fit within budgetBytes.
+  const kept = [];
+  let runningBytes = 2; // "{}"
+  for (let i = keys.length - 1; i >= 0; i -= 1) {
+    const k = keys[i];
+    const v = parsed[k];
+    if (typeof v !== 'string') continue;
+    const entryBytes = utf8ByteLength(JSON.stringify(k)) + 1 + utf8ByteLength(JSON.stringify(v)) + (kept.length > 0 ? 1 : 0);
+    if (runningBytes + entryBytes > budgetBytes) {
+      continue;
+    }
+    runningBytes += entryBytes;
+    kept.push([k, v]);
+  }
+  if (kept.length === 0) return null;
+  kept.reverse();
+  const trimmedObj = Object.create(null);
+  for (let i = 0; i < kept.length; i += 1) {
+    trimmedObj[kept[i][0]] = kept[i][1];
+  }
+  const out = JSON.stringify(trimmedObj);
+  return utf8ByteLength(out) <= budgetBytes ? out : null;
+}
 
 function createSafeLocalStorage(targetWin) {
   try {
@@ -47,15 +121,85 @@ function createSafeLocalStorage(targetWin) {
   };
 }
 
-function createStoragePort({ targetWin, initialSettings = null } = {}) {
-  const ls = createSafeLocalStorage(targetWin);
+function createStoragePort({
+  targetWin,
+  initialSettings = null,
+  hostStorage = null,
+  onCacheHydrated = null,
+} = {}) {
+  const useDurableHostStorage = isDurableHostStorage(hostStorage);
+  const ls = useDurableHostStorage ? null : createSafeLocalStorage(targetWin);
+  const memMap = new Map();
+  let disposed = false;
+  let writeSeq = 0;
+  let lastPersistedCacheBytes = 0;
 
   function isAllowedCacheKey(key) {
     return key === STORAGE_KEYS.cache;
   }
 
+  async function syncCacheToHostStorage(rawValue, seq) {
+    if (!useDurableHostStorage || disposed || seq !== writeSeq) return;
+    try {
+      let budgetBytes = DEFAULT_STORAGE_MAX_BYTES - SETTINGS_RESERVE_BYTES;
+      if (typeof hostStorage.getQuota === 'function') {
+        const quota = await hostStorage.getQuota();
+        if (disposed || seq !== writeSeq) return;
+        if (quota && Number.isFinite(quota.maxBytes) && Number.isFinite(quota.usedBytes)) {
+          const otherBytes = Math.max(0, quota.usedBytes - lastPersistedCacheBytes);
+          budgetBytes = Math.max(0, quota.maxBytes - SETTINGS_RESERVE_BYTES - otherBytes);
+        }
+      }
+      // Account for JSON-stringification overhead of storing the string value inside the storage bucket.
+      const envelopeBudget = Math.max(0, budgetBytes - 256);
+      const bounded = trimCacheJsonToBudget(rawValue, envelopeBudget);
+      if (disposed || seq !== writeSeq) return;
+      if (bounded === null) {
+        return;
+      }
+      await hostStorage.set(STORAGE_KEYS.cache, bounded);
+      lastPersistedCacheBytes = utf8ByteLength(JSON.stringify(bounded)) + utf8ByteLength(STORAGE_KEYS.cache) + 16;
+    } catch (_err) {}
+  }
+
+  if (useDurableHostStorage) {
+    const startSeq = writeSeq;
+    const readInitial = async () => {
+      if (typeof hostStorage.has === 'function') {
+        const exists = await hostStorage.has(STORAGE_KEYS.cache);
+        if (!exists || disposed || writeSeq !== startSeq) return;
+      }
+      const stored = await hostStorage.get(STORAGE_KEYS.cache);
+      if (disposed || writeSeq !== startSeq) return;
+      if (typeof stored === 'string' && stored.length > 0) {
+        memMap.set(STORAGE_KEYS.cache, stored);
+        lastPersistedCacheBytes = utf8ByteLength(JSON.stringify(stored)) + utf8ByteLength(STORAGE_KEYS.cache) + 16;
+        if (typeof onCacheHydrated === 'function') {
+          try {
+            onCacheHydrated(stored);
+          } catch (_err) {}
+        }
+      } else if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+        const serialized = JSON.stringify(stored);
+        memMap.set(STORAGE_KEYS.cache, serialized);
+        lastPersistedCacheBytes = utf8ByteLength(serialized) + utf8ByteLength(STORAGE_KEYS.cache) + 16;
+        if (typeof onCacheHydrated === 'function') {
+          try {
+            onCacheHydrated(serialized);
+          } catch (_err) {}
+        }
+      }
+    };
+    Promise.resolve()
+      .then(readInitial)
+      .catch(() => {});
+  }
+
   function getItem(key) {
     if (!isAllowedCacheKey(key)) return null;
+    if (useDurableHostStorage) {
+      return memMap.has(key) ? memMap.get(key) : null;
+    }
     try {
       return ls.getItem(key);
     } catch (_err) {
@@ -65,8 +209,15 @@ function createStoragePort({ targetWin, initialSettings = null } = {}) {
 
   function setItem(key, value) {
     if (!isAllowedCacheKey(key)) return false;
+    const str = String(value);
+    if (useDurableHostStorage) {
+      memMap.set(key, str);
+      const seq = ++writeSeq;
+      void syncCacheToHostStorage(str, seq);
+      return true;
+    }
     try {
-      ls.setItem(key, String(value));
+      ls.setItem(key, str);
       return true;
     } catch (_err) {
       return false;
@@ -75,6 +226,15 @@ function createStoragePort({ targetWin, initialSettings = null } = {}) {
 
   function removeItem(key) {
     if (!isAllowedCacheKey(key)) return false;
+    if (useDurableHostStorage) {
+      memMap.delete(key);
+      writeSeq += 1;
+      lastPersistedCacheBytes = 0;
+      if (typeof hostStorage.delete === 'function') {
+        Promise.resolve(hostStorage.delete(key)).catch(() => {});
+      }
+      return true;
+    }
     try {
       ls.removeItem(key);
       return true;
@@ -107,19 +267,29 @@ function createStoragePort({ targetWin, initialSettings = null } = {}) {
     return initialSettings && typeof initialSettings === 'object' ? { ...initialSettings } : null;
   }
 
+  function dispose() {
+    disposed = true;
+    writeSeq += 1;
+  }
+
   return {
     keys: STORAGE_KEYS,
+    isDurableHostBacked: useDurableHostStorage,
     getItem,
     setItem,
     removeItem,
     getJson,
     setJson,
     getInitialSettings,
+    dispose,
   };
 }
 
 module.exports = {
   STORAGE_KEYS,
+  SETTINGS_RESERVE_BYTES,
+  isDurableHostStorage,
+  trimCacheJsonToBudget,
   createSafeLocalStorage,
   createStoragePort,
 };
