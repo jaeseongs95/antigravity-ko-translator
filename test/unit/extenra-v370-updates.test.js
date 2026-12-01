@@ -655,6 +655,7 @@ test(
 
       const installed = await installAddonFromGitHub({
         repoUrl: 'jaeseongs95/antigravity-ko-translator',
+        expectedPluginId: 'ko-thought-translator',
         addonsDir,
         pluginsRootDir,
         profile: {
@@ -682,6 +683,7 @@ test(
       // Downgrade / same-version check must be blocked
       const downgradeBlocked = await installAddonFromGitHub({
         repoUrl: 'jaeseongs95/antigravity-ko-translator',
+        expectedPluginId: 'ko-thought-translator',
         addonsDir,
         pluginsRootDir,
         profile: {
@@ -701,6 +703,7 @@ test(
       const tamperedSums = Buffer.from(`${'0'.repeat(64)}  ${packed.tarballName}\n`, 'utf8');
       const tamperedRes = await installAddonFromGitHub({
         repoUrl: 'jaeseongs95/antigravity-ko-translator',
+        expectedPluginId: 'ko-thought-translator',
         addonsDir,
         pluginsRootDir,
         profile: {
