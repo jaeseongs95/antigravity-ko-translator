@@ -1,0 +1,202 @@
+'use strict';
+
+/**
+ * Cross-platform & Windows filesystem path and symlink/NTFS-junction safety helpers
+ * shared by release packaging and userscript build scripts.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+function lstatNoFollow(filePath) {
+  try {
+    return fs.lstatSync(filePath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function isStrictlyInsideDir(baseDir, candidate) {
+  const rel = path.relative(baseDir, candidate);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+function assertSafeLocalPath(rawPath, { label = 'path' } = {}) {
+  if (typeof rawPath !== 'string' || !rawPath.trim()) {
+    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:empty`);
+  }
+  if (rawPath.includes('\0')) {
+    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:nul`);
+  }
+  const trimmed = rawPath.trim();
+  // Reject Windows UNC (\\host\share), POSIX UNC (//host/share), mixed-slash UNC (\/host/share, /\host\share),
+  // and Win32 device / extended-length namespaces (\\.\, \\?\, //./, //?/) before path.resolve().
+  if (/^[\\/]{2}/.test(rawPath) || /^[\\/]{2}/.test(trimmed)) {
+    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:unc_or_device`);
+  }
+  if (/^file:/i.test(trimmed)) {
+    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:file_uri`);
+  }
+  if (/^[A-Za-z]:(?![\\/])/.test(trimmed)) {
+    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:drive_relative`);
+  }
+
+  const resolved = path.resolve(rawPath);
+  const parsed = path.parse(resolved);
+  const rest = resolved.slice(parsed.root.length);
+  const segments = rest.split(/[\\/]+/).filter(Boolean);
+  for (const seg of segments) {
+    if (WINDOWS_RESERVED_NAME_RE.test(seg) || seg.includes(':')) {
+      throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:${seg}`);
+    }
+  }
+  return resolved;
+}
+
+function assertNoSymlinkAncestors(resolvedPath) {
+  const parsed = path.parse(resolvedPath);
+  const segments = resolvedPath.slice(parsed.root.length).split(/[\\/]+/).filter(Boolean);
+  let cursor = parsed.root;
+  for (let i = 0; i < segments.length; i += 1) {
+    cursor = path.join(cursor, segments[i]);
+    const st = lstatNoFollow(cursor);
+    if (!st) break;
+    if (st.isSymbolicLink()) {
+      throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${cursor}`);
+    }
+    if (i < segments.length - 1 && !st.isDirectory()) {
+      throw new Error(`ERR_RELEASE_NON_DIRECTORY:${cursor}`);
+    }
+  }
+  return resolvedPath;
+}
+
+function assertSafeExistingDirectory(rawDirPath, { label = 'dir' } = {}) {
+  const resolved = assertSafeLocalPath(rawDirPath, { label });
+  assertNoSymlinkAncestors(resolved);
+  const st = lstatNoFollow(resolved);
+  if (!st) {
+    throw new Error(`ERR_RELEASE_MISSING_DIR:${resolved}`);
+  }
+  if (!st.isDirectory()) {
+    throw new Error(`ERR_RELEASE_NON_DIRECTORY:${resolved}`);
+  }
+  return resolved;
+}
+
+function ensureSafeDirectorySync(rawDirPath, { label = 'outDir' } = {}) {
+  const resolved = assertSafeLocalPath(rawDirPath, { label });
+  const parsed = path.parse(resolved);
+  const segments = resolved.slice(parsed.root.length).split(/[\\/]+/).filter(Boolean);
+  let cursor = parsed.root;
+  for (const seg of segments) {
+    cursor = path.join(cursor, seg);
+    let st = lstatNoFollow(cursor);
+    if (!st) {
+      fs.mkdirSync(cursor);
+      st = lstatNoFollow(cursor);
+    }
+    if (!st || st.isSymbolicLink()) {
+      throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${cursor}`);
+    }
+    if (!st.isDirectory()) {
+      throw new Error(`ERR_RELEASE_NON_DIRECTORY:${cursor}`);
+    }
+  }
+  return resolved;
+}
+
+function assertSafeOutputFilePath(safeDir, fileName) {
+  if (
+    typeof fileName !== 'string' ||
+    !fileName ||
+    /[\\/\0:]/.test(fileName) ||
+    /[. ]$/.test(fileName) ||
+    fileName === '.' ||
+    fileName === '..' ||
+    WINDOWS_RESERVED_NAME_RE.test(fileName)
+  ) {
+    throw new Error(`ERR_RELEASE_UNSAFE_PATH:fileName:${fileName}`);
+  }
+  const targetPath = path.join(safeDir, fileName);
+  const st = lstatNoFollow(targetPath);
+  if (st && st.isSymbolicLink()) {
+    throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${targetPath}`);
+  }
+  if (st && !st.isFile()) {
+    throw new Error(`ERR_RELEASE_NON_REGULAR_OR_MISSING:${targetPath}`);
+  }
+  return targetPath;
+}
+
+function resolveVerifiedRegularFile(rawFilePath, { label = 'file' } = {}) {
+  const resolved = assertSafeLocalPath(rawFilePath, { label });
+  assertNoSymlinkAncestors(resolved);
+  const st = lstatNoFollow(resolved);
+  if (!st || !st.isFile()) {
+    throw new Error(`ERR_RELEASE_NON_REGULAR_OR_MISSING:${resolved}`);
+  }
+  return resolved;
+}
+
+function readRegularFileNoSymlink(rawFilePath, opts = {}) {
+  return fs.readFileSync(resolveVerifiedRegularFile(rawFilePath, opts));
+}
+
+function readRegularFileInsideDir(safeDir, rawFilePath, opts = {}) {
+  const resolved = resolveVerifiedRegularFile(rawFilePath, opts);
+  const canonicalDir = fs.realpathSync(safeDir);
+  const canonicalFile = fs.realpathSync(resolved);
+  if (!isStrictlyInsideDir(canonicalDir, canonicalFile)) {
+    throw new Error(`ERR_RELEASE_PATH_OUTSIDE_OUT_DIR:${resolved}`);
+  }
+  return {
+    resolvedPath: resolved,
+    content: fs.readFileSync(resolved),
+  };
+}
+
+function writeRegularFileNoSymlink(safeDir, fileName, content, encoding) {
+  assertSafeExistingDirectory(safeDir, { label: 'outDir' });
+  const targetPath = assertSafeOutputFilePath(safeDir, fileName);
+  const tmpName = `.${fileName}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+  const tmpPath = path.join(safeDir, tmpName);
+  const flags =
+    fs.constants.O_WRONLY |
+    fs.constants.O_CREAT |
+    fs.constants.O_EXCL |
+    (fs.constants.O_NOFOLLOW || 0);
+  const fd = fs.openSync(tmpPath, flags, 0o644);
+  try {
+    const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), encoding || 'utf8');
+    fs.writeFileSync(fd, buf);
+  } finally {
+    fs.closeSync(fd);
+  }
+  try {
+    assertSafeOutputFilePath(safeDir, fileName);
+    fs.renameSync(tmpPath, targetPath);
+  } catch (err) {
+    fs.rmSync(tmpPath, { force: true });
+    throw err;
+  }
+  return targetPath;
+}
+
+module.exports = {
+  WINDOWS_RESERVED_NAME_RE,
+  lstatNoFollow,
+  isStrictlyInsideDir,
+  assertSafeLocalPath,
+  assertNoSymlinkAncestors,
+  assertSafeExistingDirectory,
+  ensureSafeDirectorySync,
+  assertSafeOutputFilePath,
+  readRegularFileNoSymlink,
+  readRegularFileInsideDir,
+  writeRegularFileNoSymlink,
+};

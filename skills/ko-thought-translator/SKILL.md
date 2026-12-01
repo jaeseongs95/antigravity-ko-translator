@@ -3,7 +3,7 @@ name: ko-thought-translator
 description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v3.7.0+, AddonManifest.v3) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
 ---
 
-# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v3.4.2 · AddonManifest.v3)
+# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v3.4.3 · AddonManifest.v3)
 
 ## 역할 및 안전 경계
 
@@ -13,7 +13,7 @@ description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenr
   - Extenra `AddonContextV3`의 `settingsBridge` / `ctx.storage`를 통해 데스크톱은 `~/.gemini/antigravity/ko_translator_settings.json`, 원격 웹은 호스트 브리지/스토리지에 설정을 저장·구독합니다.
   - 외부 API 키는 `permissions.secrets: { maxKeys: 8, maxBytes: 16384, allowRead: false }` 계약으로 Extenra 호스트 시크릿 저장소(Desktop OS 암호화 / Remote Bridge / 단독 실행 시 세션 메모리)에만 격리 보관되고 `net.fetch({ secretHeaders })`로 주입됩니다. `ko_translator_settings.json`과 `localStorage`에는 평문 API 키를 절대 저장하지 않습니다.
   - `localStorage`는 번역 캐시(`STORAGE_KEYS.cache`) 전용이며 보안 설정 권한을 갖지 않습니다. 데스크톱 설정 누락 및 전 표면 손상 설정은 Fail-Closed를 유지하며, 원격 웹 최초 기동(`getSettings() === null`)만 안전 기본값(`google-translate`)으로 시작합니다.
-- **코드·diff 및 호스트 UI 보호**: 표준 CSS 선택자, D-0042 11개 구문 강조 선택자, `hasExcludedCodeDataAttrPrefix`, `.font-mono`, `[data-addon-host-ignore]`, `dom.isElementInsideIgnored()`로 코드 블록, diff 뷰어, 터미널, 입력창, 에이전트 본문 응답 및 호스트 드로어·타 플러그인 Shadow DOM을 번역에서 제외합니다.
+- **코드·diff 및 호스트 UI 보호**: 표준 CSS 선택자, 11개 구문 강조 선택자, `hasExcludedCodeDataAttrPrefix`, `.font-mono`, `[data-addon-host-ignore]`, `dom.isElementInsideIgnored()`로 코드 블록, diff 뷰어, 터미널, 입력창, 에이전트 본문 응답 및 호스트 드로어·타 플러그인 Shadow DOM을 번역에서 제외합니다.
 
 ## 번역 엔진 · 상태바 · 빠른 설정 모달 UX
 

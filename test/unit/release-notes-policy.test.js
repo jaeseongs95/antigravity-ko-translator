@@ -169,13 +169,14 @@ test('README and docs/ suite satisfy bilingual EN/KO parity, relative link integ
     assert.match(fs.readFileSync(koPath, 'utf8'), new RegExp(`\\(${enName.replaceAll('.', '\\.')}\\)`), `${base}.ko.md missing English switch link`);
   }
 
-  // Validate all markdown files in README + SECURITY + docs/ for hygiene, closed fences, and valid relative links
+  // Validate all markdown files in README + SECURITY + docs/ + skills/ for hygiene, closed fences, and valid relative links
   const allPublicDocs = [
     path.join(REPO_ROOT, 'README.md'),
     path.join(REPO_ROOT, 'README.ko.md'),
     path.join(REPO_ROOT, 'SECURITY.md'),
     path.join(REPO_ROOT, 'SECURITY.ko.md'),
     ...walkMarkdownFiles(path.join(REPO_ROOT, 'docs')),
+    ...walkMarkdownFiles(path.join(REPO_ROOT, 'skills')),
   ];
   const mdLinkRe = /(?<!!)\[[^\]]+\]\(([^)]+)\)/g;
 
