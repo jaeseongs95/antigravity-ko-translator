@@ -73,6 +73,15 @@ function parseSafeJson(rawText) {
   return parsed;
 }
 
+function lstatNoFollow(filePath) {
+  try {
+    return fs.lstatSync(filePath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
 function acquireExclusiveLock(lockPath, staleMs = 15000, { maxRetries = 4, retryDelayMs = 40 } = {}) {
   if (!lockPath) return null;
   const effectiveStaleMs = Math.max(Number(staleMs) || 15000, 2000);
@@ -80,11 +89,15 @@ function acquireExclusiveLock(lockPath, staleMs = 15000, { maxRetries = 4, retry
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       fs.mkdirSync(path.dirname(lockPath), { recursive: true });
-      // NB1: Guard against legacy regular-file locks colliding with proper-lockfile's directory lock (ENOTDIR/EEXIST).
-      if (fs.existsSync(lockPath)) {
-        const st = fs.lstatSync(lockPath);
-        if (st.isFile()) {
-          if (Date.now() - st.mtimeMs <= effectiveStaleMs) {
+      // Reject symlink/junction lockPath directly via lstat (no existsSync precheck to avoid dangling-symlink bypass).
+      const lockStat = lstatNoFollow(lockPath);
+      if (lockStat) {
+        if (lockStat.isSymbolicLink()) {
+          return null;
+        }
+        // NB1: Guard against legacy regular-file locks colliding with proper-lockfile's directory lock (ENOTDIR/EEXIST).
+        if (lockStat.isFile()) {
+          if (Date.now() - lockStat.mtimeMs <= effectiveStaleMs) {
             if (attempt + 1 < attempts) {
               syncSleepMs(retryDelayMs * (attempt + 1));
               continue;
@@ -95,8 +108,13 @@ function acquireExclusiveLock(lockPath, staleMs = 15000, { maxRetries = 4, retry
         }
       }
       const sentinelPath = `${lockPath}.target`;
-      if (!fs.existsSync(sentinelPath)) {
-        fs.writeFileSync(sentinelPath, '', { encoding: 'utf8', mode: 0o600 });
+      const sentinelStat = lstatNoFollow(sentinelPath);
+      if (sentinelStat) {
+        if (sentinelStat.isSymbolicLink() || !sentinelStat.isFile()) {
+          return null;
+        }
+      } else {
+        fs.writeFileSync(sentinelPath, '', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
       }
       const release = lockfile.lockSync(sentinelPath, {
         lockfilePath: lockPath,
@@ -155,7 +173,8 @@ function writeFileAtomicSync(targetPath, content) {
     }
     if (lastRenameErr) throw lastRenameErr;
   } finally {
-    if (fs.existsSync(tmpPath)) {
+    const tmpStat = lstatNoFollow(tmpPath);
+    if (tmpStat && !tmpStat.isSymbolicLink() && tmpStat.isFile()) {
       try {
         fs.unlinkSync(tmpPath);
       } catch (_err) {}

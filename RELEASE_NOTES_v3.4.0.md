@@ -5,6 +5,9 @@
 ## Highlights
 Integrates Extenra v3.7.0 trusted-asset auto-updates (`AddonManifest.v3.update` metadata, deterministic `.tar.gz` + `SHA256SUMS.txt` release packaging, and a desktop-only `ctx.updates` bar in Quick Settings) with full integrity verification and Remote Web guards.
 
+## Upgrading & Breaking Changes
+- **Minimum Extenra Host Version Raised (`3.3.0` → `3.7.0`)**: Declaring `AddonManifest.v3.update` requires `Extenra >= 3.7.0`. Users running Extenra `3.3.0`–`3.6.0` must upgrade the host (`addon-host --upgrade`) before upgrading to `v3.4.0`.
+
 ## What's Changed
 
 ### Added
@@ -16,7 +19,9 @@ Integrates Extenra v3.7.0 trusted-asset auto-updates (`AddonManifest.v3.update` 
 - Raised `compatibility.minHostVersion` in `addon-manifest.v3.json` and CLI host compatibility checks (`host/cli.js`) to `3.7.0` to match the `AddonManifest.v3.update` schema and `ctx.updates` contract.
 - Pinned the sibling Extenra host SDK checkout in GitHub Actions CI to Extenra v3.7.0 (`84c569c564498630d1e263a639edf7eaabbfc821`).
 
-**Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.3.0...v3.4.0
+## Compatibility & Full Changelog
+- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.7.0` (`AddonManifest.v3`)
+- **Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.3.0...v3.4.0
 
 ---
 
@@ -26,6 +31,9 @@ Integrates Extenra v3.7.0 trusted-asset auto-updates (`AddonManifest.v3.update` 
 
 ## 핵심 변경사항
 Extenra v3.7.0 신뢰 자산 자동 업데이트 규격(`AddonManifest.v3.update` 메타데이터, 결정적 `.tar.gz` + `SHA256SUMS.txt` 릴리즈 패키저, 빠른 설정 데스크톱 전용 `ctx.updates` 업데이트 바)을 연동하고 원격 웹 환경 가드 및 무결성 검증을 적용했습니다.
+
+## 업그레이드 및 호환성 변경
+- **최소 Extenra 호스트 버전 상향 (`3.3.0` → `3.7.0`)**: `AddonManifest.v3.update` 메타데이터 선언에 따라 `Extenra 3.7.0 이상`이 필요합니다. 기존 Extenra `3.3.0`~`3.6.0` 사용자는 `v3.4.0` 업그레이드 전에 먼저 호스트를 업그레이드(`addon-host --upgrade`)해 주세요.
 
 ## 상세 변경 내역
 
@@ -38,4 +46,6 @@ Extenra v3.7.0 신뢰 자산 자동 업데이트 규격(`AddonManifest.v3.update
 - `AddonManifest.v3.update` 스키마 및 `ctx.updates` 계약에 맞춰 `addon-manifest.v3.json`의 `compatibility.minHostVersion`과 `host/cli.js` 최소 호스트 버전을 `3.7.0`으로 상향했습니다.
 - GitHub Actions CI의 형제 Extenra 호스트 SDK 핀을 Extenra v3.7.0 (`84c569c564498630d1e263a639edf7eaabbfc821`)으로 갱신했습니다.
 
-**전체 변경 비교**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.3.0...v3.4.0
+## 호환성 및 전체 변경 이력
+- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Extenra 3.7.0 이상` (`AddonManifest.v3`)
+- **전체 변경 비교**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.3.0...v3.4.0
