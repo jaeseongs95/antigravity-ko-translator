@@ -810,3 +810,315 @@ test(
     assert.equal(host.disposePlugin('ko-thought-translator'), true);
   }
 );
+
+test('Extenra v3.5.0 error & fallback resilience: canFetch throws, compareAndSet non-conflict error, V2-with-v3 forwarding, storage-port error/has-false/non-string trim', async () => {
+  // 1. canFetch throwing fails closed for both secret and non-secret requests, and non-http(s) protocols return false
+  const throwingCanFetchCtx = {
+    apiVersion: 3,
+    env: { surface: 'desktop', hostVersion: '3.5.0', capabilities: { hasNetHttps: true, hasLocalLoopback: true } },
+    ui: { injectStyle() {}, removeStyle() {} },
+    lifecycle: {
+      get isVisible() {
+        throw new Error('hidden read error');
+      },
+      onDispose() {},
+    },
+    dom: {
+      getNoTranslateSelector() {
+        throw new Error('dom read failed');
+      },
+      queryAnchor() {
+        throw new Error('anchor read failed');
+      },
+    },
+    net: {
+      canFetch() {
+        throw new Error('canFetch exploded');
+      },
+      fetch: async () => ({ ok: true, status: 200, bodyText: '{}' }),
+    },
+  };
+  assert.equal(
+    shouldUseV3NetFetch('https://translate.googleapis.com/translate_a/single', throwingCanFetchCtx, { method: 'GET' }),
+    false
+  );
+  assert.equal(
+    shouldUseV3NetFetch('https://api.openai.com/v1/chat/completions', throwingCanFetchCtx, {
+      method: 'POST',
+      secretHeaders: { Authorization: { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' } },
+    }),
+    false
+  );
+  assert.equal(
+    shouldUseV3NetFetch('ftp://example.com/file', {
+      ...throwingCanFetchCtx,
+      net: { canFetch: () => ({ allowed: true }), fetch: async () => ({ ok: true }) },
+    }),
+    false
+  );
+
+  const adaptedThrowing = createHostCapabilityAdapter(throwingCanFetchCtx);
+  assert.equal(adaptedThrowing.getNoTranslateSelector(), null);
+  assert.equal(adaptedThrowing.queryAnchor('conversation-view'), null);
+  assert.equal(adaptedThrowing.lifecycle.isVisible(), true);
+
+  // 2. V2 compat wrapper with `.v3` bridge forwards v3.5.0 ports
+  const v2Compat = createHostCapabilityAdapter({
+    hostProfileId: 'antigravity-desktop',
+    v3: {
+      apiVersion: 3,
+      env: { surface: 'desktop', hostVersion: '3.5.0', capabilities: {} },
+      ui: { injectStyle() {}, removeStyle() {} },
+      lifecycle: { onDispose() {}, isVisible: true },
+      dom: {
+        getNoTranslateSelector: () => '[data-v3-nt]',
+        queryAnchor: (k) => (k === 'conversation-view' ? { tag: 'conv' } : null),
+        observeMutations: () => ({ takeRecords: () => [], pauseWhile: (fn) => fn(), disconnect() {} }),
+      },
+      storage: { getPersistenceMode: () => 'host-file', get: async () => undefined, set: async () => true },
+    },
+  });
+  assert.equal(v2Compat.isPureV3, false);
+  assert.equal(v2Compat.hostVersion, '3.5.0');
+  assert.equal(v2Compat.getNoTranslateSelector(), '[data-v3-nt]');
+  assert.deepEqual(v2Compat.queryAnchor('conversation-view'), { tag: 'conv' });
+  assert.ok(v2Compat.observeMutations(null, () => {}, {}));
+  assert.ok(v2Compat.hostStorage);
+
+  // 3. compareAndSet non-conflict error fails fast without retry; onDidChange deletion updates baseline
+  let storageListener = null;
+  let casAttemptCount = 0;
+  const errCasCtx = {
+    apiVersion: 3,
+    env: { surface: 'desktop', capabilities: {} },
+    ui: { injectStyle() {}, removeStyle() {} },
+    lifecycle: { onDispose() {} },
+    storage: {
+      get: async () => undefined,
+      set: async () => true,
+      compareAndSet: async () => {
+        casAttemptCount += 1;
+        throw new Error('ERR_STORAGE_QUOTA_EXCEEDED');
+      },
+      onDidChange(cb) {
+        storageListener = cb;
+        return () => {};
+      },
+    },
+  };
+  const adaptedCasErr = createHostCapabilityAdapter(errCasCtx);
+  await flushMicrotasks(4);
+  if (storageListener) storageListener({ key: V3_SETTINGS_STORAGE_KEY, newValue: undefined });
+  const failSave = await adaptedCasErr.saveSettings({ provider: 'google-translate' });
+  assert.equal(failSave.ok, false);
+  assert.equal(failSave.reason, 'ERR_STORAGE_QUOTA_EXCEEDED');
+  assert.equal(casAttemptCount, 1);
+
+  // 4. storage-port resilience: getPersistenceMode throws -> fallback localStorage; has()=false skips get(); non-string entries skipped in trim
+  const fallbackPort = createStoragePort({
+    targetWin: {},
+    hostStorage: {
+      get: async () => undefined,
+      set: async () => true,
+      getPersistenceMode() {
+        throw new Error('mode failed');
+      },
+    },
+  });
+  assert.equal(fallbackPort.isDurableHostBacked, false);
+
+  let getCalled = false;
+  const emptyDurablePort = createStoragePort({
+    targetWin: {},
+    hostStorage: {
+      getPersistenceMode: () => 'host-file',
+      has: async () => false,
+      get: async () => {
+        getCalled = true;
+        return undefined;
+      },
+      set: async () => {
+        throw new Error('disk full');
+      },
+      getQuota: async () => {
+        throw new Error('quota failed');
+      },
+    },
+  });
+  await flushMicrotasks(6);
+  assert.equal(getCalled, false, 'When hostStorage.has() returns false, get() must not be called');
+  assert.equal(emptyDurablePort.setItem(STORAGE_KEYS.cache, JSON.stringify({ a: 'b' })), true);
+  await flushMicrotasks(6);
+  emptyDurablePort.dispose();
+
+  // trimCacheJsonToBudget skips non-string values and returns null if none fit
+  const oversizedNonStrings = JSON.stringify({ a: 123, b: null, c: { nested: 'x'.repeat(200) } });
+  assert.equal(trimCacheJsonToBudget(oversizedNonStrings, 100), null);
+});
+
+test('Extenra v3.5.0 resilience: observer-scheduler observeMutations fallback, whenDomReady=false, initial hidden visibility, ui-localizer throwing queryAnchor, and quick-settings pre-aborted lifecycle.signal + throwing clearTimeout/services', async () => {
+  const win = new Window({ url: 'https://antigravity.local/' });
+  const doc = win.document;
+
+  const span = doc.createElement('span');
+  span.textContent = 'Settings';
+  doc.body.appendChild(span);
+
+  // ui-localizer handles throwing queryAnchor gracefully
+  const uiLocalizer = createAntigravityUiLocalizer({
+    targetDoc: doc,
+    catalog: createAntigravityDictionaryCatalog(),
+    queryAnchor() {
+      throw new Error('anchor query failed');
+    },
+  });
+  uiLocalizer.localizeStaticUiInRoot(doc.body);
+  assert.equal(span.textContent, '설정');
+
+  // observer-scheduler: whenDomReady resolving false keeps scheduler stopped; observeMutations throw falls back to native MO; initial isVisible()=false defers periodic timer
+  Object.defineProperty(doc, 'readyState', { value: 'loading', configurable: true });
+  let intervalsStarted = 0;
+  let visCb = null;
+  const schedFalse = createObserverScheduler({
+    targetWin: win,
+    targetDoc: doc,
+    whenDomReady: async () => false,
+    periodicIntervalMs: 2500,
+  });
+  schedFalse.start();
+  await flushMicrotasks(6);
+  assert.equal(schedFalse.isRunning(), false);
+  schedFalse.dispose();
+
+  Object.defineProperty(doc, 'readyState', { value: 'complete', configurable: true });
+  const schedFallback = createObserverScheduler({
+    targetWin: win,
+    targetDoc: doc,
+    selectors: { conversationViews: '[data-none]', conversationAnchorKey: 'conversation-view' },
+    observeMutations() {
+      throw new Error('observeMutations unavailable');
+    },
+    queryAnchor() {
+      throw new Error('anchor failed');
+    },
+    isVisible: () => false,
+    onVisibilityChange(cb) {
+      visCb = cb;
+      return () => {};
+    },
+    setIntervalFn: () => {
+      intervalsStarted += 1;
+      return intervalsStarted;
+    },
+    clearIntervalFn: () => {},
+    periodicIntervalMs: 2500,
+  });
+  schedFallback.start();
+  assert.equal(schedFallback.isRunning(), true);
+  assert.equal(intervalsStarted, 0, 'Initial isVisible() === false must defer periodic timer');
+  visCb({ visible: true, reason: 'visibilitychange' });
+  assert.equal(intervalsStarted, 1, 'Periodic timer starts once document becomes visible');
+  schedFallback.runFastPass();
+  schedFallback.dispose();
+
+  // quick-settings-ui: pre-aborted lifecycle.signal, throwing hostLifecycle.clearTimeout/services.onDidChange, and v3Ctx.secrets fallback
+  const preAbortedAc = new AbortController();
+  preAbortedAc.abort();
+  let capturedSignal = null;
+  const fallbackV3Ctx = {
+    apiVersion: 3,
+    env: { surface: 'desktop', hostVersion: '3.5.0', capabilities: { hasSecrets: true } },
+    services: {
+      has: () => false,
+      onDidChange() {
+        throw new Error('services error');
+      },
+    },
+    secrets: {
+      set: async () => ({ ok: true }),
+      has: async () => false,
+      delete: async () => true,
+      getPersistenceMode: () => 'os-encrypted',
+      onDidChange: () => () => {},
+    },
+    lifecycle: {
+      signal: preAbortedAc.signal,
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout() {
+        throw new Error('clearTimeout failed');
+      },
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval() {
+        throw new Error('clearInterval failed');
+      },
+      onDispose() {},
+    },
+    ui: {
+      injectStyle() {},
+      removeStyle() {},
+      registerSettingsPage: () => ({ id: 'p', dispose() {} }),
+      registerCommand: () => ({
+        update() {
+          throw new Error('cmd update failed');
+        },
+        dispose() {},
+      }),
+      openModal({ onClose }) {
+        const el = doc.createElement('div');
+        doc.body.appendChild(el);
+        return {
+          element: el,
+          bodyEl: el,
+          close() {
+            el.remove();
+            if (onClose) onClose();
+            return true;
+          },
+        };
+      },
+    },
+  };
+  let statusCb = null;
+  const mockTr = {
+    getStatus: () => ({ enabled: true, translateThinking: true, showThinking: true, translateStaticUi: true, provider: 'google-translate', cacheSize: 0 }),
+    getConfigSnapshot: () => ({
+      enabled: true,
+      translateThinking: true,
+      showThinking: true,
+      translateStaticUi: true,
+      provider: 'google-translate',
+      availableProviders: ['google-translate', 'local-llm', 'cloud-api'],
+      llmConfig: { baseUrl: 'http://127.0.0.1:11434', model: 'qwen2.5:7b', apiFormat: 'ollama', timeoutMs: 20000, allowRemoteHttps: false },
+      cloudApiConfig: { preset: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', timeoutMs: 20000 },
+      customProviders: [],
+      canSaveSettings: true,
+    }),
+    subscribeStatus: (cb) => {
+      statusCb = cb;
+      return () => {};
+    },
+    saveSettings: async () => ({ ok: true }),
+    retranslateNow() {},
+  };
+  const ui = createQuickSettingsUi({
+    win,
+    doc,
+    translator: mockTr,
+    hostCapability: { v3: fallbackV3Ctx, isPureV3: true },
+    fetchFn: async (_url, init) => {
+      capturedSignal = init && init.signal;
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    },
+  });
+  ui.start();
+  if (statusCb) statusCb(mockTr.getStatus());
+  ui.openModal();
+  await flushMicrotasks(4);
+  const llmTestBtn = ui.getOpenModalRoot().querySelector('[data-testid="ko-qs-llm-test"]');
+  llmTestBtn.click();
+  await flushMicrotasks(6);
+  assert.ok(capturedSignal && capturedSignal.aborted === true, 'Pre-aborted lifecycle.signal must immediately mark probe signal aborted');
+  ui.dispose();
+  win.happyDOM.close();
+});
+
