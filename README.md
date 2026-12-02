@@ -1,8 +1,6 @@
-# Antigravity Korean Thought & UI Translator
+# Antigravity 한국어 추론·UI 번역기
 
-**English** | [한국어](README.ko.md)
-
-> Renderer-only Korean localization overlay for Antigravity 2.0 Desktop and Remote Web, built on Extenra (`AddonManifest.v3`) with real-time Thinking translation and strict host isolation.
+> 공용 네이티브 애드온 호스트 Extenra(`AddonManifest.v3`) 위에서 Antigravity 2.0 데스크톱 앱과 원격 웹의 영문 Thinking(추론 과정)과 고정 UI를 비파괴 읽기 전용 오버레이로 한국어 번역하는 순수 렌더러 플러그인입니다.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/jaeseongs95/antigravity-ko-translator/ci.yml?branch=main&style=flat-square)](https://github.com/jaeseongs95/antigravity-ko-translator/actions)
 [![Release](https://img.shields.io/github/v/release/jaeseongs95/antigravity-ko-translator?style=flat-square)](https://github.com/jaeseongs95/antigravity-ko-translator/releases)
@@ -10,34 +8,34 @@
 
 ```mermaid
 flowchart LR
-  Host["Antigravity Desktop / Remote Web"] --> Extenra["Extenra Host (>= 3.9.3)\nAddonContextV3 · ctx.secrets · net.fetch"]
-  Extenra --> Bundle["dist/renderer.js\nRead-Only DOM Overlay + Quick Settings"]
-  Bundle --> Google["Google Translate (HTTPS)"]
-  Bundle --> LocalLLM["Local LLM (Ollama / OpenAI Loopback)"]
-  Bundle --> CloudAPI["External Cloud API\n(OpenAI · Anthropic · Gemini · Compatible)"]
+  Host["Antigravity 데스크톱 / 원격 웹"] --> Extenra["Extenra 호스트 (>= 3.9.3)\nAddonContextV3 · ctx.secrets · net.fetch"]
+  Extenra --> Bundle["dist/renderer.js\n읽기 전용 DOM 오버레이 + 빠른 설정 모달"]
+  Bundle --> Google["구글 번역 (HTTPS)"]
+  Bundle --> LocalLLM["로컬 LLM (Ollama / OpenAI 루프백)"]
+  Bundle --> CloudAPI["외부 Cloud API\n(OpenAI · Anthropic · Gemini · 호환 API)"]
 ```
 
-## Features
-- **Real-time Thinking translation**: Translates English reasoning blocks into Korean while preserving multi-backtick code spans, CLI flags, identifiers, and file paths, with Korean particle normalization and output quality guards.
-- **Non-destructive static UI localization**: Localizes English workbench chrome while excluding code viewers, diff and syntax-highlighted lines, terminals, inputs, assistant response bodies, and host/sibling plugin slots across Shadow DOM boundaries.
-- **Three built-in translation engines plus custom providers**: Switch between **Google Translate**, **Local LLM** (Ollama / OpenAI-compatible with multi-item batch translation), **External Cloud API** (OpenAI, Anthropic Claude, Google Gemini, OpenAI-compatible with live `/models` discovery and multi-item batch translation), or declarative custom HTTP providers from a centered Shadow DOM Quick Settings modal.
-- **Zero-interference `AddonManifest.v3` isolation**: Runs as a pure renderer plugin (`capabilities: ["renderer"]`) with zero `app.asar` direct patching, zero `mainHook`, zero Sidecar processes, and host-managed credential isolation (`permissions.secrets.allowRead: false`).
+## 주요 기능
+- **실시간 Thinking(추론 과정) 번역**: 다중 백틱 코드 스팬, CLI 플래그, 식별자, 파일 경로를 원형 보존하면서 영문 추론 블록을 한국어로 번역하며, 한국어 조사 정규화와 출력 품질 가드를 적용합니다.
+- **비파괴 정적 UI 한글화**: 코드 뷰어, diff·구문 강조 영역, 터미널, 입력창, 에이전트 본문 응답 및 Shadow DOM 경계 너머의 호스트·타 플러그인 슬롯을 영구 제외하고 영문 고정 UI 요소만 한글화합니다.
+- **3종 내장 번역 엔진 + 사용자 정의 프로바이더**: 정중앙 Shadow DOM 빠른 설정 모달에서 **구글 번역**, **로컬 LLM**(Ollama / OpenAI 호환 · 다건 배치 번역 지원), **외부 Cloud API**(OpenAI, Anthropic Claude, Google Gemini, OpenAI 호환 라이브 `/models` 조회 및 다건 배치 번역 지원), 선언적 사용자 정의 HTTP 프로바이더를 전환합니다.
+- **무간섭 `AddonManifest.v3` 격리 구조**: `app.asar` 직접 패치, `mainHook`, Sidecar 프로세스 없이 순수 렌더러(`capabilities: ["renderer"]`)로 동작하며, 외부 API 키는 호스트 시크릿 금고(`permissions.secrets.allowRead: false`)에 격리합니다.
 
-## Prerequisites
-- **OS**: Windows, macOS, or Linux
-- **Remote Web (Userscript)**: Chromium, Firefox, or Safari with **Tampermonkey**, **Violentmonkey**, or **Userscripts (iOS/macOS Safari)**
-- **Desktop Native App**: **Node.js `>= 20`** and **[Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.3`**
+## 사전 요구사항
+- **운영체제**: Windows, macOS 또는 Linux
+- **원격 웹 (Userscript)**: **Tampermonkey**, **Violentmonkey** 또는 **Userscripts(iOS/macOS Safari)** 가 설치된 브라우저
+- **데스크톱 네이티브 앱**: **Node.js `>= 20`** 및 **[Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.3`**
 
-## Installation
+## 설치
 
-### Remote Web (1-Click Public HTTPS Userscript)
-1. Install **Tampermonkey**, **Violentmonkey**, or **Userscripts (Safari)** in your browser.
-2. Open the public release Userscript link to install with automatic updates:
-   - [Install `ko-thought-translator.user.js`](https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download/ko-thought-translator.user.js)
-3. Open `https://antigravity.google.com`. The translator joins the unified Addons drawer alongside other modular Extenra Userscripts.
+### 원격 웹 (1클릭 공개 HTTPS Userscript)
+1. 브라우저에 **Tampermonkey**, **Violentmonkey** 또는 **Userscripts(Safari)** 를 설치합니다.
+2. 아래 공개 릴리즈 Userscript 링크를 열어 자동 업데이트가 포함된 스크립트를 설치합니다.
+   - [`ko-thought-translator.user.js` 설치하기](https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download/ko-thought-translator.user.js)
+3. `https://antigravity.google.com`을 열면 번역기가 통합 Addons 드로어에 자동 합류하며 다른 모듈형 Extenra Userscript와 충돌 없이 공존합니다.
 
-### Desktop Native App (Extenra Host)
-Copy real files (no symlinks) into `~/.gemini/config/plugins/ko-thought-translator/`, register `addon-manifest.v3.json`, and approve SHA-256 trust pinning in Extenra:
+### 데스크톱 네이티브 앱 (Extenra 호스트)
+심볼릭 링크 없이 실제 파일을 `~/.gemini/config/plugins/ko-thought-translator/`에 복사한 뒤, `addon-manifest.v3.json`을 등록하고 Extenra에서 SHA-256 신뢰 승인을 완료합니다.
 
 ```bash
 git clone https://github.com/jaeseongs95/antigravity-ko-translator.git
@@ -46,7 +44,7 @@ npm ci
 npm run build
 ```
 
-Copy the repository files into `~/.gemini/config/plugins/ko-thought-translator/`, then register and approve the plugin:
+저장소 파일을 `~/.gemini/config/plugins/ko-thought-translator/`에 복사한 뒤 등록 및 신뢰 승인을 실행합니다.
 
 ```bash
 npm run install:addon
@@ -54,18 +52,18 @@ addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manif
 addon-host trust approve ko-thought-translator
 ```
 
-See [Installation Guide](docs/guides/installation.md) for Windows PowerShell and macOS/Linux copy commands, Remote Web host bundle builds, and custom Userscript builds.
+Windows PowerShell 및 macOS/Linux 복사 명령, 원격 웹 호스트 번들 빌드, 사용자 정의 Userscript 빌드는 [설치 가이드](docs/guides/installation.md)를 참고하세요.
 
-## Quickstart
+## 빠른 시작
 
-Verify plugin registration and host health in under two minutes:
+2분 이내에 플러그인 등록 상태와 호스트 건강 상태를 검증합니다.
 
 ```bash
 npm run status
 addon-host --doctor
 ```
 
-Expected `npm run status` output (excerpt):
+`npm run status` 정상 출력 예시(일부):
 
 ```json
 {
@@ -78,50 +76,50 @@ Expected `npm run status` output (excerpt):
 }
 ```
 
-In Antigravity, click the status bar button (`번역:구글` / `번역:LLM` / `번역:API` / `번역:꺼짐`) to open the Quick Settings modal, or `Shift+Click` to toggle between Google Translate and Local LLM.
+Antigravity 화면 하단 상태바 버튼(`번역:구글` / `번역:LLM` / `번역:API` / `번역:꺼짐`)을 클릭하면 빠른 설정 모달이 열리고, `Shift+클릭`으로 구글 번역과 로컬 LLM을 즉시 전환합니다.
 
-## Configuration
+## 주요 설정
 
-Desktop settings are stored atomically in `~/.gemini/antigravity/ko_translator_settings.json` via Extenra `settingsBridge`. Remote Web settings are stored in host storage (`ctx.storage`). API keys are never written to settings files or `localStorage`.
+데스크톱 설정은 Extenra `settingsBridge`를 통해 `~/.gemini/antigravity/ko_translator_settings.json`에 원자적으로 저장되며, 원격 웹 설정은 호스트 스토리지(`ctx.storage`)에 저장됩니다. API 키는 설정 파일이나 `localStorage`에 절대 기록되지 않습니다.
 
-| Key | Type | Default | Description |
+| 키 | 자료형 | 기본값 | 설명 |
 | --- | --- | --- | --- |
-| `enabled` | boolean | `true` | Master switch for Thinking and static UI localization |
-| `translateThinking` | boolean | `true` | Translate Thinking blocks into Korean |
-| `showThinking` | boolean | `true` | Keep Thinking containers visible in the UI |
-| `translateStaticUi` | boolean | `true` | Localize static English workbench UI labels |
-| `provider` | string | `"google-translate"` | Active engine: `google-translate`, `local-llm`, `cloud-api`, or custom ID |
-| `llmConfig` | object | `http://127.0.0.1:11434` (`gemma3:4b`) | Local LLM endpoint, model, API format (`ollama` \| `openai`), and timeout |
-| `cloudApiConfig` | object | `openai` (`https://api.openai.com/v1`) | External Cloud API preset, endpoint URL, model ID, and timeout |
-| `customProviders` | array | `[]` | Up to 16 declarative custom HTTP translation providers |
+| `enabled` | boolean | `true` | Thinking 번역 및 정적 UI 한글화 마스터 스위치 |
+| `translateThinking` | boolean | `true` | Thinking 블록 한국어 번역 활성화 여부 |
+| `showThinking` | boolean | `true` | UI 내 Thinking 영역 표시 유지 여부 |
+| `translateStaticUi` | boolean | `true` | 영문 고정 워크벤치 UI 라벨 한글화 여부 |
+| `provider` | string | `"google-translate"` | 활성 번역 엔진 (`google-translate`, `local-llm`, `cloud-api` 또는 사용자 정의 ID) |
+| `llmConfig` | object | `http://127.0.0.1:11434` (`gemma3:4b`) | 로컬 LLM 엔드포인트, 모델, API 형식(`ollama` \| `openai`), 타임아웃 |
+| `cloudApiConfig` | object | `openai` (`https://api.openai.com/v1`) | 외부 Cloud API 프리셋, 엔드포인트 URL, 모델 ID, 타임아웃 |
+| `customProviders` | array | `[]` | 최대 16개의 선언적 사용자 정의 HTTP 번역 프로바이더 |
 
-For the complete schema, aliases, validation rules, and error codes, see [Configuration Reference](docs/reference/configuration.md).
+전체 스키마, 별칭, 검증 제약, 오류 코드는 [설정 레퍼런스](docs/reference/configuration.md)를 참고하세요.
 
-## Security Model
-- **Strict host boundary**: All `app.asar` patching, trust pinning, and rollback belong exclusively to Extenra (`addon-host`); this plugin executes only inside the renderer bundle (`dist/renderer.js`).
-- **Write-only credential isolation**: External Cloud API keys live in Extenra `ctx.secrets` (`allowRead: false`) and are injected by the host via `net.fetch({ secretHeaders })` only for verified HTTPS hosts.
-- **Fail-closed settings and network policy**: Corrupted settings or disallowed network targets fail closed without falling back to untrusted storage or unapproved transports; `localStorage` is reserved strictly for translation cache entries.
-- **Zero HTML sinks and zero dynamic evaluation**: Built outputs avoid `innerHTML` and `eval`, passing Extenra MV3 / Trusted Types AST checks.
+## 보안 모델
+- **엄격한 호스트 경계**: `app.asar` 패치, 신뢰 고정(pinning), 롤백은 전적으로 Extenra(`addon-host`)가 담당하며, 이 플러그인은 렌더러 번들(`dist/renderer.js`) 내부에서만 실행됩니다.
+- **쓰기 전용 자격증명 격리**: 외부 Cloud API 키는 Extenra `ctx.secrets`(`allowRead: false`)에 보관되며, 검증된 HTTPS 호스트 요청 시에만 호스트가 `net.fetch({ secretHeaders })`로 주입합니다.
+- **Fail-Closed 설정 및 네트워크 정책**: 손상된 설정이나 미허용 네트워크 대상은 비신뢰 저장소나 미승인 전송 경로로 우회하지 않고 즉시 차단되며, `localStorage`는 번역 캐시 전용으로만 사용됩니다.
+- **HTML Sink 0건 및 동적 평가 0건**: 빌드 산출물은 `innerHTML`과 `eval`을 사용하지 않으며 Extenra MV3 / Trusted Types AST 검사를 통과합니다.
 
-For full trust boundary analysis, see [Architecture and Trust Boundaries](docs/architecture/overview.md). For vulnerability reporting and supported versions, see [SECURITY.md](SECURITY.md).
+신뢰 경계와 아키텍처 상세 해설은 [아키텍처 및 신뢰 경계](docs/architecture/overview.md)를, 취약점 비공개 제보 및 지원 버전 정책은 [SECURITY.md](SECURITY.md)를 참고하세요.
 
-## Documentation
+## 문서 안내
 
-| Document | Description |
+| 문서 | 설명 |
 | --- | --- |
-| [Documentation Index](docs/guide.md) | Complete Diátaxis documentation map |
-| [Getting Started Tutorial](docs/tutorials/getting-started.md) | First end-to-end setup and translation check |
-| [Installation Guide](docs/guides/installation.md) | Desktop, Remote Web Userscript, and custom build installation |
-| [Translation Engines Guide](docs/guides/translation-engines.md) | Configure Google Translate, Local LLM, Cloud API, and custom providers |
-| [Operations Guide](docs/guides/operations.md) | Upgrades, backup, corrupted-settings recovery, rollback, and troubleshooting |
-| [CLI Reference](docs/reference/cli.md) | `npm` scripts, `host/cli.js` flags, and Userscript builder options |
-| [Configuration Reference](docs/reference/configuration.md) | Settings schema, defaults, constraints, and error codes |
-| [Manifest Reference](docs/reference/manifest.md) | `addon-manifest.v3.json` permissions, UI slots, and isolation contract |
-| [Architecture and Trust Boundaries](docs/architecture/overview.md) | Hexagonal layers, security boundaries, and ADRs |
-| [Verification Matrix](docs/TEST_CASES.md) | Automated unit, Extenra SDK, policy, and Chromium E2E test suites |
-| [Releases](https://github.com/jaeseongs95/antigravity-ko-translator/releases) | Version history and upgrade notes |
+| [문서 목차](docs/guide.md) | Diátaxis 4분면 기반 전체 기술 문서 안내 |
+| [시작하기 튜토리얼](docs/tutorials/getting-started.md) | 설치부터 첫 번역 확인까지 단계별 실습 |
+| [설치 가이드](docs/guides/installation.md) | 데스크톱, 원격 웹 Userscript 및 사용자 정의 빌드 설치 |
+| [번역 엔진 설정 가이드](docs/guides/translation-engines.md) | 구글 번역, 로컬 LLM, 외부 Cloud API, 사용자 정의 프로바이더 설정 |
+| [운영 및 장애 대응 가이드](docs/guides/operations.md) | 업그레이드, 백업, 손상 설정 복구, 롤백 및 장애 대응 |
+| [CLI 레퍼런스](docs/reference/cli.md) | `npm` 스크립트, `host/cli.js` 플래그, Userscript·릴리즈 빌더 옵션 |
+| [설정 레퍼런스](docs/reference/configuration.md) | 설정 스키마, 기본값, 제약 조건 및 오류 코드 |
+| [매니페스트 레퍼런스](docs/reference/manifest.md) | `addon-manifest.v3.json` 권한, UI 슬롯 및 격리 계약 |
+| [아키텍처 및 신뢰 경계](docs/architecture/overview.md) | 헥사고날 계층, 보안 경계 및 ADR |
+| [검증 테스트 매트릭스](docs/TEST_CASES.md) | 자동화된 단위·Extenra SDK·정책·Chromium E2E 테스트 스위트 |
+| [릴리즈 노트](https://github.com/jaeseongs95/antigravity-ko-translator/releases) | 버전별 변경 내역 및 업그레이드 안내 |
 
-## Development
+## 개발 및 테스트
 
 ```bash
 git clone https://github.com/jaeseongs95/antigravity-ko-translator.git
@@ -131,12 +129,12 @@ npm run build
 npm test
 ```
 
-To build reproducible Userscript release assets (requires a sibling `extenra` checkout):
+재현 가능한 Userscript 릴리즈 자산을 빌드하려면(인접 경로에 `extenra` 체크아웃 필요):
 
 ```bash
 npm run build:userscript -- --out-dir dist/userscript
 ```
 
-## License
+## 라이선스
 
-Licensed under the MIT License. See [LICENSE](LICENSE).
+MIT 라이선스를 따릅니다. 자세한 내용은 [LICENSE](LICENSE)를 확인하세요.

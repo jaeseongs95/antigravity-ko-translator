@@ -1,35 +1,3 @@
-## English
-
-# v2.2.0 (2026-11-23)
-
-This release introduces fast in-app translation engine switching via the Antigravity Statusbar and a centered Shadow DOM Quick Settings modal, while removing the legacy Sidecar settings pane.
-
-## Highlights
-- Added a live Statusbar button (`번역:구글` / `번역:LLM` / `번역:꺼짐`) with click-to-open Quick Settings and `Shift+click` instant engine toggling.
-- Added a centered in-app Shadow DOM Quick Settings modal with endpoint validation, live Ollama connection testing, cache controls, and one-click corrupted-settings recovery.
-- Completely removed the legacy Sidecar `AUX_PANE` settings panel.
-
-## Upgrading & Breaking Changes
-- **Compatibility**: Requires Addon Host `>= 2.2.0` (`settingsBridge.saveSettings()` support).
-- **Removed**: The legacy Sidecar `AUX_PANE` settings panel has been removed in favor of the in-app Quick Settings modal.
-
-## What's Changed
-
-### Added
-- Added Statusbar integration displaying the active translation engine with click to open Quick Settings and `Shift+click` to toggle between Google Translate and Local LLM.
-- Added a centered in-app Shadow DOM Quick Settings modal built with safe DOM APIs (zero `innerHTML`) for engine selection, Local LLM configuration, live connection tests, translation toggles, retranslation, cache clearing, and corrupted-settings recovery.
-
-### Removed
-- Removed the legacy Sidecar `AUX_PANE` directory and manifest declaration.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux), Addon Host `>= 2.2.0`
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v2.1.1...v2.2.0`
-
----
-
-## 한국어
-
 # v2.2.0 (2026-11-23)
 
 Antigravity 데스크톱 내부에서 상태바 버튼과 정중앙 Shadow DOM 빠른 설정 모달로 번역 엔진을 즉시 전환할 수 있도록 개편하고, 기존 Sidecar `AUX_PANE`을 완전히 제거한 릴리즈입니다.

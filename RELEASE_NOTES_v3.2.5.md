@@ -1,32 +1,3 @@
-## English
-
-# v3.2.5 (2026-11-30)
-
-This release resolves HTTP 400 errors on Anthropic Claude 5+ models where `temperature` is deprecated, expands token headroom for adaptive-thinking models, and improves Gemini response filtering.
-
-## Highlights
-- Removed the deprecated `temperature` parameter from Anthropic Messages API requests (and OpenAI-compatible `claude-*` requests), restoring compatibility with frontier Claude models.
-- Increased completion token budgets for thinking-capable cloud models and filtered internal Gemini thought segments from translated output.
-- Added an automatic retry fallback with per-model caching whenever any cloud endpoint rejects `temperature` with HTTP 400.
-
-## What's Changed
-
-### Changed
-- Raised output token headroom for thinking-capable cloud models (`512` for connection probes, `2048` for translations) so adaptive thinking does not truncate translated Korean output.
-- Filtered internal reasoning segments from Gemini responses so only final translated text is rendered.
-
-### Fixed
-- Fixed HTTP 400 (`temperature` deprecated) errors when translating or testing connections with Anthropic Claude 5+ / Opus 4.7+ models directly or via OpenAI-compatible gateways.
-- Added automatic single-retry omission of `temperature` (cached per endpoint and model) if a cloud provider rejects the parameter with HTTP 400.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.4...v3.2.5`
-
----
-
-## 한국어
-
 # v3.2.5 (2026-11-30)
 
 Anthropic Claude 5+ 최신 모델의 `temperature` 파라미터 폐지로 인한 HTTP 400 오류를 해결하고, Adaptive Thinking 모델의 출력 여유 토큰 및 Gemini 응답 필터링을 개선한 릴리즈입니다.

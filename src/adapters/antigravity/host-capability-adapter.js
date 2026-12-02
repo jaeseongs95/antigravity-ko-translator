@@ -842,6 +842,249 @@ function createPortsFacade(v3Ctx) {
   });
 }
 
+function createThemeFacade(v3Ctx) {
+  const t = v3Ctx && v3Ctx.theme && typeof v3Ctx.theme === 'object' ? v3Ctx.theme : null;
+  if (!t || typeof t.getMode !== 'function') {
+    return Object.freeze({
+      available: false,
+      getMode: () => 'dark',
+      getTokens: () => Object.freeze({}),
+      getTokenCss: () => '',
+      onDidChange: () => () => {},
+    });
+  }
+  return Object.freeze({
+    available: true,
+    getMode: () => {
+      try {
+        return t.getMode() === 'light' ? 'light' : 'dark';
+      } catch (_err) {
+        return 'dark';
+      }
+    },
+    getTokens: () => {
+      if (typeof t.getTokens !== 'function') return Object.freeze({});
+      try {
+        const raw = t.getTokens();
+        return raw && typeof raw === 'object' ? Object.freeze({ ...raw }) : Object.freeze({});
+      } catch (_err) {
+        return Object.freeze({});
+      }
+    },
+    getTokenCss: () => {
+      if (typeof t.getTokenCss !== 'function') return '';
+      try {
+        const css = t.getTokenCss();
+        return typeof css === 'string' ? css : '';
+      } catch (_err) {
+        return '';
+      }
+    },
+    onDidChange: (cb) => {
+      if (typeof t.onDidChange !== 'function' || typeof cb !== 'function') {
+        return () => {};
+      }
+      try {
+        const unsub = t.onDidChange((snap) => {
+          const mode = snap && snap.mode === 'light' ? 'light' : 'dark';
+          const tokens = snap && snap.tokens && typeof snap.tokens === 'object' ? Object.freeze({ ...snap.tokens }) : Object.freeze({});
+          cb({ mode, tokens });
+        });
+        return typeof unsub === 'function' ? unsub : () => {};
+      } catch (_err) {
+        return () => {};
+      }
+    },
+  });
+}
+
+function createFilesFacade(v3Ctx) {
+  const f = v3Ctx && v3Ctx.files && typeof v3Ctx.files === 'object' ? v3Ctx.files : null;
+  if (!f || typeof f.exportText !== 'function' || typeof f.importText !== 'function') {
+    return Object.freeze({
+      available: false,
+      exportText: async () => Object.freeze({ ok: false, reason: 'ERR_FILES_UNAVAILABLE' }),
+      importText: async () => Object.freeze({ ok: false, reason: 'ERR_FILES_UNAVAILABLE' }),
+    });
+  }
+  return Object.freeze({
+    available: true,
+    exportText: (opts) =>
+      Promise.resolve()
+        .then(() => f.exportText(opts))
+        .then((res) => (res && typeof res === 'object' ? res : { ok: false, reason: 'ERR_FILE_EXPORT_FAILED' }))
+        .catch(() => ({ ok: false, reason: 'ERR_FILE_EXPORT_FAILED' })),
+    importText: (opts) =>
+      Promise.resolve()
+        .then(() => f.importText(opts))
+        .then((res) => (res && typeof res === 'object' ? res : { ok: false, reason: 'ERR_FILE_IMPORT_FAILED' }))
+        .catch(() => ({ ok: false, reason: 'ERR_FILE_IMPORT_FAILED' })),
+  });
+}
+
+function createUiFeedbackFacade(v3Ctx) {
+  const ui = v3Ctx && v3Ctx.ui && typeof v3Ctx.ui === 'object' ? v3Ctx.ui : null;
+  const hasToast = Boolean(ui && typeof ui.showToast === 'function');
+  const hasConfirm = Boolean(ui && typeof ui.confirm === 'function');
+  return Object.freeze({
+    hasToast,
+    hasConfirm,
+    showToast: (opts) => {
+      if (!hasToast) return { id: null, dismiss: () => {} };
+      try {
+        const handle = ui.showToast(opts);
+        return handle && typeof handle === 'object' ? handle : { id: null, dismiss: () => {} };
+      } catch (_err) {
+        return { id: null, dismiss: () => {} };
+      }
+    },
+    confirm: (opts) => {
+      if (!hasConfirm) return Promise.resolve(true);
+      return Promise.resolve()
+        .then(() => ui.confirm(opts))
+        .then((res) => res === true)
+        .catch(() => false);
+    },
+  });
+}
+
+function createSecurityFacade(v3Ctx) {
+  const sec = v3Ctx && v3Ctx.security && typeof v3Ctx.security === 'object' ? v3Ctx.security : null;
+  if (!sec || typeof sec.redactText !== 'function') {
+    return Object.freeze({
+      available: false,
+      redactText: (text) => String(text == null ? '' : text),
+    });
+  }
+  return Object.freeze({
+    available: true,
+    redactText: (text) => {
+      const str = String(text == null ? '' : text);
+      if (!str) return '';
+      try {
+        const redacted = sec.redactText(str);
+        return typeof redacted === 'string' ? redacted : str;
+      } catch (_err) {
+        return str;
+      }
+    },
+  });
+}
+
+function createRemoteBridgeFacade(v3Ctx) {
+  const env = v3Ctx && v3Ctx.env && typeof v3Ctx.env === 'object' ? v3Ctx.env : null;
+  const ui = v3Ctx && v3Ctx.ui && typeof v3Ctx.ui === 'object' ? v3Ctx.ui : null;
+  const available = Boolean(env && typeof env.getRemoteBridgeState === 'function');
+  const canOpenDialog = Boolean(ui && typeof ui.openHostBridgeDialog === 'function');
+  const fallbackState = Object.freeze({ available: false, connected: false, baseUrl: null });
+  return Object.freeze({
+    available,
+    canOpenDialog,
+    getState: () => {
+      if (!available) return fallbackState;
+      try {
+        const s = env.getRemoteBridgeState();
+        if (!s || typeof s !== 'object') return fallbackState;
+        return Object.freeze({
+          available: Boolean(s.available),
+          connected: Boolean(s.connected),
+          baseUrl: typeof s.baseUrl === 'string' && s.baseUrl ? s.baseUrl : null,
+        });
+      } catch (_err) {
+        return fallbackState;
+      }
+    },
+    onChange: (cb) => {
+      if (!env || typeof env.onRemoteBridgeChange !== 'function' || typeof cb !== 'function') {
+        return () => {};
+      }
+      try {
+        const unsub = env.onRemoteBridgeChange((s) => {
+          cb(
+            Object.freeze({
+              available: Boolean(s && s.available),
+              connected: Boolean(s && s.connected),
+              baseUrl: s && typeof s.baseUrl === 'string' && s.baseUrl ? s.baseUrl : null,
+            })
+          );
+        });
+        return typeof unsub === 'function' ? unsub : () => {};
+      } catch (_err) {
+        return () => {};
+      }
+    },
+    openDialog: () => {
+      if (!canOpenDialog) return Object.freeze({ ok: false, reason: 'ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE' });
+      try {
+        const res = ui.openHostBridgeDialog();
+        return res && typeof res === 'object' ? res : Object.freeze({ ok: true, reason: null });
+      } catch (_err) {
+        return Object.freeze({ ok: false, reason: 'ERR_HOST_BRIDGE_DIALOG_FAILED' });
+      }
+    },
+  });
+}
+
+function createExternalNavFacade(v3Ctx) {
+  const env = v3Ctx && v3Ctx.env && typeof v3Ctx.env === 'object' ? v3Ctx.env : null;
+  const available = Boolean(env && typeof env.openExternal === 'function');
+  return Object.freeze({
+    available,
+    openExternal: (rawUrl) => {
+      if (!available) return Promise.resolve({ ok: false, reason: 'ERR_OPEN_EXTERNAL_UNAVAILABLE' });
+      const str = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+      let parsed;
+      try {
+        parsed = new URL(str);
+      } catch (_err) {
+        return Promise.resolve({ ok: false, reason: 'ERR_INVALID_EXTERNAL_URL' });
+      }
+      if (parsed.protocol !== 'https:') {
+        return Promise.resolve({ ok: false, reason: 'ERR_EXTERNAL_HTTPS_REQUIRED' });
+      }
+      return Promise.resolve()
+        .then(() => env.openExternal(parsed.href))
+        .then((res) => (res && typeof res === 'object' ? res : { ok: false, reason: 'ERR_OPEN_EXTERNAL_FAILED' }))
+        .catch(() => ({ ok: false, reason: 'ERR_OPEN_EXTERNAL_FAILED' }));
+    },
+  });
+}
+
+function createClipboardFacade(v3Ctx) {
+  const cb = v3Ctx && v3Ctx.clipboard && typeof v3Ctx.clipboard === 'object' ? v3Ctx.clipboard : null;
+  const available = Boolean(cb && typeof cb.writeText === 'function');
+  return Object.freeze({
+    available,
+    writeText: (text) => {
+      if (!available) return Promise.resolve({ ok: false, reason: 'ERR_CLIPBOARD_UNAVAILABLE' });
+      return Promise.resolve()
+        .then(() => cb.writeText(String(text == null ? '' : text)))
+        .then((res) => (res && typeof res === 'object' ? res : { ok: false, reason: 'ERR_CLIPBOARD_WRITE_FAILED' }))
+        .catch(() => ({ ok: false, reason: 'ERR_CLIPBOARD_WRITE_FAILED' }));
+    },
+  });
+}
+
+function readHostLayoutMode(v3Ctx) {
+  try {
+    const mode = v3Ctx && v3Ctx.env && typeof v3Ctx.env.layoutMode === 'string' ? v3Ctx.env.layoutMode : 'desktop';
+    return mode === 'mobile' || mode === 'compact' ? mode : 'desktop';
+  } catch (_err) {
+    return 'desktop';
+  }
+}
+
+function createStyleElementSafeFromV3(v3Ctx, cssText) {
+  const ui = v3Ctx && v3Ctx.ui && typeof v3Ctx.ui === 'object' ? v3Ctx.ui : null;
+  if (!ui || typeof ui.createStyleElementSafe !== 'function') return null;
+  try {
+    const el = ui.createStyleElementSafe(String(cssText || ''));
+    return el && typeof el === 'object' ? el : null;
+  } catch (_err) {
+    return null;
+  }
+}
+
 function createDomCapabilityMethods(v3Ctx) {
   const domApi = v3Ctx && v3Ctx.dom && typeof v3Ctx.dom === 'object' ? v3Ctx.dom : null;
   return {
@@ -890,6 +1133,15 @@ function createHostCapabilityAdapter(rawHostCapability) {
   const lifecycleFacade = createLifecycleFacade(v3Ctx);
   const updatesFacade = createUpdatesFacade(v3Ctx);
   const portsFacade = createPortsFacade(v3Ctx);
+  const themeFacade = createThemeFacade(v3Ctx);
+  const filesFacade = createFilesFacade(v3Ctx);
+  const uiFeedbackFacade = createUiFeedbackFacade(v3Ctx);
+  const securityFacade = createSecurityFacade(v3Ctx);
+  const remoteBridgeFacade = createRemoteBridgeFacade(v3Ctx);
+  const externalNavFacade = createExternalNavFacade(v3Ctx);
+  const clipboardFacade = createClipboardFacade(v3Ctx);
+  const getLayoutMode = () => readHostLayoutMode(v3Ctx);
+  const createStyleElementSafe = (cssText) => createStyleElementSafeFromV3(v3Ctx, cssText);
   const domMethods = createDomCapabilityMethods(v3Ctx);
   const hostVersion =
     v3Ctx && v3Ctx.env && typeof v3Ctx.env.hostVersion === 'string'
@@ -919,6 +1171,19 @@ function createHostCapabilityAdapter(rawHostCapability) {
       lifecycle: rawHostCapability.lifecycle || lifecycleFacade,
       updates: rawHostCapability.updates || updatesFacade,
       ports: rawHostCapability.ports || portsFacade,
+      theme: rawHostCapability.theme || themeFacade,
+      files: rawHostCapability.files || filesFacade,
+      uiFeedback: rawHostCapability.uiFeedback || uiFeedbackFacade,
+      security: rawHostCapability.security || securityFacade,
+      remoteBridge: rawHostCapability.remoteBridge || remoteBridgeFacade,
+      externalNav: rawHostCapability.externalNav || externalNavFacade,
+      clipboard: rawHostCapability.clipboard || clipboardFacade,
+      getLayoutMode:
+        typeof rawHostCapability.getLayoutMode === 'function' ? rawHostCapability.getLayoutMode : getLayoutMode,
+      createStyleElementSafe:
+        typeof rawHostCapability.createStyleElementSafe === 'function'
+          ? rawHostCapability.createStyleElementSafe
+          : createStyleElementSafe,
       hostStorage: rawHostCapability.hostStorage || hostStorage,
       getNoTranslateSelector:
         typeof rawHostCapability.getNoTranslateSelector === 'function'
@@ -960,13 +1225,22 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.9.1',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.0',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
     lifecycle: lifecycleFacade,
     updates: updatesFacade,
     ports: portsFacade,
+    theme: themeFacade,
+    files: filesFacade,
+    uiFeedback: uiFeedbackFacade,
+    security: securityFacade,
+    remoteBridge: remoteBridgeFacade,
+    externalNav: externalNavFacade,
+    clipboard: clipboardFacade,
+    getLayoutMode,
+    createStyleElementSafe,
     hostStorage,
     getSettings() {
       if (nativeSettingsBridge) return nativeSettingsBridge.get();
@@ -1008,5 +1282,13 @@ module.exports = {
   extractV3Context,
   shouldUseV3NetFetch,
   createHostAwareFetch,
+  createThemeFacade,
+  createFilesFacade,
+  createUiFeedbackFacade,
+  createSecurityFacade,
+  createRemoteBridgeFacade,
+  createExternalNavFacade,
+  createClipboardFacade,
+  readHostLayoutMode,
   createHostCapabilityAdapter,
 };

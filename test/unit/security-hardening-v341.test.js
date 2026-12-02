@@ -283,11 +283,10 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
     'every non-push actions/checkout step must declare persist-credentials: false'
   );
 
-  // Verify v3.4.0 release notes contain bilingual upgrade & compatibility sections
+  // Verify v3.4.0 release notes contain Korean-only upgrade & compatibility sections
   const notes340 = fs.readFileSync(path.join(REPO_ROOT, 'RELEASE_NOTES_v3.4.0.md'), 'utf8');
-  assert.match(notes340, /^## Upgrading & Breaking Changes$/m);
+  assert.equal(/^## English$/m.test(notes340), false);
   assert.match(notes340, /^## 업그레이드 및 호환성 변경$/m);
-  assert.match(notes340, /Extenra >= 3\.7\.0/);
   assert.match(notes340, /Extenra 3\.7\.0 이상/);
 
   // Verify zero stale 3.3.0 minimum host version references in README, SECURITY, SKILL, and active docs
@@ -297,21 +296,14 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
   const currentMinorFloor = pkg.version.split('.').slice(0, 2).join('.') + '.0';
   const checkedDocs = [
     'README.md',
-    'README.ko.md',
     'SECURITY.md',
-    'SECURITY.ko.md',
     'skills/ko-thought-translator/SKILL.md',
     'docs/TEST_CASES.md',
     'docs/architecture/overview.md',
-    'docs/architecture/overview.ko.md',
     'docs/guides/installation.md',
-    'docs/guides/installation.ko.md',
     'docs/reference/cli.md',
-    'docs/reference/cli.ko.md',
     'docs/reference/manifest.md',
-    'docs/reference/manifest.ko.md',
     'docs/tutorials/getting-started.md',
-    'docs/tutorials/getting-started.ko.md',
     'docs/templates/RELEASE_NOTES_TEMPLATE.md',
   ];
   for (const rel of checkedDocs) {
@@ -331,14 +323,12 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
     `SKILL.md must reference Extenra >= ${manifest.compatibility.minHostVersion}`
   );
 
-  // Verify SECURITY.md & SECURITY.ko.md align with current supported minor line and minHostVersion
-  for (const secRel of ['SECURITY.md', 'SECURITY.ko.md']) {
-    const secMd = fs.readFileSync(path.join(REPO_ROOT, secRel), 'utf8');
-    assert.ok(secMd.includes(`\`${currentMinorLine}\``), `${secRel} must list active line ${currentMinorLine}`);
-    assert.ok(
-      secMd.includes(`Extenra >= ${manifest.compatibility.minHostVersion}`),
-      `${secRel} must reference Extenra >= ${manifest.compatibility.minHostVersion}`
-    );
-    assert.ok(secMd.includes(`\`< ${currentMinorFloor}\``), `${secRel} out-of-scope must match < ${currentMinorFloor}`);
-  }
+  // Verify SECURITY.md aligns with current supported minor line and minHostVersion
+  const secMd = fs.readFileSync(path.join(REPO_ROOT, 'SECURITY.md'), 'utf8');
+  assert.ok(secMd.includes(`\`${currentMinorLine}\``), `SECURITY.md must list active line ${currentMinorLine}`);
+  assert.ok(
+    secMd.includes(`Extenra >= ${manifest.compatibility.minHostVersion}`),
+    `SECURITY.md must reference Extenra >= ${manifest.compatibility.minHostVersion}`
+  );
+  assert.ok(secMd.includes(`\`< ${currentMinorFloor}\``), `SECURITY.md out-of-scope must match < ${currentMinorFloor}`);
 });

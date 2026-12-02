@@ -1,35 +1,3 @@
-## English
-
-# v3.6.0 (2026-12-02)
-
-## Highlights
-Upgrades `antigravity-ko-translator` for **Extenra `v3.9.0`**, adding fail-closed adapter support for Extenra's host-owned dynamic loopback port allocation API (`ctx.net.resolvePort` / `allocatePort` / `releasePort` / `listPorts`), aligning manifest `settingsBridge` reserved filename validation with Extenra `v3.9.0`, and updating CI, SDK static checks, and documentation to `Extenra >= 3.9.0`.
-
-## Upgrading & Breaking Changes
-- **Minimum Host Requirement Raised to `Extenra >= 3.9.0`**: Upgrade Extenra on Desktop (`node ./bin/addon-host.js --upgrade`) and rebuild connected Remote Web bundles (`node ./bin/addon-host.js --build-remote --out-dir ./dist/remote`) before upgrading to `v3.6.0`.
-
-## What's Changed
-
-### Added
-- **Extenra `v3.9.0` Dynamic Loopback Port Allocation Facade**: Added a fail-closed `ports` capability adapter wrapping `ctx.net.resolvePort`, `allocatePort`, `releasePort`, and `listPorts` across both pure `AddonContextV3` and compatibility-wrapped host contexts, with option whitelisting and safe error handling on older or restricted surfaces.
-
-### Security
-- **Manifest Reserved Settings Filename Parity**: Synchronized the local manifest validator's reserved `settingsBridge` filename list with Extenra `v3.9.0` so host-owned port allocation and host preference stores cannot be claimed by plugin manifests.
-
-### Changed
-- **Extenra `v3.9.0` Contract, Docs & CI Alignment**: Raised `compatibility.minHostVersion`, CLI checks, README, `SECURITY.md`/`SECURITY.ko.md`, skill guide, bilingual docs, and GitHub Actions CI to target `Extenra >= 3.9.0`.
-
-### Testing
-- Added automated unit and live Extenra `v3.9.0` E2E tests covering reserved settings filename rejection, `ports` capability facade behavior across Desktop and Remote Web (`createTestHost({ initialPortAllocations })`), manifest contract validation, and `@extenra/sdk` static AST analysis (`0` violations on both `dist/renderer.js` and built Userscript).
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.9.0` (`AddonManifest.v3`)
-- **Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.5.0...v3.6.0
-
----
-
-## 한국어
-
 # v3.6.0 (2026-12-02)
 
 ## 핵심 변경사항

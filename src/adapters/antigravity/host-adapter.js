@@ -58,7 +58,11 @@ const ANTIGRAVITY_SELECTORS = Object.freeze({
   programmaticClickProp: '__agyProgrammaticClick',
 });
 
-function buildMinimalOverlayCss() {
+function buildMinimalOverlayCss(themeMode = 'dark') {
+  const isLight = themeMode === 'light';
+  const colorScheme = isLight ? 'light' : 'dark';
+  const codeBg = isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.08)';
+  const quoteBorder = isLight ? 'rgba(37, 99, 235, 0.35)' : 'rgba(125, 168, 255, 0.4)';
   return `
 .cursor-edit[data-agy-ko-ready="1"] > div:not(.agy-ko-thought-wrap),
 [data-agy-ko-thought-host="1"][data-agy-ko-ready="1"] > div:not(.agy-ko-thought-wrap) {
@@ -66,6 +70,14 @@ function buildMinimalOverlayCss() {
 }
 .agy-ko-thought-wrap {
   display: block;
+  color-scheme: ${colorScheme};
+  color: var(--ag-text, inherit);
+}
+.agy-ko-thought-wrap code {
+  background: var(--ag-surface-2, ${codeBg});
+}
+.agy-ko-thought-wrap blockquote {
+  border-left-color: var(--ag-border, ${quoteBorder});
 }
 [data-agy-hide-thinking="1"] button[data-testid="thinking-collapsible-trigger"],
 [data-agy-hide-thinking="1"] button[data-testid="thinking-collapsible-trigger"] + div {

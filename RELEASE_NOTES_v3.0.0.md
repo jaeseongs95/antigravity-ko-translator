@@ -1,37 +1,3 @@
-## English
-
-# v3.0.0 (2026-11-26)
-
-This major release migrates the plugin to the `AddonManifest.v3` API-First contract for Desktop and Remote Web parity and redesigns the Quick Settings modal with accessible slide switches.
-
-## Highlights
-- Migrated to `AddonManifest.v3` (`addon-manifest.v3.json`) with declarative UI, storage, network, and DOM permissions across Desktop and Remote Web.
-- Redesigned the Quick Settings modal by merging overlapping toggles into four clear accessible slide switches (`role="switch"`) aligned with host theme tokens.
-- Published `AddonManifest.v3`-based public HTTPS modular Userscript assets (`ko-thought-translator.user.js` + `.meta.js`).
-
-## Upgrading & Breaking Changes
-- **Compatibility**: Requires `Extenra >= 3.0.0` (`AddonManifest.v3`) for full API-First host integration; backward compatibility with legacy v2 handles is retained during transition.
-- **Settings UI**: The two previously overlapping UI localization toggles are consolidated into a single **영문 UI 한글화** slide switch.
-
-## What's Changed
-
-### Added
-- Added `addon-manifest.v3.json` declaring explicit UI, storage, statusbar service, HTTPS/loopback network, and document-transform permissions for both `desktop` and `remote-web` surfaces.
-- Added the `AddonContextV3` capability adapter supporting host status items, settings pages, commands, modal dialogs, style injection, managed network fetch, and lifecycle cleanup.
-- Published deterministic `AddonManifest.v3` Userscript release assets for one-click Remote Web installation and automatic updates.
-
-### Changed
-- Consolidated overlapping checkboxes into four accessible native slide switches (`영문 UI 한글화`, `Thinking(추론 과정) 한국어 번역`, `Thinking 블록 표시`, and Local LLM remote HTTPS toggle) with host theme tokens and reduced-motion support.
-- Prevented duplicate floating status bars during mixed host transitions and added automatic storage fallback when `settingsBridge` is not provided.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.0.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v2.4.0...v3.0.0`
-
----
-
-## 한국어
-
 # v3.0.0 (2026-11-26)
 
 데스크톱과 원격 웹 양쪽을 통합 지원하는 `AddonManifest.v3` API-First 규격으로 공식 전환하고, 빠른 설정 팝업을 접근성 슬라이드 스위치 UI로 개편한 메이저 릴리즈입니다.
