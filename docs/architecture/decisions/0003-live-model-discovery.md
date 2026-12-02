@@ -1,18 +1,20 @@
-# ADR-0003: Live Vendor `/models` Discovery Without Hardcoded Cloud Model Presets
+# ADR-0003: 하드코딩 모델 프리셋 없는 라이브 벤더 `/models` 조회
 
-- **Status**: Accepted
-- **Date**: 2026-11-29
+[ADR 목록](README.md) · [문서 목차](../../guide.md)
 
-## Context
-Cloud LLM vendors release new reasoning and general-purpose models frequently and deprecate older snapshots on short cycles. Hardcoding static model lists in plugin source caused stale or retired model IDs to fail out of the box and forced frequent patch releases solely to update dropdown options.
+- **상태**: Accepted
+- **날짜**: 2026-11-29
 
-## Considered Options
-1. **Live vendor `/models` discovery with active text-model filtering + manual entry fallback** — Remove hardcoded model arrays; fetch live model lists from OpenAI, Anthropic (`lifecycle[]=active`), Google Gemini (`generateContent`), and OpenAI-compatible `/models` endpoints on demand, filtering out deprecated, voice, realtime, image, video, and embedding entries while preserving manual entry (`직접 입력...`).
-2. **Maintain hardcoded static model presets per vendor** — Update arrays manually on each plugin release.
+## 배경
+클라우드 LLM 벤더는 새로운 추론·범용 모델을 빠르게 출시하고 구형 스냅샷을 짧은 주기로 지원 종료합니다. 플러그인 소스에 정적 모델 목록을 하드코딩하면 만료된 모델 ID가 기본값으로 남아 오류가 발생하고, 드롭다운 갱신만을 위해 잦은 패치 릴리즈를 발행해야 합니다.
 
-## Decision Outcome
-Chosen option: **Option 1 (Live `/models` discovery + manual entry)**, because querying vendor APIs directly guarantees users always see active text models supported by their account while avoiding stale hardcoded defaults.
+## 검토한 대안
+1. **활성 텍스트 모델 필터링 기반 라이브 벤더 `/models` 조회 + 직접 입력 폴백** — 하드코딩 모델 배열을 제거하고 OpenAI, Anthropic(`lifecycle[]=active`), Google Gemini(`generateContent`), OpenAI 호환 `/models` 엔드포인트에서 라이브 모델 목록을 조회해 비텍스트·지원 종료 모델을 걸러내며, `직접 입력...` 폴백을 함께 제공합니다.
+2. **벤더별 정적 모델 프리셋 하드코딩 유지** — 릴리즈마다 모델 배열을 수동으로 갱신합니다.
 
-## Consequences
-- **Positive**: Zero hardcoded model drift, automatic compatibility with newly released models, and clean filtering of non-text or retired models.
-- **Negative / Trade-offs**: Selecting a model via dropdown requires saving an API key and clicking **모델 불러오기** once (or entering a model ID manually).
+## 결정 결과
+**대안 1(라이브 `/models` 조회 + 직접 입력 폴백)**을 채택합니다. 벤더 API를 직접 조회하면 사용자 계정에서 사용 가능한 최신 활성 텍스트 모델이 즉시 반영되고 하드코딩 목록의 노후화를 방지할 수 있습니다.
+
+## 결과 및 트레이드오프
+- **긍정적 영향**: 하드코딩 모델 드리프트 0건, 신규 출시 모델 자동 대응, 음성·이미지·임베딩·지원 종료 모델 자동 제외.
+- **트레이드오프**: 드롭다운에서 모델을 고르려면 API 키를 저장한 뒤 **모델 불러오기**를 1회 실행하거나 모델 ID를 직접 입력해야 합니다.

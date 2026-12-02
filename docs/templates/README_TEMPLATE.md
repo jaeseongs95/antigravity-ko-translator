@@ -1,45 +1,22 @@
-# README Authoring Template (EN / KO)
+# README 작성 템플릿 (한국어 번역 프로젝트 단독)
 
-This repository keeps `README.md` (English) and `README.ko.md` (Korean) in 1:1 parity as concise project storefronts while delegating detailed tutorials, how-to guides, references, and architecture documents to `docs/`.
+[문서 목차](../guide.md)
 
-## Authoring Rules
-- Do not hardcode patch versions in the H1 title; use the dynamic GitHub Release badge.
-- Do not dump historical release notes into the README; link to GitHub Releases.
-- Keep all commands copy-pasteable (omit leading `$`) and aligned with `package.json` and `host/cli.js`.
-- Keep public hygiene strict: zero secrets, zero local machine paths, zero internal tracking or audit IDs, and zero vulnerability exploit details.
+이 저장소는 한국어 번역·한글화 프로젝트이므로 영문 문서를 별도로 생성하지 않고 루트 `README.md`를 **한글 단독**으로 유지합니다. 상세 튜토리얼, 실전 가이드, 레퍼런스, 아키텍처 문서는 `docs/`로 분리합니다.
 
-## English Skeleton (`README.md`)
+## 작성 규칙
+- H1 제목에 패치 버전을 하드코딩하지 않고 상단 동적 GitHub Release 배지를 사용합니다.
+- 상단 언어 전환 링크(`English | 한국어`)나 `README.ko.md` / `README.en.md` 파일을 두지 않습니다.
+- 과거 릴리즈 노트를 README에 누적하지 않고 GitHub Releases 링크로 안내합니다.
+- 모든 명령은 앞의 `$` 프롬프트 없이 복사-붙여넣기로 바로 실행할 수 있게 작성하고 `package.json`·`host/cli.js`와 1:1 일치시킵니다.
+- 공개 보안 위생을 엄격히 지킵니다(실제 시크릿, 로컬 절대경로, 내부 대시보드 URL, 내부 감사 ID, 취약점 공격 세부 0건).
 
-```markdown
-# Antigravity Korean Thought & UI Translator
-
-**English** | [한국어](README.ko.md)
-
-> One-sentence value proposition.
-
-[![CI](https://img.shields.io/github/actions/workflow/status/jaeseongs95/antigravity-ko-translator/ci.yml?branch=main&style=flat-square)](https://github.com/jaeseongs95/antigravity-ko-translator/actions)
-[![Release](https://img.shields.io/github/v/release/jaeseongs95/antigravity-ko-translator?style=flat-square)](https://github.com/jaeseongs95/antigravity-ko-translator/releases)
-[![License](https://img.shields.io/github/license/jaeseongs95/antigravity-ko-translator?style=flat-square)](LICENSE)
-
-## Features
-## Prerequisites
-## Installation
-## Quickstart
-## Configuration
-## Security Model
-## Documentation
-## Development
-## License
-```
-
-## Korean Skeleton (`README.ko.md`)
+## 표준 뼈대 (`README.md`)
 
 ```markdown
 # Antigravity 한국어 추론·UI 번역기
 
-[English](README.md) | **한국어**
-
-> 한 문장 핵심 가치 요약.
+> 이 프로젝트가 어떤 문제를 해결하고 누구를 위한 도구인지 한 문장으로 요약합니다.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/jaeseongs95/antigravity-ko-translator/ci.yml?branch=main&style=flat-square)](https://github.com/jaeseongs95/antigravity-ko-translator/actions)
 [![Release](https://img.shields.io/github/v/release/jaeseongs95/antigravity-ko-translator?style=flat-square)](https://github.com/jaeseongs95/antigravity-ko-translator/releases)

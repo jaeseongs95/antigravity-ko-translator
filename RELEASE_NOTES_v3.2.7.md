@@ -1,27 +1,3 @@
-## English
-
-# v3.2.7 (2026-11-30)
-
-This maintenance release aligns static analysis configuration to cover the entire codebase without scope filters and brings remaining developer comments in line with the current Extenra `AddonManifest.v3` contract.
-
-## Highlights
-- Configured static code analysis to inspect all source, host, build script, and test files uniformly with automated regression checks.
-- Aligned remaining host-integration comments with the current Extenra `AddonManifest.v3` and `@extenra/sdk` architecture.
-
-## What's Changed
-
-### Changed
-- Standardized static analysis project configuration so all tracked source and test directories are inspected uniformly, backed by an automated architecture-boundary test.
-- Updated legacy host naming comments across runtime and SDK parity tests to match `Extenra` and `AddonManifest.v3`.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.6...v3.2.7`
-
----
-
-## 한국어
-
 # v3.2.7 (2026-11-30)
 
 전체 소스 및 테스트 경로를 일관되게 정적 분석하도록 구성을 정비하고, 남아 있던 호스트 관련 주석을 현재 Extenra `AddonManifest.v3` 계약에 맞춰 정리한 정비 릴리즈입니다.

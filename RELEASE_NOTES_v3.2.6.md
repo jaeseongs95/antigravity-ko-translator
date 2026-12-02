@@ -1,33 +1,3 @@
-## English
-
-# v3.2.6 (2026-11-30)
-
-This hardening and quality release improves text-processing safety, build-time syntax verification, asynchronous error handling, and automated test coverage across all runtime modules. Users on versions prior to `v3.2.6` are advised to upgrade.
-
-## Highlights
-- Improved text and endpoint pattern-processing safety by replacing complex regular expressions with deterministic, linear-time parsing helpers.
-- Replaced dynamic script-compilation checks in the build pipeline with static bundler syntax validation.
-- Hardened asynchronous error handling, deterministic cache ordering, and expanded unit test coverage across core, adapter, host, and UI modules.
-
-## What's Changed
-
-### Security
-- Replaced dynamic script evaluation during build-time bundle validation with static syntax checking via the bundler toolchain.
-- Replaced complex text, UI-dictionary, and endpoint matching patterns with linear-time string parsing helpers to prevent excessive backtracking on long or unusual inputs.
-
-### Changed
-- Improved asynchronous promise error handling, abort-signal checks, flag checks, and explicit string comparison ordering across translation, scheduling, and UI components.
-- Standardized integer parsing across DOM and text tokenizers.
-- Added automated code-coverage reporting scripts and expanded unit test coverage across core, translator adapters, host storage/CLI, and runtime UI modules.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.5...v3.2.6`
-
----
-
-## 한국어
-
 # v3.2.6 (2026-11-30)
 
 텍스트·패턴 처리 안전성, 빌드 시 구문 검증 방식, 비동기 예외 처리 및 전 계층 단위 테스트 커버리지를 전면 강화한 보안·품질 개선 릴리즈입니다. `v3.2.6` 미만 버전을 사용 중인 사용자에게 업그레이드를 권장합니다.

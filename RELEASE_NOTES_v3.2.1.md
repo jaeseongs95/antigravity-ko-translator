@@ -1,29 +1,3 @@
-## English
-
-# v3.2.1 (2026-11-27)
-
-This release removes hardcoded stale model presets from the Cloud API settings UI and filters vendor `/models` responses so only actively served text-translation models are displayed.
-
-## Highlights
-- Removed all hardcoded preset model lists from the Cloud API model dropdown; live models are loaded directly from each vendor's API.
-- Tightened model filtering across Anthropic, OpenAI, Google Gemini, and OpenAI-compatible endpoints to exclude deprecated, retired, and non-text models.
-
-## What's Changed
-
-### Removed
-- Removed hardcoded placeholder model presets from the Cloud API selector so only live-fetched models, the currently saved model for that provider, or manual custom entry (`직접 입력...`) are shown.
-
-### Fixed
-- Filtered live model lists across Anthropic, OpenAI, Google Gemini, and OpenAI-compatible endpoints to show only currently served text-translation models, excluding deprecated/retired entries, audio/image/embedding/specialized models, and duplicate dated snapshots.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.0...v3.2.1`
-
----
-
-## 한국어
-
 # v3.2.1 (2026-11-27)
 
 외부 Cloud API 설정의 하드코딩 구버전 모델 프리셋을 제거하고, 각 벤더의 라이브 `/models` API에서 현재 서비스 중인 텍스트 번역용 모델만 표시하도록 개선한 릴리즈입니다.

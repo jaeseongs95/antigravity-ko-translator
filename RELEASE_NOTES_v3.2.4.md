@@ -1,25 +1,3 @@
-## English
-
-# v3.2.4 (2026-11-30)
-
-This patch release fixes an HTTP 400 error when fetching the live model list from the Anthropic API.
-
-## Highlights
-- Fixed live Anthropic model discovery (`[불러오기]`) by sending the required `lifecycle[]=active` array query parameter.
-
-## What's Changed
-
-### Fixed
-- Fixed an issue where fetching available Claude models failed with HTTP 400 because Anthropic's `/v1/models` endpoint requires the `lifecycle[]=active` array query parameter syntax.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.3...v3.2.4`
-
----
-
-## 한국어
-
 # v3.2.4 (2026-11-30)
 
 Anthropic API에서 라이브 모델 목록을 불러올 때 발생하던 HTTP 400 오류를 수정한 패치 릴리즈입니다.

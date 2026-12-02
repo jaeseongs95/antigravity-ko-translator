@@ -1,27 +1,3 @@
-## English
-
-# v3.2.12 (2026-12-01)
-
-## Highlights
-Hardens credential-header handling with single-pass immutable snapshots, strengthens built-in translation provider protection in the registry and Quick Settings UI, adds a bilingual Diátaxis documentation suite with `SECURITY.md`, and completes full bilingual release-note policy alignment. All users are advised to upgrade.
-
-## What's Changed
-
-### Security
-- Enforced strict raw header-name validation and single-pass immutable snapshots for outbound credential-header descriptors so validated host bindings remain invariant through transport dispatch.
-- Added registry-level protection for built-in translation providers and filtered built-in provider aliases from custom provider engine lists in the Quick Settings UI.
-- Added bilingual security policy documentation (`SECURITY.md` / `SECURITY.ko.md`) with GitHub Private Vulnerability Reporting guidance.
-
-### Documentation
-- Rewrote `README.md` and `README.ko.md` as concise bilingual storefronts and added a full English/Korean Diátaxis documentation suite (`docs/guide.md`, tutorials, how-to guides, CLI/configuration/manifest references, architecture overviews, and ADRs).
-- Expanded automated public documentation policy checks across release notes, README files, `SECURITY.md`, and `docs/`.
-
-**Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.11...v3.2.12
-
----
-
-## 한국어
-
 # v3.2.12 (2026-12-01)
 
 ## 핵심 변경사항

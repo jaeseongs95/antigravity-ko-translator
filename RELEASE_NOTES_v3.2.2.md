@@ -1,32 +1,3 @@
-## English
-
-# v3.2.2 (2026-11-30)
-
-This maintenance release synchronizes version metadata across the repository, refreshes documentation for `AddonManifest.v3` and Cloud API support, removes unused legacy v2 manifest artifacts, and aligns CI branch triggers.
-
-## Highlights
-- Synchronized package, manifest, runtime, CLI, and bundle version metadata with automated drift checks.
-- Refreshed English/Korean documentation, architecture guides, test matrices, and plugin skill instructions for `Extenra >= 3.3.0` and Cloud API translation.
-- Removed the unused legacy `addon-manifest.v2.json` manifest and expanded automated CI coverage across development and release branches.
-
-## What's Changed
-
-### Changed
-- Synchronized version metadata across package definitions, manifests, runtime entrypoints, CLI commands, and generated bundle banners, backed by an automated regression check.
-- Updated `README.md`, `README.ko.md`, architecture docs, test matrices, and skill documentation to reflect `AddonManifest.v3`, Cloud API + `ctx.secrets`, and active-only live model listing.
-- Expanded CI workflow branch triggers to run cross-platform Ubuntu and Windows test suites on all feature, fix, and release branches.
-
-### Removed
-- Removed the unreferenced legacy `addon-manifest.v2.json` file and outdated v2 host references.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.1...v3.2.2`
-
----
-
-## 한국어
-
 # v3.2.2 (2026-11-30)
 
 저장소 전반의 버전 메타데이터 정합성을 통일하고, `AddonManifest.v3` 및 외부 Cloud API 기준에 맞춰 문서와 스킬을 최신화하며, 미사용 레거시 v2 매니페스트를 정리한 정비 릴리즈입니다.
