@@ -53,14 +53,25 @@ test('Release notes & template comply with Korean-only policy, Keep a Changelog 
     assert.equal(re.test(templateContent), false, `Forbidden pattern ${re} found in RELEASE_NOTES_TEMPLATE.md`);
   }
 
-  const releaseFiles = fs
+  // Ensure no RELEASE_NOTES_v*.md files clutter repository root; all live under docs/releases/
+  const rootReleaseFiles = fs
     .readdirSync(REPO_ROOT)
+    .filter((name) => /^RELEASE_NOTES_v\d+\.\d+\.\d+\.md$/.test(name));
+  assert.deepEqual(
+    rootReleaseFiles,
+    [],
+    `Release notes must be stored under docs/releases/, found in root: ${rootReleaseFiles.join(', ')}`
+  );
+
+  const releasesDir = path.join(REPO_ROOT, 'docs', 'releases');
+  const releaseFiles = fs
+    .readdirSync(releasesDir)
     .filter((name) => /^RELEASE_NOTES_v\d+\.\d+\.\d+\.md$/.test(name))
     .sort();
   assert.ok(releaseFiles.length >= 18, `Expected >= 18 release notes files, found ${releaseFiles.length}`);
 
   for (const fileName of releaseFiles) {
-    const content = fs.readFileSync(path.join(REPO_ROOT, fileName), 'utf8');
+    const content = fs.readFileSync(path.join(releasesDir, fileName), 'utf8');
     const verMatch = fileName.match(/^RELEASE_NOTES_(v\d+\.\d+\.\d+)\.md$/);
     const ver = verMatch[1];
 
@@ -162,6 +173,7 @@ test('README, SECURITY, and docs/ suite satisfy Korean-only policy, Diataxis hub
     'docs/architecture/overview.md',
     'docs/architecture/decisions/README.md',
     'docs/TEST_CASES.md',
+    'docs/releases/README.md',
     'docs/templates/README_TEMPLATE.md',
     'docs/templates/RELEASE_NOTES_TEMPLATE.md',
   ];
