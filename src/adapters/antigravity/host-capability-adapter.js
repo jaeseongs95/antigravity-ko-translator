@@ -776,6 +776,72 @@ function createUpdatesFacade(v3Ctx) {
   });
 }
 
+function createPortsFacade(v3Ctx) {
+  const netApi = v3Ctx && v3Ctx.net && typeof v3Ctx.net === 'object' ? v3Ctx.net : null;
+  if (!netApi || typeof netApi.resolvePort !== 'function') {
+    return Object.freeze({
+      available: false,
+      resolvePort: async (target) => ({
+        ok: false,
+        target: typeof target === 'string' ? target.trim() : '',
+        reason: 'ERR_PORT_ALLOCATOR_UNAVAILABLE',
+      }),
+      allocatePort: async (target) => ({
+        ok: false,
+        target: typeof target === 'string' ? target.trim() : '',
+        reason: 'ERR_PORT_ALLOCATOR_UNAVAILABLE',
+      }),
+      releasePort: async (target) => ({
+        ok: false,
+        target: typeof target === 'string' ? target.trim() : '',
+        released: false,
+        reason: 'ERR_PORT_ALLOCATOR_UNAVAILABLE',
+      }),
+      listPorts: async () => ({
+        ok: false,
+        ports: Object.freeze([]),
+        reason: 'ERR_PORT_ALLOCATOR_UNAVAILABLE',
+      }),
+    });
+  }
+  return Object.freeze({
+    available: true,
+    resolvePort: (target) => {
+      const cleanTarget = typeof target === 'string' ? target.trim() : '';
+      return Promise.resolve()
+        .then(() => netApi.resolvePort(cleanTarget))
+        .catch(() => ({ ok: false, target: cleanTarget, reason: 'ERR_PORT_RESOLVE_FAILED' }));
+    },
+    allocatePort: (target, options = {}) => {
+      const cleanTarget = typeof target === 'string' ? target.trim() : '';
+      if (typeof netApi.allocatePort !== 'function') {
+        return Promise.resolve({ ok: false, target: cleanTarget, reason: 'ERR_PORT_ALLOCATOR_UNAVAILABLE' });
+      }
+      const forceRotate = Boolean(options && typeof options === 'object' && options.forceRotate);
+      return Promise.resolve()
+        .then(() => netApi.allocatePort(cleanTarget, { forceRotate }))
+        .catch(() => ({ ok: false, target: cleanTarget, reason: 'ERR_PORT_ALLOCATE_FAILED' }));
+    },
+    releasePort: (target) => {
+      const cleanTarget = typeof target === 'string' ? target.trim() : '';
+      if (typeof netApi.releasePort !== 'function') {
+        return Promise.resolve({ ok: false, target: cleanTarget, released: false, reason: 'ERR_PORT_ALLOCATOR_UNAVAILABLE' });
+      }
+      return Promise.resolve()
+        .then(() => netApi.releasePort(cleanTarget))
+        .catch(() => ({ ok: false, target: cleanTarget, released: false, reason: 'ERR_PORT_RELEASE_FAILED' }));
+    },
+    listPorts: () => {
+      if (typeof netApi.listPorts !== 'function') {
+        return Promise.resolve({ ok: false, ports: Object.freeze([]), reason: 'ERR_PORT_ALLOCATOR_UNAVAILABLE' });
+      }
+      return Promise.resolve()
+        .then(() => netApi.listPorts())
+        .catch(() => ({ ok: false, ports: Object.freeze([]), reason: 'ERR_PORT_LIST_FAILED' }));
+    },
+  });
+}
+
 function createDomCapabilityMethods(v3Ctx) {
   const domApi = v3Ctx && v3Ctx.dom && typeof v3Ctx.dom === 'object' ? v3Ctx.dom : null;
   return {
@@ -823,6 +889,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
   const secretsFacade = createSecretsFacade(v3Ctx);
   const lifecycleFacade = createLifecycleFacade(v3Ctx);
   const updatesFacade = createUpdatesFacade(v3Ctx);
+  const portsFacade = createPortsFacade(v3Ctx);
   const domMethods = createDomCapabilityMethods(v3Ctx);
   const hostVersion =
     v3Ctx && v3Ctx.env && typeof v3Ctx.env.hostVersion === 'string'
@@ -851,6 +918,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
       secrets: rawHostCapability.secrets || secretsFacade,
       lifecycle: rawHostCapability.lifecycle || lifecycleFacade,
       updates: rawHostCapability.updates || updatesFacade,
+      ports: rawHostCapability.ports || portsFacade,
       hostStorage: rawHostCapability.hostStorage || hostStorage,
       getNoTranslateSelector:
         typeof rawHostCapability.getNoTranslateSelector === 'function'
@@ -892,12 +960,13 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.5.0',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.6.0',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
     lifecycle: lifecycleFacade,
     updates: updatesFacade,
+    ports: portsFacade,
     hostStorage,
     getSettings() {
       if (nativeSettingsBridge) return nativeSettingsBridge.get();

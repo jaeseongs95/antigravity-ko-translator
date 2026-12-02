@@ -28,7 +28,11 @@ const WINDOWS_DOS_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 const RESERVED_SETTINGS_FILES = new Set([
   'trust-policy.json',
+  'remote-preferences.json',
+  'host-preferences.json',
   'secrets-vault.json',
+  'port-allocations.json',
+  'host-cli.json',
   'config.json',
   'index.json',
   'build-manifest.json',

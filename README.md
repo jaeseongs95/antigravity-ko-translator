@@ -10,7 +10,7 @@
 
 ```mermaid
 flowchart LR
-  Host["Antigravity Desktop / Remote Web"] --> Extenra["Extenra Host (>= 3.8.3)\nAddonContextV3 · ctx.secrets · net.fetch"]
+  Host["Antigravity Desktop / Remote Web"] --> Extenra["Extenra Host (>= 3.9.0)\nAddonContextV3 · ctx.secrets · net.fetch"]
   Extenra --> Bundle["dist/renderer.js\nRead-Only DOM Overlay + Quick Settings"]
   Bundle --> Google["Google Translate (HTTPS)"]
   Bundle --> LocalLLM["Local LLM (Ollama / OpenAI Loopback)"]
@@ -26,7 +26,7 @@ flowchart LR
 ## Prerequisites
 - **OS**: Windows, macOS, or Linux
 - **Remote Web (Userscript)**: Chromium, Firefox, or Safari with **Tampermonkey**, **Violentmonkey**, or **Userscripts (iOS/macOS Safari)**
-- **Desktop Native App**: **Node.js `>= 20`** and **[Extenra](https://github.com/jaeseongs95/extenra) `>= 3.8.3`**
+- **Desktop Native App**: **Node.js `>= 20`** and **[Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.0`**
 
 ## Installation
 
