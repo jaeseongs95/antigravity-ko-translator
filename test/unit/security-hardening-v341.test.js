@@ -284,7 +284,7 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
   );
 
   // Verify v3.4.0 release notes contain Korean-only upgrade & compatibility sections
-  const notes340 = fs.readFileSync(path.join(REPO_ROOT, 'RELEASE_NOTES_v3.4.0.md'), 'utf8');
+  const notes340 = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'releases', 'RELEASE_NOTES_v3.4.0.md'), 'utf8');
   assert.equal(/^## English$/m.test(notes340), false);
   assert.match(notes340, /^## 업그레이드 및 호환성 변경$/m);
   assert.match(notes340, /Extenra 3\.7\.0 이상/);
