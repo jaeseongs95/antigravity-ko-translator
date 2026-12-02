@@ -441,6 +441,60 @@ test('settings-backup validates exported payloads and fails closed on prototype 
     () => parseAndValidateImportedSettingsJson(JSON.stringify({ ...exported, provider: 'unknown-provider' })),
     /INVALID_PROVIDER_ID/
   );
+  // Additional real boundary checks for llmConfig, cloudApiConfig, customProviders, and nested prototype keys
+  assert.throws(
+    () => parseAndValidateImportedSettingsJson(JSON.stringify({ ...exported, llmConfig: 'bad' })),
+    /ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG/
+  );
+  assert.throws(
+    () => parseAndValidateImportedSettingsJson(JSON.stringify({ ...exported, llmConfig: { ...exported.llmConfig, allowRemoteHttps: 'yes' } })),
+    /ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG/
+  );
+  assert.throws(
+    () => parseAndValidateImportedSettingsJson(JSON.stringify({ ...exported, llmConfig: { ...exported.llmConfig, apiFormat: 'unsupported' } })),
+    /ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG/
+  );
+  assert.throws(
+    () => parseAndValidateImportedSettingsJson(JSON.stringify({ ...exported, llmConfig: { ...exported.llmConfig, timeoutMs: 500 } })),
+    /ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG/
+  );
+  assert.throws(
+    () => parseAndValidateImportedSettingsJson(JSON.stringify({ ...exported, llmConfig: { ...exported.llmConfig, model: '' } })),
+    /ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG/
+  );
+  assert.throws(
+    () => parseAndValidateImportedSettingsJson(JSON.stringify({ ...exported, cloudApiConfig: [] })),
+    /ERR_SETTINGS_IMPORT_INVALID_CLOUD_CONFIG/
+  );
+  assert.throws(
+    () => parseAndValidateImportedSettingsJson(JSON.stringify({ ...exported, customProviders: 'not-array' })),
+    /ERR_SETTINGS_IMPORT_INVALID_CUSTOM_PROVIDERS/
+  );
+  assert.throws(
+    () => parseAndValidateImportedSettingsJson('{"schemaVersion":1,"enabled":true,"translateThinking":true,"showThinking":true,"translateStaticUi":true,"provider":"google-translate","customProviders":[{"constructor":{}}]}'),
+    /ERR_UNSAFE_JSON_PROTO_KEY/
+  );
+  // openai-compat apiFormat normalization + minimal defaults payload
+  const normalizedCompat = parseAndValidateImportedSettingsJson(
+    JSON.stringify({
+      schemaVersion: 1,
+      enabled: true,
+      translateThinking: true,
+      showThinking: true,
+      translateStaticUi: true,
+      provider: 'local-llm',
+      llmConfig: { baseUrl: 'http://127.0.0.1:11434/', model: 'qwen3:8b', apiFormat: 'openai-compat', allowRemoteHttps: false, timeoutMs: 12000 },
+    })
+  );
+  assert.equal(normalizedCompat.llmConfig.apiFormat, 'openai');
+  assert.equal(normalizedCompat.llmConfig.baseUrl, 'http://127.0.0.1:11434');
+
+  const defaultExport = buildExportableSettingsPayload(null);
+  assert.equal(defaultExport.schemaVersion, 1);
+  assert.equal(defaultExport.provider, 'google-translate');
+  const openaiExport = buildExportableSettingsPayload({ llmConfig: { apiFormat: 'openai', timeoutMs: 'bad' } });
+  assert.equal(openaiExport.llmConfig.apiFormat, 'openai');
+  assert.equal(openaiExport.llmConfig.timeoutMs, 15000);
 
   // Import error message formatting coverage
   assert.match(formatImportErrorMessage('ERR_SETTINGS_IMPORT_EMPTY'), /비어/);
@@ -574,6 +628,13 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
     assert.equal(mock.savedPayloads.length, prevSaves);
     assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /취소/);
 
+    // 4b. Import host read failure shows error feedback and error toast
+    mock.setImportResult({ ok: false, reason: 'ERR_FILE_READ_FAILED' });
+    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').getAttribute('data-kind'), 'err');
+    assert.equal(mock.toasts.at(-1).variant, 'error');
+
     // 5. Import with plaintext secret key is blocked fail-closed
     mock.setImportResult({
       ok: true,
@@ -597,6 +658,17 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mock.confirms.length, 1);
     assert.equal(mock.savedPayloads.length, prevSaves);
+
+    // 6b. Import valid JSON -> confirm approved -> host save failure shows error feedback & error toast
+    mock.setConfirmResult(true);
+    mock.setSaveOk(false);
+    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(mock.savedPayloads.length, prevSaves);
+    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').getAttribute('data-kind'), 'err');
+    assert.equal(mock.toasts.at(-1).variant, 'error');
+    assert.equal(ui.isModalOpen(), true);
+    mock.setSaveOk(true);
 
     // 7. Import valid JSON -> confirm approved -> saved, toast emitted, modal closed
     mock.setConfirmResult(true);
@@ -633,7 +705,7 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
     assert.equal(translator.getStatus().cacheSize, 0, 'approving confirm must clear cache');
     assert.match(mock.toasts.at(-1).message, /캐시/);
 
-    // 9. Security redaction doubles up built-in + host ctx.security.redactText
+    // 9. Security redaction doubles up built-in + host ctx.security.redactText (including throwing redactor fallback)
     const dualRedacted = redactSensitiveText(
       'err sk-proj-1234567890 and ghp_abcdefghij123456 and AKIAIOSFODNN7EXAMPLE',
       mock.v3Ctx.security.redactText
@@ -641,6 +713,20 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
     assert.equal(dualRedacted.includes('sk-proj-'), false);
     assert.equal(dualRedacted.includes('ghp_abcdefghij'), false);
     assert.equal(dualRedacted.includes('AKIAIOSFODNN7EXAMPLE'), false);
+    const throwingRedacted = redactSensitiveText('key sk-proj-1234567890 ok', () => {
+      throw new Error('redactor crash');
+    });
+    assert.equal(throwingRedacted.includes('sk-proj-'), false);
+    assert.equal(throwingRedacted, 'key [REDACTED] ok');
+
+    // Toggle engine quick save failure emits error toast and opens modal
+    ui.closeModal();
+    mock.setSaveOk(false);
+    await ui.toggleEngineQuick();
+    assert.equal(mock.toasts.at(-1).variant, 'error');
+    assert.equal(ui.isModalOpen(), true);
+    mock.setSaveOk(true);
+    ui.closeModal();
 
     const detailRedacted = await extractCloudApiErrorDetail(
       { text: async () => JSON.stringify({ error: { message: 'leaked ghp_abcdefghij123456' } }) },
