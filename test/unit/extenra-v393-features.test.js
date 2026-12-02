@@ -12,6 +12,10 @@ const {
   createFilesFacade,
   createUiFeedbackFacade,
   createSecurityFacade,
+  createRemoteBridgeFacade,
+  createExternalNavFacade,
+  createClipboardFacade,
+  readHostLayoutMode,
   createHostCapabilityAdapter,
 } = require('../../src/adapters/antigravity/host-capability-adapter');
 const { buildMinimalOverlayCss } = require('../../src/adapters/antigravity/host-adapter');
@@ -840,5 +844,218 @@ test('Real Extenra v3.9.3 SDK createTestHost verifies theme, files, toast/confir
   assert.ok(toastHandle && typeof toastHandle.dismiss === 'function');
   toastHandle.dismiss();
 
+  assert.equal(adapted.remoteBridge.available, true);
+  assert.equal(adapted.remoteBridge.canOpenDialog, true);
+  assert.equal(adapted.externalNav.available, true);
+  assert.equal(adapted.clipboard.available, true);
+  assert.equal(adapted.getLayoutMode(), 'desktop');
+  const safeStyle = adapted.createStyleElementSafe('.x { color: red; }');
+  assert.ok(safeStyle && typeof safeStyle === 'object');
+
   assert.equal(host.disposePlugin('ko-thought-translator'), true);
+});
+
+test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementSafe facades & Quick Settings UI integration', async () => {
+  // 1. Missing / throwing / invalid URL boundary checks on facades
+  const noBridge = createRemoteBridgeFacade(null);
+  assert.equal(noBridge.available, false);
+  assert.equal(noBridge.canOpenDialog, false);
+  assert.deepEqual(noBridge.getState(), { available: false, connected: false, baseUrl: null });
+  assert.equal(typeof noBridge.onChange(() => {}), 'function');
+  assert.equal(noBridge.openDialog().reason, 'ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE');
+
+  const noNav = createExternalNavFacade(null);
+  assert.equal(noNav.available, false);
+  assert.equal((await noNav.openExternal('https://example.com')).reason, 'ERR_OPEN_EXTERNAL_UNAVAILABLE');
+
+  const noClip = createClipboardFacade(null);
+  assert.equal(noClip.available, false);
+  assert.equal((await noClip.writeText('abc')).reason, 'ERR_CLIPBOARD_UNAVAILABLE');
+
+  assert.equal(readHostLayoutMode(null), 'desktop');
+  assert.equal(readHostLayoutMode({ env: { layoutMode: 'mobile' } }), 'mobile');
+  assert.equal(readHostLayoutMode({ env: { layoutMode: 'compact' } }), 'compact');
+  assert.equal(readHostLayoutMode({ env: { layoutMode: 'unknown' } }), 'desktop');
+
+  const throwingExtras = {
+    env: {
+      get layoutMode() { throw new Error('boom'); },
+      getRemoteBridgeState() { throw new Error('boom'); },
+      onRemoteBridgeChange() { throw new Error('boom'); },
+      openExternal() { throw new Error('open boom'); },
+    },
+    ui: {
+      openHostBridgeDialog() { throw new Error('dialog boom'); },
+      createStyleElementSafe() { throw new Error('style boom'); },
+    },
+    clipboard: {
+      writeText() { throw new Error('clip boom'); },
+    },
+  };
+  assert.equal(readHostLayoutMode(throwingExtras), 'desktop');
+  const badBridge = createRemoteBridgeFacade(throwingExtras);
+  assert.deepEqual(badBridge.getState(), { available: false, connected: false, baseUrl: null });
+  assert.equal(typeof badBridge.onChange(() => {}), 'function');
+  assert.equal(typeof badBridge.onChange(null), 'function');
+  assert.equal(badBridge.openDialog().reason, 'ERR_HOST_BRIDGE_DIALOG_FAILED');
+
+  const badNav = createExternalNavFacade(throwingExtras);
+  assert.equal((await badNav.openExternal('not-a-url')).reason, 'ERR_INVALID_EXTERNAL_URL');
+  assert.equal((await badNav.openExternal('http://insecure.example')).reason, 'ERR_EXTERNAL_HTTPS_REQUIRED');
+  assert.equal((await badNav.openExternal('javascript:alert(1)')).reason, 'ERR_EXTERNAL_HTTPS_REQUIRED');
+  assert.equal((await badNav.openExternal('https://github.com/jaeseongs95/antigravity-ko-translator')).reason, 'ERR_OPEN_EXTERNAL_FAILED');
+
+  const badClip = createClipboardFacade(throwingExtras);
+  assert.equal((await badClip.writeText('hi')).reason, 'ERR_CLIPBOARD_WRITE_FAILED');
+
+  // 2. End-to-end Quick Settings UI with Remote Web bridge status, openExternal release button, clipboard diagnostics, layoutMode, createStyleElementSafe
+  const win = new Window({ url: 'https://antigravity.google.com/r/session-2' });
+  const doc = win.document;
+  globalThis.__testDoc = doc;
+
+  const mock = createV3MockContext({ initialMode: 'dark' });
+  const bridgeListeners = new Set();
+  let bridgeState = { available: true, connected: false, baseUrl: null };
+  let dialogOpenCount = 0;
+  let dialogOk = true;
+  const openedUrls = [];
+  let openExternalOk = true;
+  const copiedTexts = [];
+  let clipboardOk = true;
+  let safeStyleCalls = 0;
+
+  mock.v3Ctx.env.surface = 'remote-web';
+  mock.v3Ctx.env.layoutMode = 'mobile';
+  mock.v3Ctx.env.getRemoteBridgeState = () => bridgeState;
+  mock.v3Ctx.env.onRemoteBridgeChange = (cb) => {
+    bridgeListeners.add(cb);
+    return () => bridgeListeners.delete(cb);
+  };
+  mock.v3Ctx.env.openExternal = async (url) => {
+    openedUrls.push(url);
+    return openExternalOk ? { ok: true, reason: null } : { ok: false, reason: 'ERR_POPUP_BLOCKED' };
+  };
+  mock.v3Ctx.ui.openHostBridgeDialog = () => {
+    dialogOpenCount += 1;
+    return dialogOk ? { ok: true, reason: null } : { ok: false, reason: 'ERR_BRIDGE_UNAVAILABLE' };
+  };
+  mock.v3Ctx.ui.createStyleElementSafe = (cssText) => {
+    safeStyleCalls += 1;
+    const el = doc.createElement('style');
+    el.textContent = cssText;
+    el.setAttribute('data-host-safe-style', '1');
+    return el;
+  };
+  mock.v3Ctx.clipboard = {
+    async writeText(text) {
+      copiedTexts.push(text);
+      return clipboardOk ? { ok: true, reason: null } : { ok: false, reason: 'ERR_CLIPBOARD_DENIED' };
+    },
+  };
+  mock.v3Ctx.updates = {
+    getStatus: async () => ({
+      ok: true,
+      supported: true,
+      updateAvailable: true,
+      currentVersion: '3.10.0',
+      latestVersion: '3.11.0',
+      releaseUrl: 'https://github.com/jaeseongs95/antigravity-ko-translator/releases/tag/v3.11.0',
+      reason: null,
+    }),
+    check: async () => ({ ok: true, supported: true, updateAvailable: false, currentVersion: '3.10.0', latestVersion: '3.10.0', reason: null }),
+    requestUpdate: async () => ({ ok: true, supported: true, applied: false, reason: null }),
+    onStatusChange: () => () => {},
+  };
+
+  const translator = createKoTranslator({
+    win,
+    doc,
+    hostCapability: mock.v3Ctx,
+    fetchFn: async () => ({ ok: true, json: async () => [[['번역']]] }),
+  });
+  const ui = createQuickSettingsUi({
+    win,
+    doc,
+    translator,
+    hostCapability: mock.v3Ctx,
+  });
+
+  try {
+    translator.start();
+    ui.start();
+    ui.openModal();
+    await new Promise((r) => setTimeout(r, 30));
+
+    const root = ui.getOpenModalRoot();
+    const card = root.querySelector('[data-testid="ko-qs-card"]');
+    assert.equal(card.getAttribute('data-layout'), 'mobile');
+    assert.ok(safeStyleCalls >= 2, 'must use host createStyleElementSafe for token and modal styles');
+    assert.ok(root.querySelector('style[data-host-safe-style="1"]'));
+
+    // Remote Bridge bar starts disconnected with connect button
+    const bridgeBar = root.querySelector('[data-testid="ko-qs-bridge-bar"]');
+    const bridgeStatus = root.querySelector('[data-testid="ko-qs-bridge-status"]');
+    const bridgeBtn = root.querySelector('[data-testid="ko-qs-bridge-connect"]');
+    assert.equal(bridgeBar.hidden, false);
+    assert.equal(bridgeStatus.getAttribute('data-state'), 'disconnected');
+    assert.equal(bridgeBtn.hidden, false);
+
+    // Click connect -> opens host bridge dialog
+    bridgeBtn.click();
+    assert.equal(dialogOpenCount, 1);
+
+    // Failed dialog open surfaces error toast & feedback
+    dialogOk = false;
+    bridgeBtn.click();
+    assert.equal(mock.toasts.at(-1).variant, 'error');
+    dialogOk = true;
+
+    // Live bridge connected event updates bar and hides connect button
+    bridgeState = { available: true, connected: true, baseUrl: 'http://127.0.0.1:4243' };
+    for (const cb of Array.from(bridgeListeners)) cb(bridgeState);
+    assert.equal(bridgeStatus.getAttribute('data-state'), 'connected');
+    assert.equal(bridgeBtn.hidden, true);
+
+    // Release notes button opens HTTPS releaseUrl via ctx.env.openExternal
+    const releaseBtn = root.querySelector('[data-testid="ko-qs-update-release"]');
+    assert.equal(releaseBtn.hidden, false);
+    releaseBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(openedUrls.length, 1);
+    assert.equal(openedUrls[0], 'https://github.com/jaeseongs95/antigravity-ko-translator/releases/tag/v3.11.0');
+
+    // Failed openExternal emits error toast
+    openExternalOk = false;
+    releaseBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(mock.toasts.at(-1).variant, 'error');
+    openExternalOk = true;
+
+    // Copy diagnostics via ctx.clipboard.writeText (redacted JSON, zero secrets)
+    const copyDiagBtn = root.querySelector('[data-testid="ko-qs-copy-diag"]');
+    assert.equal(copyDiagBtn.hidden, false);
+    copyDiagBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(copiedTexts.length, 1);
+    const diagJson = JSON.parse(copiedTexts[0]);
+    assert.equal(diagJson.pluginId, 'ko-thought-translator');
+    assert.equal(diagJson.layoutMode, 'mobile');
+    assert.equal(mock.toasts.at(-1).variant, 'success');
+
+    // Clipboard failure shows error toast & feedback
+    clipboardOk = false;
+    copyDiagBtn.click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').getAttribute('data-kind'), 'err');
+    assert.equal(mock.toasts.at(-1).variant, 'error');
+
+    // Closing modal unsubscribes bridge listener cleanly
+    ui.closeModal();
+    assert.equal(bridgeListeners.size, 0);
+  } finally {
+    ui.dispose();
+    translator.dispose();
+    delete globalThis.__testDoc;
+    win.happyDOM.close();
+  }
 });

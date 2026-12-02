@@ -43,6 +43,10 @@ const {
   createFilesFacade,
   createUiFeedbackFacade,
   createSecurityFacade,
+  createRemoteBridgeFacade,
+  createExternalNavFacade,
+  createClipboardFacade,
+  readHostLayoutMode,
 } = require('./host-capability-adapter');
 const {
   SETTINGS_BACKUP_MAX_BYTES,
@@ -641,6 +645,50 @@ const MODAL_CSS = `
   flex: 1 1 160px;
   word-break: keep-all;
 }
+.ko-qs-bridge-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ag-border, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.02);
+}
+.ko-qs-bridge-bar[hidden] {
+  display: none;
+}
+.ko-qs-bridge-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ag-text-muted, #aeb9cc);
+  flex: 1 1 170px;
+  word-break: keep-all;
+}
+.ko-qs-bridge-status[data-state="connected"] {
+  color: #7ee2a8;
+}
+.ko-qs-bridge-status[data-state="disconnected"] {
+  color: #fbbf24;
+}
+.ko-qs-card[data-layout="mobile"] .ko-qs-body,
+.ko-qs-card[data-layout="compact"] .ko-qs-body {
+  padding: 12px;
+  gap: 10px;
+}
+.ko-qs-card[data-layout="mobile"] .ko-qs-actions-bar,
+.ko-qs-card[data-layout="mobile"] .ko-qs-backup-bar,
+.ko-qs-card[data-layout="mobile"] .ko-qs-update-bar,
+.ko-qs-card[data-layout="mobile"] .ko-qs-bridge-bar {
+  flex-direction: column;
+  align-items: stretch;
+}
+.ko-qs-card[data-layout="mobile"] .ko-qs-btn-group {
+  width: 100%;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
 .ko-qs-card[data-theme="light"] {
   color-scheme: light;
   background: var(--ag-surface, #ffffff);
@@ -657,9 +705,16 @@ const MODAL_CSS = `
 .ko-qs-card[data-theme="light"] .ko-qs-footer,
 .ko-qs-card[data-theme="light"] .ko-qs-actions-bar,
 .ko-qs-card[data-theme="light"] .ko-qs-update-bar,
-.ko-qs-card[data-theme="light"] .ko-qs-backup-bar {
+.ko-qs-card[data-theme="light"] .ko-qs-backup-bar,
+.ko-qs-card[data-theme="light"] .ko-qs-bridge-bar {
   background: var(--ag-surface-2, rgba(15, 23, 42, 0.03));
   border-color: var(--ag-border, rgba(15, 23, 42, 0.12));
+}
+.ko-qs-card[data-theme="light"] .ko-qs-bridge-status[data-state="connected"] {
+  color: #15803d;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-bridge-status[data-state="disconnected"] {
+  color: #b45309;
 }
 .ko-qs-card[data-theme="light"] .ko-qs-badge {
   background: rgba(37, 99, 235, 0.12);
@@ -836,25 +891,98 @@ function resolveSecurityFacade(hostCapability, v3Ctx) {
   return createSecurityFacade(v3Ctx || hostCapability);
 }
 
+function resolveRemoteBridgeFacade(hostCapability, v3Ctx) {
+  if (
+    hostCapability &&
+    hostCapability.remoteBridge &&
+    typeof hostCapability.remoteBridge.available === 'boolean' &&
+    typeof hostCapability.remoteBridge.getState === 'function'
+  ) {
+    return hostCapability.remoteBridge;
+  }
+  return createRemoteBridgeFacade(v3Ctx || hostCapability);
+}
+
+function resolveExternalNavFacade(hostCapability, v3Ctx) {
+  if (
+    hostCapability &&
+    hostCapability.externalNav &&
+    typeof hostCapability.externalNav.available === 'boolean' &&
+    typeof hostCapability.externalNav.openExternal === 'function'
+  ) {
+    return hostCapability.externalNav;
+  }
+  return createExternalNavFacade(v3Ctx || hostCapability);
+}
+
+function resolveClipboardFacade(hostCapability, v3Ctx) {
+  if (
+    hostCapability &&
+    hostCapability.clipboard &&
+    typeof hostCapability.clipboard.available === 'boolean' &&
+    typeof hostCapability.clipboard.writeText === 'function'
+  ) {
+    return hostCapability.clipboard;
+  }
+  return createClipboardFacade(v3Ctx || hostCapability);
+}
+
+function resolveLayoutMode(hostCapability, v3Ctx) {
+  if (hostCapability && typeof hostCapability.getLayoutMode === 'function') {
+    try {
+      const m = hostCapability.getLayoutMode();
+      return m === 'mobile' || m === 'compact' ? m : 'desktop';
+    } catch (_err) {
+      return 'desktop';
+    }
+  }
+  return readHostLayoutMode(v3Ctx || hostCapability);
+}
+
+function buildRedactedDiagnosticsText(status, hostCapability, layoutMode, redactFn) {
+  const safeStatus = status && typeof status === 'object' ? status : {};
+  const payload = {
+    pluginId: 'ko-thought-translator',
+    version: safeStatus.version || (hostCapability && hostCapability.version) || 'unknown',
+    surface: (hostCapability && hostCapability.surface) || safeStatus.hostId || 'unknown',
+    hostVersion: (hostCapability && hostCapability.hostVersion) || null,
+    layoutMode: layoutMode || 'desktop',
+    enabled: Boolean(safeStatus.enabled),
+    provider: safeStatus.provider || null,
+    translateThinking: Boolean(safeStatus.translateThinking),
+    showThinking: Boolean(safeStatus.showThinking),
+    translateStaticUi: Boolean(safeStatus.translateStaticUi),
+    cacheSize: Number(safeStatus.cacheSize) || 0,
+    lastError: safeStatus.lastError ? redactFn(safeStatus.lastError) : null,
+  };
+  return redactFn(JSON.stringify(payload, null, 2));
+}
+
 function resolveUpdatesFacade(hostCapability, v3Ctx) {
-  if (hostCapability && hostCapability.updates && typeof hostCapability.updates === 'object') {
+  if (
+    hostCapability &&
+    hostCapability.updates &&
+    typeof hostCapability.updates === 'object' &&
+    typeof hostCapability.updates.available === 'boolean'
+  ) {
     return hostCapability.updates;
   }
-  if (v3Ctx && v3Ctx.updates && typeof v3Ctx.updates.getStatus === 'function') {
+  const u = (v3Ctx && v3Ctx.updates) || (hostCapability && hostCapability.updates);
+  if (u && typeof u.getStatus === 'function') {
     return {
       available: true,
-      getStatus: () => Promise.resolve().then(() => v3Ctx.updates.getStatus()),
+      getStatus: () => Promise.resolve().then(() => u.getStatus()),
       check: () =>
-        typeof v3Ctx.updates.check === 'function'
-          ? Promise.resolve().then(() => v3Ctx.updates.check())
+        typeof u.check === 'function'
+          ? Promise.resolve().then(() => u.check())
           : Promise.resolve({ ok: false, supported: false, updateAvailable: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
       requestUpdate: () =>
-        typeof v3Ctx.updates.requestUpdate === 'function'
-          ? Promise.resolve().then(() => v3Ctx.updates.requestUpdate())
+        typeof u.requestUpdate === 'function'
+          ? Promise.resolve().then(() => u.requestUpdate())
           : Promise.resolve({ ok: false, supported: false, applied: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
       onStatusChange: (cb) =>
-        typeof v3Ctx.updates.onStatusChange === 'function' && typeof cb === 'function'
-          ? v3Ctx.updates.onStatusChange(cb)
+        typeof u.onStatusChange === 'function' && typeof cb === 'function'
+          ? u.onStatusChange(cb)
           : () => {},
     };
   }
@@ -906,7 +1034,16 @@ function summarizePluginUpdateInfo(info, fallbackVersion) {
   };
 }
 
-function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCardClosed, activeCardCleanups }) {
+function wireUpdatesBar({
+  targetDoc,
+  body,
+  updatesFacade,
+  externalNavFacade = null,
+  uiFeedback = null,
+  currentVersion,
+  isCardClosed,
+  activeCardCleanups,
+}) {
   const updateBar = targetDoc.createElement('div');
   updateBar.className = 'ko-qs-update-bar';
   updateBar.setAttribute('data-testid', 'ko-qs-update-bar');
@@ -928,6 +1065,12 @@ function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCard
 
   const btnGroup = targetDoc.createElement('div');
   btnGroup.className = 'ko-qs-btn-group';
+  const releaseBtn = targetDoc.createElement('button');
+  releaseBtn.type = 'button';
+  releaseBtn.className = 'ko-qs-btn';
+  releaseBtn.setAttribute('data-testid', 'ko-qs-update-release');
+  releaseBtn.textContent = '릴리즈 보기';
+  releaseBtn.hidden = true;
   const checkBtn = targetDoc.createElement('button');
   checkBtn.type = 'button';
   checkBtn.className = 'ko-qs-btn';
@@ -940,6 +1083,7 @@ function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCard
   applyBtn.textContent = '업데이트 적용';
   applyBtn.hidden = true;
 
+  btnGroup.appendChild(releaseBtn);
   btnGroup.appendChild(checkBtn);
   btnGroup.appendChild(applyBtn);
   updateBar.appendChild(metaCol);
@@ -952,6 +1096,7 @@ function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCard
 
   let busy = false;
   let lastInfo = null;
+  let activeReleaseUrl = null;
 
   function renderHostHint(hostInfo) {
     if (hostInfo && hostInfo.restartRequired) {
@@ -981,8 +1126,28 @@ function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCard
     statusEl.textContent = view.text;
     statusEl.setAttribute('data-kind', view.kind);
     applyBtn.hidden = !view.showApply;
+    const rawRelUrl = typeof info.releaseUrl === 'string' ? info.releaseUrl.trim() : '';
+    activeReleaseUrl = /^https:\/\//i.test(rawRelUrl) ? rawRelUrl : null;
+    releaseBtn.hidden = !(activeReleaseUrl && externalNavFacade && externalNavFacade.available);
     renderHostHint(info.host || null);
   }
+
+  releaseBtn.addEventListener('click', async () => {
+    if (!activeReleaseUrl || !externalNavFacade || !externalNavFacade.available) return;
+    releaseBtn.disabled = true;
+    try {
+      const res = await externalNavFacade.openExternal(activeReleaseUrl);
+      if (isCardClosed()) return;
+      if ((!res || res.ok !== true) && uiFeedback && typeof uiFeedback.showToast === 'function') {
+        uiFeedback.showToast({
+          message: `릴리즈 페이지를 열지 못했습니다 (${(res && res.reason) || 'ERR_OPEN_EXTERNAL_FAILED'})`,
+          variant: 'error',
+        });
+      }
+    } finally {
+      releaseBtn.disabled = false;
+    }
+  });
 
   checkBtn.addEventListener('click', async () => {
     if (busy || isCardClosed()) return;
@@ -1240,6 +1405,24 @@ function createQuickSettingsUi({
   const securityFacade = resolveSecurityFacade(hostCapability, v3Ctx);
   const themeFacade = resolveThemeFacade(hostCapability, v3Ctx);
   const filesFacade = resolveFilesFacade(hostCapability, v3Ctx);
+  const remoteBridgeFacade = resolveRemoteBridgeFacade(hostCapability, v3Ctx);
+  const externalNavFacade = resolveExternalNavFacade(hostCapability, v3Ctx);
+  const clipboardFacade = resolveClipboardFacade(hostCapability, v3Ctx);
+
+  function createSafeStyleElement(cssText) {
+    if (hostCapability && typeof hostCapability.createStyleElementSafe === 'function') {
+      const safeEl = hostCapability.createStyleElementSafe(cssText);
+      if (safeEl) return safeEl;
+    } else if (v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.createStyleElementSafe === 'function') {
+      try {
+        const safeEl = v3Ctx.ui.createStyleElementSafe(String(cssText || ''));
+        if (safeEl) return safeEl;
+      } catch (_err) {}
+    }
+    const el = targetDoc.createElement('style');
+    el.textContent = String(cssText || '');
+    return el;
+  }
 
   function redactUiText(raw) {
     return redactSensitiveText(raw, securityFacade.available ? securityFacade.redactText : null);
@@ -1569,10 +1752,13 @@ function createQuickSettingsUi({
 
   function mountSettingsCard(mountRoot, { embedded = false, onClose = () => closeModal(), initialError = null } = {}) {
     cleanupActiveCard();
-    const tokenStyleEl = targetDoc.createElement('style');
+    let cardClosed = false;
+    activeCardCleanups.push(() => {
+      cardClosed = true;
+    });
+    const tokenStyleEl = createSafeStyleElement('');
     tokenStyleEl.setAttribute('data-ko-theme-tokens', '1');
-    const styleEl = targetDoc.createElement('style');
-    styleEl.textContent = MODAL_CSS;
+    const styleEl = createSafeStyleElement(MODAL_CSS);
     mountRoot.appendChild(tokenStyleEl);
     mountRoot.appendChild(styleEl);
 
@@ -1580,10 +1766,12 @@ function createQuickSettingsUi({
     const status = translator.getStatus();
     let selectedProvider = cfg.provider || 'google-translate';
     let saving = false;
+    const layoutMode = resolveLayoutMode(hostCapability, v3Ctx);
 
     const card = targetDoc.createElement('div');
     card.className = 'ko-qs-card';
     card.setAttribute('data-testid', 'ko-qs-card');
+    card.setAttribute('data-layout', layoutMode);
     if (embedded) {
       card.setAttribute('data-embedded', 'true');
     }
@@ -1672,6 +1860,64 @@ function createQuickSettingsUi({
     banner.appendChild(bannerText);
     banner.appendChild(recoverBtn);
     body.appendChild(banner);
+
+    // Remote Host Bridge Status Bar (`ctx.env.getRemoteBridgeState` / `onRemoteBridgeChange` + `ctx.ui.openHostBridgeDialog`)
+    const bridgeBar = targetDoc.createElement('div');
+    bridgeBar.className = 'ko-qs-bridge-bar';
+    bridgeBar.setAttribute('data-testid', 'ko-qs-bridge-bar');
+    bridgeBar.hidden = true;
+    const bridgeStatusEl = targetDoc.createElement('span');
+    bridgeStatusEl.className = 'ko-qs-bridge-status';
+    bridgeStatusEl.setAttribute('role', 'status');
+    bridgeStatusEl.setAttribute('aria-live', 'polite');
+    bridgeStatusEl.setAttribute('data-testid', 'ko-qs-bridge-status');
+    const bridgeConnectBtn = targetDoc.createElement('button');
+    bridgeConnectBtn.type = 'button';
+    bridgeConnectBtn.className = 'ko-qs-btn';
+    bridgeConnectBtn.setAttribute('data-testid', 'ko-qs-bridge-connect');
+    bridgeConnectBtn.textContent = '브리지 연결';
+    bridgeConnectBtn.hidden = true;
+    bridgeBar.appendChild(bridgeStatusEl);
+    bridgeBar.appendChild(bridgeConnectBtn);
+    body.appendChild(bridgeBar);
+
+    const isRemoteSurface =
+      (hostCapability && hostCapability.surface === 'remote-web') ||
+      (v3Ctx && v3Ctx.env && v3Ctx.env.surface === 'remote-web');
+    function renderRemoteBridgeState(bridgeState) {
+      if (!bridgeState || (!bridgeState.available && !isRemoteSurface)) {
+        bridgeBar.hidden = true;
+        return;
+      }
+      bridgeBar.hidden = false;
+      if (bridgeState.connected) {
+        bridgeStatusEl.textContent = '원격 호스트 브리지 연결됨 · 로컬 LLM·시크릿 연동 활성';
+        bridgeStatusEl.setAttribute('data-state', 'connected');
+        bridgeConnectBtn.hidden = true;
+      } else {
+        bridgeStatusEl.textContent = '원격 호스트 브리지 미연결 · 로컬 LLM/시크릿 사용 시 연결 필요';
+        bridgeStatusEl.setAttribute('data-state', 'disconnected');
+        bridgeConnectBtn.hidden = !remoteBridgeFacade.canOpenDialog;
+      }
+    }
+    if (remoteBridgeFacade.available) {
+      renderRemoteBridgeState(remoteBridgeFacade.getState());
+      const unsubBridge = remoteBridgeFacade.onChange((nextState) => {
+        if (disposed || cardClosed) return;
+        renderRemoteBridgeState(nextState);
+      });
+      if (typeof unsubBridge === 'function') {
+        activeCardCleanups.push(unsubBridge);
+      }
+    }
+    bridgeConnectBtn.addEventListener('click', () => {
+      const res = remoteBridgeFacade.openDialog();
+      if (!res || res.ok !== true) {
+        const msg = `호스트 브리지 창을 열지 못했습니다 (${(res && res.reason) || 'ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE'})`;
+        setFeedback(msg, 'err');
+        uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+      }
+    });
 
     // Engine selector
     const engineWrap = targetDoc.createElement('div');
@@ -2382,14 +2628,16 @@ function createQuickSettingsUi({
     actionsBar.appendChild(actionBtns);
     body.appendChild(actionsBar);
 
-    // Settings Backup & Restore Bar (Extenra `ctx.files` — visible only when host provides files API)
+    // Settings Backup & Diagnostics Bar (Extenra `ctx.files` + `ctx.clipboard`)
     const backupBar = targetDoc.createElement('div');
     backupBar.className = 'ko-qs-backup-bar';
     backupBar.setAttribute('data-testid', 'ko-qs-backup-bar');
-    backupBar.hidden = !filesFacade.available;
+    backupBar.hidden = !(filesFacade.available || clipboardFacade.available);
     const backupLabelEl = targetDoc.createElement('span');
     backupLabelEl.className = 'ko-qs-backup-label';
-    backupLabelEl.textContent = '설정 백업 · API 키는 보안상 제외됩니다';
+    backupLabelEl.textContent = filesFacade.available
+      ? '설정 백업 · API 키는 보안상 제외됩니다'
+      : '진단 정보 · 민감 정보는 자동 마스킹됩니다';
     const backupBtns = targetDoc.createElement('div');
     backupBtns.className = 'ko-qs-btn-group';
     const exportBtn = targetDoc.createElement('button');
@@ -2397,26 +2645,33 @@ function createQuickSettingsUi({
     exportBtn.className = 'ko-qs-btn';
     exportBtn.setAttribute('data-testid', 'ko-qs-export-settings');
     exportBtn.textContent = '설정 내보내기';
+    exportBtn.hidden = !filesFacade.available;
     const importBtn = targetDoc.createElement('button');
     importBtn.type = 'button';
     importBtn.className = 'ko-qs-btn';
     importBtn.setAttribute('data-testid', 'ko-qs-import-settings');
     importBtn.textContent = '설정 가져오기';
+    importBtn.hidden = !filesFacade.available;
+    const copyDiagBtn = targetDoc.createElement('button');
+    copyDiagBtn.type = 'button';
+    copyDiagBtn.className = 'ko-qs-btn';
+    copyDiagBtn.setAttribute('data-testid', 'ko-qs-copy-diag');
+    copyDiagBtn.textContent = '진단 복사';
+    copyDiagBtn.hidden = !clipboardFacade.available;
     backupBtns.appendChild(exportBtn);
     backupBtns.appendChild(importBtn);
+    backupBtns.appendChild(copyDiagBtn);
     backupBar.appendChild(backupLabelEl);
     backupBar.appendChild(backupBtns);
     body.appendChild(backupBar);
 
-    let cardClosed = false;
-    activeCardCleanups.push(() => {
-      cardClosed = true;
-    });
     const updatesFacade = resolveUpdatesFacade(hostCapability, v3Ctx);
     wireUpdatesBar({
       targetDoc,
       body,
       updatesFacade,
+      externalNavFacade,
+      uiFeedback,
       currentVersion: (status && status.version) || (hostCapability && hostCapability.version) || null,
       isCardClosed: () => disposed || cardClosed,
       activeCardCleanups,
@@ -2858,11 +3113,35 @@ function createQuickSettingsUi({
     cloudTestBtn.addEventListener('click', () => {
       void handleTestCloudConnection();
     });
+    async function handleCopyDiagnostics() {
+      if (!clipboardFacade.available) return;
+      copyDiagBtn.disabled = true;
+      try {
+        const text = buildRedactedDiagnosticsText(translator.getStatus(), hostCapability, layoutMode, redactUiText);
+        const res = await clipboardFacade.writeText(text);
+        if (disposed || cardClosed) return;
+        if (!res || res.ok !== true) {
+          const msg = `진단 복사 실패 (${(res && res.reason) || 'ERR_CLIPBOARD_WRITE_FAILED'})`;
+          setFeedback(msg, 'err');
+          uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+          return;
+        }
+        const okMsg = '진단 정보를 클립보드에 복사했습니다.';
+        setFeedback(okMsg, 'ok');
+        uiFeedback.showToast({ message: okMsg, variant: 'success', durationMs: 2200 });
+      } finally {
+        copyDiagBtn.disabled = false;
+      }
+    }
+
     exportBtn.addEventListener('click', () => {
       void handleExportSettings();
     });
     importBtn.addEventListener('click', () => {
       void handleImportSettings();
+    });
+    copyDiagBtn.addEventListener('click', () => {
+      void handleCopyDiagnostics();
     });
     retranslateBtn.addEventListener('click', () => {
       translator.retranslateNow(false);
