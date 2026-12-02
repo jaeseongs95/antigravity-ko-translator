@@ -148,7 +148,7 @@ test('host CLI --status is 100% read-only and --install/--uninstall/--rollback m
   const { dir, pluginDir, paths } = makeTempEnv();
   try {
     const before = buildStatusReport(paths);
-    assert.equal(before.version, '3.5.0');
+    assert.equal(before.version, '3.6.0');
     assert.equal(before.manifestSchema, 'AddonManifest.v3');
     assert.equal(before.manifestRegistered, false);
     assert.equal(before.addonHostInstalled, false);
@@ -161,12 +161,12 @@ test('host CLI --status is 100% read-only and --install/--uninstall/--rollback m
     assert.equal(oldStatus.addonHostVersion, '3.6.0');
     assert.equal(oldStatus.addonHostCompatible, false);
 
-    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"3.8.3"};\n', 'utf8');
+    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"3.9.0"};\n', 'utf8');
 
     const inst = await runCli(['--install'], paths);
     assert.equal(inst.status, 'INSTALLED');
     assert.equal(inst.addonHostInstalled, true);
-    assert.equal(inst.addonHostVersion, '3.8.3');
+    assert.equal(inst.addonHostVersion, '3.9.0');
     assert.equal(inst.addonHostCompatible, true);
     assert.equal(inst.settingsInitialized, true);
     assert.equal(fs.existsSync(paths.MANIFEST_PATH), true);
