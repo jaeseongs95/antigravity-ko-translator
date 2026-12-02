@@ -44,7 +44,7 @@
 | `manifestValidation` | object | `{ ok: boolean, reason?: string }` |
 | `addonHostInstalled` | boolean | Extenra 로더 스크립트 존재 여부 |
 | `addonHostVersion` | string \| null | 감지된 Extenra 호스트 버전 |
-| `addonHostCompatible` | boolean | `addonHostVersion >= minHostVersion`(`3.7.0`) 충족 여부 |
+| `addonHostCompatible` | boolean | `addonHostVersion >= minHostVersion`(`3.8.3`) 충족 여부 |
 | `settings` | object \| null | 유효할 때 파싱된 `ko_translator_settings.json` |
 | `settingsCorrupted` | boolean | `ko_translator_settings.json` 엄격 검증 실패 여부 |
 | `settingsError` | string \| null | `settingsCorrupted`가 `true`일 때의 검증 오류 메시지 |
