@@ -98,6 +98,9 @@ function createObserverScheduler({
   let sessionSwitchFreezeUntil = 0;
   let observer = null;
   let hostManagedObserver = false;
+  let imeComposing = false;
+  let pendingScanAfterIme = false;
+  let imeListenersAttached = false;
 
   function reportError(err) {
     if (typeof onError === 'function') {
@@ -275,6 +278,10 @@ function createObserverScheduler({
 
   function runFastPass() {
     if (disposed || !running || inFastScan || !doc || !isEnabled()) return;
+    if (imeComposing) {
+      pendingScanAfterIme = true;
+      return;
+    }
     guardSessionSwitchTransitions();
     inFastScan = true;
     try {
@@ -314,6 +321,10 @@ function createObserverScheduler({
 
   function scanAll() {
     if (disposed || !doc || !isEnabled()) return;
+    if (imeComposing) {
+      pendingScanAfterIme = true;
+      return;
+    }
     try {
       runWithPausedObserver(() => {
         if (typeof onScanAll === 'function') {
@@ -335,7 +346,7 @@ function createObserverScheduler({
     }
   }
 
-  function scheduleCoalescedScan() {
+  function scheduleCoalescedScan(delayMs = 16) {
     if (disposed || !running || !isEnabled()) return;
     if (!fastScanMicrotaskScheduled) {
       fastScanMicrotaskScheduled = true;
@@ -351,12 +362,68 @@ function createObserverScheduler({
         });
     }
     if (!fullScanTimer) {
+      const waitMs = Number.isFinite(delayMs) && delayMs >= 0 ? delayMs : 16;
       fullScanTimer = setTimer(() => {
         fullScanTimer = null;
         if (disposed || !running || !doc || !isEnabled()) return;
         scanAll();
-      }, 16);
+      }, waitMs);
     }
+  }
+
+  function isEditableNode(node) {
+    if (!node) return false;
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    if (!el) return false;
+    if (el.isContentEditable === true) return true;
+    const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+    if (tag === 'TEXTAREA' || tag === 'INPUT') return true;
+    if (typeof el.closest === 'function') {
+      try {
+        if (el.closest('textarea, input, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]')) {
+          return true;
+        }
+      } catch (_err) {}
+    }
+    return false;
+  }
+
+  const onCompositionStart = () => {
+    imeComposing = true;
+  };
+
+  const onCompositionEnd = () => {
+    if (!imeComposing) return;
+    imeComposing = false;
+    if (pendingScanAfterIme && running && !disposed && isEnabled()) {
+      pendingScanAfterIme = false;
+      scheduleCoalescedScan(50);
+    }
+  };
+
+  function attachImeListeners() {
+    if (imeListenersAttached || !doc || typeof doc.addEventListener !== 'function') return;
+    try {
+      doc.addEventListener('compositionstart', onCompositionStart, true);
+      doc.addEventListener('compositionend', onCompositionEnd, true);
+      doc.addEventListener('compositioncancel', onCompositionEnd, true);
+      doc.addEventListener('blur', onCompositionEnd, true);
+      imeListenersAttached = true;
+    } catch (_err) {}
+  }
+
+  function detachImeListeners() {
+    if (imeListenersAttached && doc && typeof doc.removeEventListener === 'function') {
+      try {
+        doc.removeEventListener('compositionstart', onCompositionStart, true);
+        doc.removeEventListener('compositionend', onCompositionEnd, true);
+        doc.removeEventListener('compositioncancel', onCompositionEnd, true);
+        doc.removeEventListener('blur', onCompositionEnd, true);
+      } catch (_err) {}
+    }
+    imeListenersAttached = false;
+    imeComposing = false;
+    pendingScanAfterIme = false;
   }
 
   function isIgnoredSubtree(el) {
@@ -376,7 +443,14 @@ function createObserverScheduler({
 
   function handleMutations(mutations) {
     if (disposed || !running || !isEnabled()) return;
+    if (imeComposing) {
+      pendingScanAfterIme = true;
+      return;
+    }
     for (const m of mutations) {
+      if (isEditableNode(m && m.target)) {
+        continue;
+      }
       if (
         m.type === 'childList' &&
         ((m.addedNodes && m.addedNodes.length > 0) || (m.removedNodes && m.removedNodes.length > 0))
@@ -497,6 +571,7 @@ function createObserverScheduler({
     }
     waitingForDomReady = false;
     running = true;
+    attachImeListeners();
     const attributeFilter = ['aria-expanded', 'class'];
     if (sel.cascadeIdAttr && !attributeFilter.includes(sel.cascadeIdAttr)) {
       attributeFilter.push(sel.cascadeIdAttr);
@@ -587,6 +662,7 @@ function createObserverScheduler({
   function stop() {
     running = false;
     waitingForDomReady = false;
+    detachImeListeners();
     if (fullScanTimer) {
       clearTimer(fullScanTimer);
       fullScanTimer = null;

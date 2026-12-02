@@ -7,7 +7,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { Window } = require('happy-dom');
 
-const { createKoTranslator, createTranslatorRuntime, STYLE_ID } = require('../../src/index');
+const { createKoTranslator, createTranslatorRuntime, STYLE_ID, mountIfBrowser } = require('../../src/index');
+const { createObserverScheduler } = require('../../src/runtime/observer-scheduler');
 
 const BUNDLE_PATH = path.resolve(__dirname, '..', '..', 'dist', 'renderer.js');
 
@@ -891,6 +892,206 @@ test('Host v2.3.0 Remote Web compatibility: first boot with null settings boots 
     assert.equal(stDesktopNull.provider, null);
     assert.equal(stDesktopNull.lastError, 'ERR_SETTINGS_FILE_MISSING');
     desktopNullTr.dispose();
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('Remote Web iframe subframe mount: mountIfBrowser permits surface=remote-web inside subframes while keeping Desktop and standalone blocked', () => {
+  const env = createHappyDomEnv();
+  try {
+    const fakeParentWin = { parent: null };
+    fakeParentWin.top = fakeParentWin;
+    Object.defineProperty(env.win, 'top', {
+      configurable: true,
+      get() {
+        return fakeParentWin;
+      },
+    });
+
+    // 1. Standalone subframe -> blocked
+    const standaloneSub = mountIfBrowser(env.win, null);
+    assert.equal(standaloneSub, null);
+    assert.equal(typeof env.win.__agyCreateKoTranslator, 'function');
+    delete env.win.__agyCreateKoTranslator;
+
+    // 2. Desktop host subframe -> blocked
+    const desktopSub = mountIfBrowser(env.win, {
+      hostProfileId: 'antigravity-desktop',
+      getSettings: () => ({ enabled: true, translateStaticUi: true, provider: 'google-translate' }),
+      onSettingsChange: () => () => {},
+    });
+    assert.equal(desktopSub, null);
+
+    // 3. Remote Web host subframe -> allowed
+    const convView = env.doc.createElement('div');
+    convView.setAttribute('data-testid', 'conversation-view');
+    const btn = env.doc.createElement('button');
+    btn.textContent = 'Settings';
+    convView.appendChild(btn);
+    env.doc.body.appendChild(convView);
+
+    const remoteSub = mountIfBrowser(env.win, {
+      hostProfileId: 'antigravity-remote-web',
+      getSettings: () => null,
+      onSettingsChange: () => () => {},
+      injectStyle() {},
+      removeStyle() {},
+    });
+    assert.ok(remoteSub && typeof remoteSub.dispose === 'function', 'Remote Web host must mount inside subframe');
+    assert.equal(btn.textContent, '설정');
+    remoteSub.dispose();
+
+    // 4. Cross-origin SecurityError on win.top -> allowed ONLY for Remote Web
+    Object.defineProperty(env.win, 'top', {
+      configurable: true,
+      get() {
+        throw new Error('Blocked a frame from accessing a cross-origin frame');
+      },
+    });
+    const standaloneErr = mountIfBrowser(env.win, null);
+    assert.equal(standaloneErr, null);
+    const remoteErr = mountIfBrowser(env.win, {
+      hostProfileId: 'antigravity-remote-web',
+      getSettings: () => null,
+      onSettingsChange: () => () => {},
+      injectStyle() {},
+      removeStyle() {},
+    });
+    assert.ok(remoteErr && typeof remoteErr.dispose === 'function', 'Remote Web host must survive cross-origin win.top access');
+    remoteErr.dispose();
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('IME & editable hardening: contenteditable="", contenteditable="plaintext-only", isContentEditable, and activeElement are never mutated', () => {
+  const env = createHappyDomEnv();
+  try {
+    const convView = env.doc.createElement('div');
+    convView.setAttribute('data-testid', 'conversation-view');
+
+    const emptyCe = env.doc.createElement('div');
+    emptyCe.setAttribute('contenteditable', '');
+    emptyCe.setAttribute('aria-label', 'Settings');
+    emptyCe.textContent = 'Settings';
+
+    const plainCe = env.doc.createElement('div');
+    plainCe.setAttribute('contenteditable', 'plaintext-only');
+    plainCe.textContent = 'Thinking';
+
+    const propCe = env.doc.createElement('div');
+    Object.defineProperty(propCe, 'isContentEditable', { configurable: true, get: () => true });
+    propCe.textContent = 'Settings';
+
+    const activeInput = env.doc.createElement('input');
+    activeInput.setAttribute('placeholder', 'Settings');
+
+    const idleInput = env.doc.createElement('input');
+    idleInput.setAttribute('placeholder', 'Settings');
+
+    const normalBtn = env.doc.createElement('button');
+    normalBtn.textContent = 'Settings';
+
+    convView.appendChild(emptyCe);
+    convView.appendChild(plainCe);
+    convView.appendChild(propCe);
+    convView.appendChild(activeInput);
+    convView.appendChild(idleInput);
+    convView.appendChild(normalBtn);
+    env.doc.body.appendChild(convView);
+    Object.defineProperty(env.doc, 'activeElement', { configurable: true, get: () => activeInput });
+
+    const tr = createKoTranslator({
+      win: env.win,
+      doc: env.doc,
+      settings: {
+        enabled: true,
+        translateThinking: true,
+        showThinking: true,
+        translateStaticUi: true,
+        provider: 'google-translate',
+      },
+      fetchFn: async () => ({ ok: true, json: async () => [[['번역']]] }),
+    });
+    tr.start();
+
+    assert.equal(normalBtn.textContent, '설정');
+    assert.equal(idleInput.getAttribute('placeholder'), '설정');
+    assert.equal(activeInput.getAttribute('placeholder'), 'Settings');
+    assert.equal(emptyCe.textContent, 'Settings');
+    assert.equal(emptyCe.getAttribute('aria-label'), 'Settings');
+    assert.equal(plainCe.textContent, 'Thinking');
+    assert.equal(propCe.textContent, 'Settings');
+
+    tr.dispose();
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('IME composition deferral: scheduler skips periodic scanAll during active IME composition, ignores editable mutations, flushes after compositionend, and detaches listeners on dispose', async () => {
+  const env = createHappyDomEnv();
+  try {
+    const lexicalBox = env.doc.createElement('div');
+    lexicalBox.setAttribute('contenteditable', 'true');
+    lexicalBox.textContent = 'ㅎ';
+    const outerSpan = env.doc.createElement('span');
+    outerSpan.textContent = 'Settings';
+    env.doc.body.appendChild(lexicalBox);
+    env.doc.body.appendChild(outerSpan);
+
+    let scanCalls = 0;
+    let scheduler = null;
+    scheduler = createObserverScheduler({
+      targetWin: env.win,
+      targetDoc: env.doc,
+      periodicIntervalMs: 0,
+      isEnabled: () => true,
+      onScanAll: () => {
+        scanCalls += 1;
+      },
+    });
+
+    scheduler.start();
+    assert.equal(scanCalls, 1, 'initial start scan runs once');
+    assert.equal(env.trackedListeners.has('compositionstart:true'), true);
+    assert.equal(env.trackedListeners.has('compositionend:true'), true);
+    assert.equal(env.trackedListeners.has('compositioncancel:true'), true);
+    assert.equal(env.trackedListeners.has('blur:true'), true);
+
+    // Editable node mutations (including nested child inside contenteditable and textarea) must not schedule scans
+    const nestedEditableChild = env.doc.createElement('span');
+    lexicalBox.appendChild(nestedEditableChild);
+    nestedEditableChild.appendChild(env.doc.createElement('b'));
+    const ta = env.doc.createElement('textarea');
+    env.doc.body.appendChild(ta);
+    await new Promise((r) => setTimeout(r, 30));
+    const scansBeforeEditable = scanCalls;
+    ta.appendChild(env.doc.createTextNode('draft'));
+    nestedEditableChild.appendChild(env.doc.createElement('i'));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(scanCalls, scansBeforeEditable, 'mutations inside contenteditable child or textarea must not trigger observer scan');
+
+    // Start IME composition -> real DOM mutation on non-editable outerSpan is deferred in handleMutations until compositionend
+    lexicalBox.dispatchEvent(new env.win.Event('compositionstart', { bubbles: true }));
+    outerSpan.appendChild(env.doc.createElement('em'));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(scanCalls, scansBeforeEditable, 'DOM mutations during IME composition must be deferred in handleMutations');
+    scheduler.scanAll();
+    scheduler.runFastPass();
+    assert.equal(scanCalls, scansBeforeEditable, 'periodic scanAll/runFastPass must defer while IME composition is active');
+
+    // End IME composition -> flushes deferred scan after coalesced delay
+    lexicalBox.dispatchEvent(new env.win.Event('compositionend', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(scanCalls, scansBeforeEditable + 1, 'deferred scan must flush after compositionend');
+
+    scheduler.dispose();
+    assert.equal(env.trackedListeners.has('compositionstart:true'), false);
+    assert.equal(env.trackedListeners.has('compositionend:true'), false);
+    assert.equal(env.trackedListeners.has('compositioncancel:true'), false);
+    assert.equal(env.trackedListeners.has('blur:true'), false);
   } finally {
     env.cleanup();
   }

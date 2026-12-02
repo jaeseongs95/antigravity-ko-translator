@@ -78,7 +78,7 @@ function makeMinimalV3Ctx(overrides = {}) {
   return {
     apiVersion: 3,
     meta: { pluginId: 'ko-thought-translator', displayName: 'Test', version: '3.4.0', trustLevel: 'trusted' },
-    env: { surface: 'desktop', hostVersion: '3.7.0', capabilities: {} },
+    env: { surface: 'desktop', hostVersion: '3.8.3', capabilities: {} },
     ui: {
       registerStatusItem: () => () => {},
       registerSettingsPage: () => () => {},
@@ -95,7 +95,7 @@ function makeMinimalV3Ctx(overrides = {}) {
 
 test('host/addon-registry validates optional AddonManifest.v3.update metadata and rejects unsafe shapes', () => {
   const base = loadSourceAddonManifest(MANIFEST_V3_PATH);
-  const okRes = validateAddonManifestContract(base, null, { hostVersion: '3.7.0', checkFilesExist: false });
+  const okRes = validateAddonManifestContract(base, null, { hostVersion: '3.8.3', checkFilesExist: false });
   assert.equal(okRes.ok, true);
 
   const okWithAsset = validateAddonManifestContract(
@@ -109,7 +109,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
       },
     },
     null,
-    { hostVersion: '3.7.0', checkFilesExist: false }
+    { hostVersion: '3.8.3', checkFilesExist: false }
   );
   assert.equal(okWithAsset.ok, true);
 
@@ -126,7 +126,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
   ];
   for (const badUpdate of invalidCases) {
     const res = validateAddonManifestContract({ ...base, update: badUpdate }, null, {
-      hostVersion: '3.7.0',
+      hostVersion: '3.8.3',
       checkFilesExist: false,
     });
     assert.equal(res.ok, false, `must reject update=${JSON.stringify(badUpdate)}`);
@@ -234,7 +234,7 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
       currentVersion: '3.4.0',
       latestVersion: '3.5.0',
       updateAvailable: true,
-      host: { currentVersion: '3.7.0', latestVersion: '3.7.1', updateAvailable: true, restartRequired: false },
+      host: { currentVersion: '3.8.3', latestVersion: '3.7.1', updateAvailable: true, restartRequired: false },
     };
     let applyRes = {
       ok: true,
@@ -270,7 +270,7 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
           currentVersion: '3.4.0',
           latestVersion: '3.4.0',
           updateAvailable: false,
-          host: { currentVersion: '3.7.0', latestVersion: '3.7.0', updateAvailable: false, restartRequired: false },
+          host: { currentVersion: '3.8.3', latestVersion: '3.8.3', updateAvailable: false, restartRequired: false },
         }),
         check: async () => checkRes,
         requestUpdate: async () => applyRes,
@@ -450,7 +450,7 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
 
     // Remote Web guard: supported: false / ERR_UPDATE_DESKTOP_ONLY keeps update bar hidden
     const remoteV3Ctx = makeMinimalV3Ctx({
-      env: { surface: 'remote-web', hostVersion: '3.7.0', capabilities: {} },
+      env: { surface: 'remote-web', hostVersion: '3.8.3', capabilities: {} },
       ui: {
         registerStatusItem: () => () => {},
         registerSettingsPage: () => () => {},
@@ -608,14 +608,14 @@ test('scripts/pack-release.js builds deterministic tar.gz + SHA256SUMS.txt and v
 });
 
 test(
-  'Real Extenra v3.7.0 E2E: packed release archive + SHA256SUMS.txt passes installAddonFromGitHub and ctx.updates works on createTestHost',
-  { skip: HAS_SIBLING_EXTENRA || process.env.CI === 'true' ? false : 'Sibling extenra v3.7.0 repo not present locally' },
+  'Real Extenra v3.8.3 E2E: packed release archive + SHA256SUMS.txt passes installAddonFromGitHub and ctx.updates works on createTestHost',
+  { skip: HAS_SIBLING_EXTENRA || process.env.CI === 'true' ? false : 'Sibling extenra v3.8.3 repo not present locally' },
   async () => {
     const { createTestHost } = require(SDK_TEST_HOST_PATH);
     const { installAddonFromGitHub } = require(GITHUB_INSTALLER_PATH);
     const manifest = loadSourceAddonManifest(MANIFEST_V3_PATH);
 
-    // 1. Pack release archive + SHA256SUMS.txt and feed into real Extenra v3.7.0 installAddonFromGitHub
+    // 1. Pack release archive + SHA256SUMS.txt and feed into real Extenra v3.8.3 installAddonFromGitHub
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v370-e2e-'));
     try {
       const releaseOut = path.join(tmpRoot, 'release');
@@ -663,13 +663,13 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '3.7.0',
+        hostVersion: '3.8.3',
         minVersionExclusive: '3.3.0',
         fetchJson,
         fetchBuffer,
       });
 
-      assert.equal(installed.ok, true, `Extenra v3.7.0 install failed: ${JSON.stringify(installed)}`);
+      assert.equal(installed.ok, true, `Extenra v3.8.3 install failed: ${JSON.stringify(installed)}`);
       assert.equal(installed.pluginId, 'ko-thought-translator');
       assert.equal(installed.version, packed.version);
       assert.equal(installed.verifiedTier, 'release-checksum-verified');
@@ -691,7 +691,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '3.7.0',
+        hostVersion: '3.8.3',
         minVersionExclusive: packed.version,
         fetchJson,
         fetchBuffer,
@@ -711,7 +711,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '3.7.0',
+        hostVersion: '3.8.3',
         fetchJson: async () => ({
           ok: true,
           status: 200,
@@ -735,11 +735,11 @@ test(
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
 
-    // 2. Real Extenra v3.7.0 createTestHost ctx.updates parity across Desktop & Remote Web
+    // 2. Real Extenra v3.8.3 createTestHost ctx.updates parity across Desktop & Remote Web
     let updateApplyCalls = 0;
     const desktopHost = createTestHost({
       surface: 'desktop',
-      hostVersion: '3.7.0',
+      hostVersion: '3.8.3',
       initialSettings: {
         'ko-thought-translator': {
           status: 'ok',
@@ -807,7 +807,7 @@ test(
 
     const remoteHost = createTestHost({
       surface: 'remote-web',
-      hostVersion: '3.7.0',
+      hostVersion: '3.8.3',
     });
     let remoteTranslator = null;
     let remoteUi = null;

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Cross-platform & Windows filesystem path and symlink/NTFS-junction safety helpers
+ * Cross-platform & Windows filesystem path, symlink/NTFS-junction, and hardlink safety helpers
  * shared by release packaging and userscript build scripts.
  */
 
@@ -9,7 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+// Reject Windows reserved device names including space-padded variants (`CON `, `NUL `, `AUX .txt`).
+const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:[\s.]|$)/i;
 
 function lstatNoFollow(filePath) {
   try {
@@ -25,7 +26,16 @@ function isStrictlyInsideDir(baseDir, candidate) {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-function assertSafeLocalPath(rawPath, { label = 'path' } = {}) {
+function assertSafePathSegments(segments, label, allowDotSegments) {
+  for (const seg of segments) {
+    if (allowDotSegments && (seg === '.' || seg === '..')) continue;
+    if (WINDOWS_RESERVED_NAME_RE.test(seg) || seg.includes(':') || /[. ]$/.test(seg)) {
+      throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:${seg}`);
+    }
+  }
+}
+
+function assertSafeLocalPath(rawPath, { label = 'path', resolveFn = path.resolve } = {}) {
   if (typeof rawPath !== 'string' || !rawPath.trim()) {
     throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:empty`);
   }
@@ -45,15 +55,21 @@ function assertSafeLocalPath(rawPath, { label = 'path' } = {}) {
     throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:drive_relative`);
   }
 
-  const resolved = path.resolve(rawPath);
+  // Validate raw segments before path.resolve() so Windows trailing dots/spaces (`foo.`, `CON `) are rejected pre-normalization.
+  const rawBody = rawPath.replace(/^[A-Za-z]:[\\/]?/, '');
+  const rawSegments = rawBody.split(/[\\/]+/).filter(Boolean);
+  assertSafePathSegments(rawSegments, label, true);
+
+  const resolved = resolveFn(rawPath);
   const parsed = path.parse(resolved);
-  const rest = resolved.slice(parsed.root.length);
-  const segments = rest.split(/[\\/]+/).filter(Boolean);
-  for (const seg of segments) {
-    if (WINDOWS_RESERVED_NAME_RE.test(seg) || seg.includes(':')) {
-      throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:${seg}`);
-    }
+  // Defense-in-depth: also reject UNC roots after path.resolve() (e.g. when process.cwd() is a Windows UNC share).
+  if (/^[\\/]{2}/.test(parsed.root)) {
+    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:unc_root`);
   }
+
+  const rest = resolved.slice(parsed.root.length);
+  const resolvedSegments = rest.split(/[\\/]+/).filter(Boolean);
+  assertSafePathSegments(resolvedSegments, label, false);
   return resolved;
 }
 
@@ -130,15 +146,21 @@ function assertSafeOutputFilePath(safeDir, fileName) {
   if (st && !st.isFile()) {
     throw new Error(`ERR_RELEASE_NON_REGULAR_OR_MISSING:${targetPath}`);
   }
+  if (st && typeof st.nlink === 'number' && st.nlink > 1) {
+    throw new Error(`ERR_RELEASE_HARDLINK_FORBIDDEN:${targetPath}`);
+  }
   return targetPath;
 }
 
-function resolveVerifiedRegularFile(rawFilePath, { label = 'file' } = {}) {
+function resolveVerifiedRegularFile(rawFilePath, { label = 'file', rejectHardlinks = false } = {}) {
   const resolved = assertSafeLocalPath(rawFilePath, { label });
   assertNoSymlinkAncestors(resolved);
   const st = lstatNoFollow(resolved);
   if (!st || !st.isFile()) {
     throw new Error(`ERR_RELEASE_NON_REGULAR_OR_MISSING:${resolved}`);
+  }
+  if (rejectHardlinks && typeof st.nlink === 'number' && st.nlink > 1) {
+    throw new Error(`ERR_RELEASE_HARDLINK_FORBIDDEN:${resolved}`);
   }
   return resolved;
 }

@@ -2,7 +2,7 @@
 
 [English](manifest.md) · [문서 목차](../guide.ko.md)
 
-`addon-manifest.v3.json`의 정확한 계약 명세와 `host/addon-registry.js` 및 Extenra(`>= 3.7.0`)가 강제하는 검증 코드입니다.
+`addon-manifest.v3.json`의 정확한 계약 명세와 `host/addon-registry.js` 및 Extenra(`>= 3.8.3`)가 강제하는 검증 코드입니다.
 
 ## 식별 및 호환성 필드
 
@@ -15,10 +15,10 @@
 | `compatibility.hostProfile` | `"antigravity-desktop"` | 기본 호스트 프로필 |
 | `compatibility.hostProfiles` | `["antigravity-desktop", "antigravity-remote-web"]` | 지원 Extenra 호스트 프로필 목록 |
 | `compatibility.surfaces` | `["desktop", "remote-web"]` | 지원 런타임 표면 |
-| `compatibility.minHostVersion` | `"3.7.0"` | 최소 요구 Extenra SemVer |
+| `compatibility.minHostVersion` | `"3.8.3"` | 최소 요구 Extenra SemVer |
 | `capabilities` | `["renderer"]` | 순수 렌더러 전용(`mainHook` 금지) |
 | `entry.rendererScript` | `"dist/renderer.js"` | 플러그인 디렉터리 내부로 격리된 결정적 단일 번들 경로 |
-| `update` | `{ "github": "jaeseongs95/antigravity-ko-translator", "checksumAsset": "SHA256SUMS.txt", "channel": "stable" }` | Extenra v3.7.0+ 신뢰 자동 업데이트용 GitHub Release 소스 메타데이터 |
+| `update` | `{ "github": "jaeseongs95/antigravity-ko-translator", "checksumAsset": "SHA256SUMS.txt", "channel": "stable" }` | Extenra v3.8.3+ 신뢰 자동 업데이트용 GitHub Release 소스 메타데이터 |
 | `loadOrder` | `200` | 결정적 마운트 순서 |
 
 ## 권한 매트릭스
@@ -50,7 +50,7 @@
 | `MANIFEST_NOT_FOUND` | `addons.d/`에 등록된 매니페스트 파일이 존재하지 않음 |
 | `ERR_INCOMPATIBLE_HOST_PROFILE` | 호스트 프로필이 `hostProfiles`에 없거나 `excludeHostProfiles`로 제외됨 |
 | `ERR_INVALID_HOST_PROFILES` | `compatibility.hostProfiles`가 비어 있거나 형식이 잘못됨 |
-| `ERR_HOST_VERSION_TOO_OLD` | 설치된 Extenra 버전이 `minHostVersion`(`3.7.0`) 미만임 |
+| `ERR_HOST_VERSION_TOO_OLD` | 설치된 Extenra 버전이 `minHostVersion`(`3.8.3`) 미만임 |
 | `ERR_INVALID_UPDATE_METADATA` | `update` 메타데이터에 잘못된 GitHub 저장소 슬러그, 안전하지 않은 파일명, 알 수 없는 키 또는 미지원 채널이 포함됨 |
 | `ERR_ENTRY_ESCAPES_PLUGIN_DIR` | `entry.rendererScript`가 플러그인 디렉터리 외부 경로를 가리킴 |
 | `ERR_MAIN_HOOK_FORBIDDEN_IN_V2_PLUGIN` | 매니페스트가 `mainHook` 기능 또는 `mainHookScript`를 선언함 |

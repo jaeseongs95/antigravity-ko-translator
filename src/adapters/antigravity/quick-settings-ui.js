@@ -57,6 +57,8 @@ const MODAL_CSS = `
   box-sizing: border-box;
   width: min(492px, calc(100vw - 32px));
   max-height: calc(100vh - 96px);
+  max-height: var(--ag-overlay-max-height, calc(100dvh - 96px - env(safe-area-inset-bottom, 0px)));
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--ag-surface, #1a1e26);
@@ -88,6 +90,7 @@ const MODAL_CSS = `
   padding: 14px 16px;
   border-bottom: 1px solid var(--ag-border, rgba(255, 255, 255, 0.08));
   background: rgba(255, 255, 255, 0.02);
+  flex: 0 0 auto;
 }
 .ko-qs-inline-status {
   display: flex;
@@ -103,7 +106,8 @@ const MODAL_CSS = `
 .ko-qs-title-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   min-width: 0;
 }
 .ko-qs-title {
@@ -155,8 +159,10 @@ const MODAL_CSS = `
   color: var(--ag-text, #ffffff);
 }
 .ko-qs-body {
-  padding: 14px 16px;
+  padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -638,28 +644,43 @@ function formatErrorMessage(reason) {
   return `저장 실패 (${code})`;
 }
 
+const UPDATE_ERROR_MESSAGES = Object.freeze({
+  ERR_UPDATE_DESKTOP_ONLY: '자동 업데이트는 Antigravity 데스크톱 앱에서만 지원됩니다.',
+  ERR_UPDATE_SOURCE_UNBOUND: '업데이트 저장소가 연결되지 않았습니다. Extenra 설정에서 저장소를 연결해 주세요.',
+  ERR_UNTRUSTED_ASSET_SOURCE: '신뢰된 GitHub 릴리즈 정책을 통과하지 못했습니다.',
+  ERR_UNTRUSTED_NO_RELEASE: '신뢰된 GitHub 릴리즈 정책을 통과하지 못했습니다.',
+  ERR_ASSET_CHECKSUM_MISMATCH: '릴리즈 파일 무결성(SHA-256) 검증에 실패했습니다.',
+  ERR_ASSET_DIGEST_MISMATCH: '릴리즈 파일 무결성(SHA-256) 검증에 실패했습니다.',
+  ERR_ASSET_CHECKSUM_MISSING: '릴리즈 체크섬(SHA256SUMS.txt)이 누락되어 업데이트가 차단되었습니다.',
+  ERR_UPDATE_PLUGIN_ID_MISMATCH: '릴리즈 패키지의 플러그인 ID가 일치하지 않아 업데이트가 차단되었습니다.',
+  ERR_UPDATE_DOWNGRADE_BLOCKED: '현재 버전보다 낮거나 같은 버전으로의 다운그레이드는 차단됩니다.',
+  ERR_ALREADY_UP_TO_DATE: '이미 최신 버전입니다.',
+  ERR_PLUGIN_UPDATE_BUSY: '다른 업데이트 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.',
+  ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL:
+    '신뢰(trusted) 플러그인 업데이트는 Extenra 설정 → 애드온 관리에서 직접 승인·적용해 주세요.',
+  ERR_UPDATE_PERMISSION_EXPANSION_REQUIRES_USER:
+    '새 버전에 권한 또는 호환성 범위 변경이 포함되어 Extenra 설정에서 직접 승인이 필요합니다.',
+  ERR_UPDATE_USER_GESTURE_REQUIRED:
+    '보안을 위해 버튼 클릭 등 직접 사용자 동작으로만 업데이트를 요청할 수 있습니다.',
+  ERR_UPDATE_REQUEST_RATE_LIMITED:
+    '업데이트 요청이 너무 잦습니다. 잠시(약 30초) 후 다시 시도해 주세요.',
+  ERR_AUTO_UPDATE_DISABLED_BY_POLICY:
+    '호스트 자동 업데이트 정책이 비활성화되어 있습니다. Extenra 설정에서 직접 업데이트해 주세요.',
+  ERR_SELF_UPDATE_POLICY_DISABLED:
+    '호스트 자동 업데이트 정책이 비활성화되어 있습니다. Extenra 설정에서 직접 업데이트해 주세요.',
+});
+
+const HOST_APPROVAL_UPDATE_REASONS = new Set([
+  'ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL',
+  'ERR_UPDATE_PERMISSION_EXPANSION_REQUIRES_USER',
+  'ERR_AUTO_UPDATE_DISABLED_BY_POLICY',
+  'ERR_SELF_UPDATE_POLICY_DISABLED',
+]);
+
 function formatUpdateErrorMessage(reason) {
   const code = String(reason || 'ERR_PLUGIN_UPDATE_FAILED');
-  if (code === 'ERR_UPDATE_DESKTOP_ONLY') {
-    return '자동 업데이트는 Antigravity 데스크톱 앱에서만 지원됩니다.';
-  }
-  if (code === 'ERR_UPDATE_SOURCE_UNBOUND') {
-    return '업데이트 저장소가 연결되지 않았습니다. Extenra 설정에서 저장소를 연결해 주세요.';
-  }
-  if (code === 'ERR_UNTRUSTED_ASSET_SOURCE' || code === 'ERR_UNTRUSTED_NO_RELEASE') {
-    return '신뢰된 GitHub 릴리즈 정책을 통과하지 못했습니다.';
-  }
-  if (code === 'ERR_ASSET_CHECKSUM_MISMATCH' || code === 'ERR_ASSET_DIGEST_MISMATCH') {
-    return '릴리즈 파일 무결성(SHA-256) 검증에 실패했습니다.';
-  }
-  if (code === 'ERR_UPDATE_DOWNGRADE_BLOCKED') {
-    return '현재 버전보다 낮거나 같은 버전으로의 다운그레이드는 차단됩니다.';
-  }
-  if (code === 'ERR_ALREADY_UP_TO_DATE') {
-    return '이미 최신 버전입니다.';
-  }
-  if (code === 'ERR_PLUGIN_UPDATE_BUSY') {
-    return '다른 업데이트 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.';
+  if (Object.prototype.hasOwnProperty.call(UPDATE_ERROR_MESSAGES, code)) {
+    return UPDATE_ERROR_MESSAGES[code];
   }
   return `업데이트 실패 (${code})`;
 }
@@ -711,6 +732,13 @@ function summarizePluginUpdateInfo(info, fallbackVersion) {
       text: `새 버전 v${latestVer} 사용 가능 (현재 ${verTag || '설치됨'})`,
       kind: 'info',
       showApply: true,
+    };
+  }
+  if (info && (info.requiresHostApproval || HOST_APPROVAL_UPDATE_REASONS.has(info.reason))) {
+    return {
+      text: formatUpdateErrorMessage(info.reason || 'ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL'),
+      kind: 'warn',
+      showApply: false,
     };
   }
   if (info && info.ok === false && info.reason) {
@@ -852,10 +880,16 @@ function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCard
           statusEl.setAttribute('data-kind', 'ok');
         }
       } else {
+        const needsHostApproval = Boolean(res.requiresHostApproval) || HOST_APPROVAL_UPDATE_REASONS.has(res.reason);
         statusEl.textContent = formatUpdateErrorMessage(res.reason);
-        statusEl.setAttribute('data-kind', res.reason === 'ERR_ALREADY_UP_TO_DATE' ? 'ok' : 'err');
         if (res.reason === 'ERR_ALREADY_UP_TO_DATE') {
+          statusEl.setAttribute('data-kind', 'ok');
           applyBtn.hidden = true;
+        } else if (needsHostApproval) {
+          statusEl.setAttribute('data-kind', 'warn');
+          applyBtn.hidden = true;
+        } else {
+          statusEl.setAttribute('data-kind', 'err');
         }
       }
     } catch (_err) {
@@ -2838,6 +2872,7 @@ module.exports = {
   QUICK_SETTINGS_MODAL_SLOT_ID,
   QUICK_SETTINGS_TAB_ID,
   HOST_ACTION_IDS,
+  MODAL_CSS,
   isTranslationActiveStatus,
   deriveToggleSaveState,
   computeStatusbarMeta,
