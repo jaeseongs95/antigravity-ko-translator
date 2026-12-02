@@ -4,13 +4,13 @@
 
 ## Context
 
-**Antigravity Korean Thought & UI Translator** is structured as a hexagonal, renderer-only plugin (`capabilities: ["renderer"]`) running on **[Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.2`** under the `AddonManifest.v3` contract. A single deterministic browser bundle (`dist/renderer.js`) serves both Antigravity Desktop and Antigravity Remote Web while delegating host patching, trust verification, and secret storage to Extenra.
+**Antigravity Korean Thought & UI Translator** is structured as a hexagonal, renderer-only plugin (`capabilities: ["renderer"]`) running on **[Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.3`** under the `AddonManifest.v3` contract. A single deterministic browser bundle (`dist/renderer.js`) serves both Antigravity Desktop and Antigravity Remote Web while delegating host patching, trust verification, and secret storage to Extenra.
 
 ## Component Overview
 
 ```mermaid
 flowchart TB
-  subgraph Host["Extenra Host (>= 3.9.2)"]
+  subgraph Host["Extenra Host (>= 3.9.3)"]
     Registry["addons.d Registry & Trust Pinning"]
     Secrets["ctx.secrets Vault (allowRead: false)"]
     Net["net.fetch Allowlist & secretHeaders"]

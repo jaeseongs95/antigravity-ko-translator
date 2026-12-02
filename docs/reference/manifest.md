@@ -2,7 +2,7 @@
 
 [한국어](manifest.ko.md) · [Documentation Index](../guide.md)
 
-Exact contract specification for `addon-manifest.v3.json` and the validation rules enforced by `host/addon-registry.js` and Extenra (`>= 3.9.2`).
+Exact contract specification for `addon-manifest.v3.json` and the validation rules enforced by `host/addon-registry.js` and Extenra (`>= 3.9.3`).
 
 ## Identity and Compatibility Fields
 
@@ -15,10 +15,10 @@ Exact contract specification for `addon-manifest.v3.json` and the validation rul
 | `compatibility.hostProfile` | `"antigravity-desktop"` | Primary host profile |
 | `compatibility.hostProfiles` | `["antigravity-desktop", "antigravity-remote-web"]` | Supported Extenra host profiles |
 | `compatibility.surfaces` | `["desktop", "remote-web"]` | Supported runtime surfaces |
-| `compatibility.minHostVersion` | `"3.9.2"` | Minimum Extenra SemVer |
+| `compatibility.minHostVersion` | `"3.9.3"` | Minimum Extenra SemVer |
 | `capabilities` | `["renderer"]` | Renderer-only; `mainHook` is forbidden |
 | `entry.rendererScript` | `"dist/renderer.js"` | Single deterministic bundle path confined inside plugin directory |
-| `update` | `{ "github": "jaeseongs95/antigravity-ko-translator", "checksumAsset": "SHA256SUMS.txt", "channel": "stable" }` | Trusted GitHub Release source metadata for Extenra v3.9.2+ auto-updates |
+| `update` | `{ "github": "jaeseongs95/antigravity-ko-translator", "checksumAsset": "SHA256SUMS.txt", "channel": "stable" }` | Trusted GitHub Release source metadata for Extenra v3.9.3+ auto-updates |
 | `loadOrder` | `200` | Deterministic mount order |
 
 ## Permissions Matrix
@@ -50,7 +50,7 @@ Exact contract specification for `addon-manifest.v3.json` and the validation rul
 | `MANIFEST_NOT_FOUND` | Registered manifest file does not exist in `addons.d/` |
 | `ERR_INCOMPATIBLE_HOST_PROFILE` | Host profile is not listed in `hostProfiles` or is excluded via `excludeHostProfiles` |
 | `ERR_INVALID_HOST_PROFILES` | `compatibility.hostProfiles` is empty or malformed |
-| `ERR_HOST_VERSION_TOO_OLD` | Installed Extenra version is below `minHostVersion` (`3.9.2`) |
+| `ERR_HOST_VERSION_TOO_OLD` | Installed Extenra version is below `minHostVersion` (`3.9.3`) |
 | `ERR_INVALID_UPDATE_METADATA` | `update` metadata contains an invalid GitHub slug, unsafe asset filename, unknown property, or unsupported channel |
 | `ERR_ENTRY_ESCAPES_PLUGIN_DIR` | `entry.rendererScript` resolves outside the plugin directory |
 | `ERR_MAIN_HOOK_FORBIDDEN_IN_V2_PLUGIN` | Manifest declares `mainHook` capability or `mainHookScript` |
