@@ -14,6 +14,7 @@ const { createLinkedAbort } = require('./google-translate');
 const {
   LLM_SYSTEM_PROMPT,
   LLM_BATCH_SYSTEM_PROMPT,
+  isSuspiciouslyAmplifiedTranslation,
   sanitizeLlmOutput,
   normalizeLlmTranslationInput,
   executeLlmBatchTranslation,
@@ -214,10 +215,18 @@ function createLocalLlmAdapter({
       if (signal && signal.aborted) return '';
 
       const previewRestored = restoreIdentifiersInThoughtText(candidate, savedTokens);
-      if (!candidate || isInvalidCachedOrTranslatedText(previewRestored, sourceCheckText)) {
+      if (
+        !candidate ||
+        isSuspiciouslyAmplifiedTranslation(previewRestored, sourceCheckText) ||
+        isInvalidCachedOrTranslatedText(previewRestored, sourceCheckText)
+      ) {
         candidate = await requestOnce(
           `Translate every clause into pure Korean (한글) ONLY (no Japanese/Hanja) and MUST include all tokens${tokenHint}:\n`
         );
+      }
+      const finalRestored = restoreIdentifiersInThoughtText(candidate, savedTokens);
+      if (!candidate || isSuspiciouslyAmplifiedTranslation(finalRestored, sourceCheckText)) {
+        return '';
       }
       return candidate;
     },

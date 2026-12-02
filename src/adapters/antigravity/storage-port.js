@@ -25,12 +25,13 @@ const STORAGE_KEYS = Object.freeze({
 const SETTINGS_RESERVE_BYTES = 16384;
 const DEFAULT_STORAGE_MAX_BYTES = 65536;
 const MIN_CACHE_BUDGET_BYTES = 64;
+const SHARED_TEXT_ENCODER = typeof TextEncoder === 'function' ? new TextEncoder() : null;
 
 function utf8ByteLength(str) {
   const s = String(str || '');
-  if (typeof TextEncoder === 'function') {
+  if (SHARED_TEXT_ENCODER) {
     try {
-      return new TextEncoder().encode(s).length;
+      return SHARED_TEXT_ENCODER.encode(s).length;
     } catch (_err) {}
   }
   return s.length;
