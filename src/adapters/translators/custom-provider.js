@@ -7,6 +7,10 @@ const {
   validateTranslationEndpointUrl,
 } = require('./endpoint-validator');
 const { createLinkedAbort } = require('./google-translate');
+const {
+  normalizeLlmTranslationInput,
+  isValidLlmTranslationCandidate,
+} = require('./llm-batch-protocol');
 
 const HEADER_NAME_REGEX = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const SECRET_HEADER_RE =
@@ -265,7 +269,14 @@ function createCustomProviderAdapter(rawSpec, {
           throw new Error(`HTTP ${res ? res.status : 'ERR'}`);
         }
         const json = await res.json();
-        return extractResponseValue(json, spec.responsePath);
+        const candidate = extractResponseValue(json, spec.responsePath);
+        const { allPlaceholders } = normalizeLlmTranslationInput(text);
+        const savedTokens = Array.isArray(ctx && ctx.savedTokens) ? ctx.savedTokens : [];
+        const sourceCheckText =
+          ctx && typeof ctx.cleanText === 'string' && ctx.cleanText ? ctx.cleanText : String(text || '');
+        return isValidLlmTranslationCandidate(candidate, { allPlaceholders, savedTokens, sourceCheckText })
+          ? candidate
+          : '';
       } finally {
         linked.cleanup();
       }

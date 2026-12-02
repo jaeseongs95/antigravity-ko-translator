@@ -21,6 +21,9 @@ const {
 const { validateCustomProviderSpec } = require('../translators/custom-provider');
 const {
   stripTrailingSlashes,
+  stripBracketsAndTrailingDots,
+  isCanonicalLoopbackHost,
+  isForbiddenIp,
   isHttpsNonLoopbackEndpoint,
   validateTranslationEndpointUrl,
 } = require('../translators/endpoint-validator');
@@ -1025,6 +1028,37 @@ function createRemoteBridgeFacade(v3Ctx) {
   });
 }
 
+const EXTERNAL_URL_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+
+function hasRawAuthorityAtSign(rawHttpsUrl) {
+  const schemeIdx = rawHttpsUrl.indexOf('://');
+  if (schemeIdx < 0) return false;
+  const rawAuthority = rawHttpsUrl.slice(schemeIdx + 3).split(/[/?#\\]/)[0];
+  return rawAuthority.includes('@');
+}
+
+function isDisallowedExternalHostname(rawHostname) {
+  if (!rawHostname || rawHostname.includes('%')) return true;
+  const cleanHost = stripBracketsAndTrailingDots(rawHostname);
+  if (!cleanHost) return true;
+  if (
+    cleanHost === 'localdomain' ||
+    cleanHost.endsWith('.localdomain') ||
+    cleanHost.endsWith('.localhost') ||
+    cleanHost.endsWith('.local') ||
+    cleanHost.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (isCanonicalLoopbackHost(cleanHost) || isForbiddenIp(cleanHost)) {
+    return true;
+  }
+  if (!cleanHost.includes('.') && !cleanHost.includes(':')) {
+    return true;
+  }
+  return false;
+}
+
 function createExternalNavFacade(v3Ctx) {
   const env = v3Ctx && v3Ctx.env && typeof v3Ctx.env === 'object' ? v3Ctx.env : null;
   const available = Boolean(env && typeof env.openExternal === 'function');
@@ -1033,6 +1067,9 @@ function createExternalNavFacade(v3Ctx) {
     openExternal: (rawUrl) => {
       if (!available) return Promise.resolve({ ok: false, reason: 'ERR_OPEN_EXTERNAL_UNAVAILABLE' });
       const str = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+      if (!str || EXTERNAL_URL_CONTROL_RE.test(str) || str.includes('\\')) {
+        return Promise.resolve({ ok: false, reason: 'ERR_INVALID_EXTERNAL_URL' });
+      }
       let parsed;
       try {
         parsed = new URL(str);
@@ -1041,6 +1078,12 @@ function createExternalNavFacade(v3Ctx) {
       }
       if (parsed.protocol !== 'https:') {
         return Promise.resolve({ ok: false, reason: 'ERR_EXTERNAL_HTTPS_REQUIRED' });
+      }
+      if (parsed.username || parsed.password || hasRawAuthorityAtSign(str)) {
+        return Promise.resolve({ ok: false, reason: 'ERR_EXTERNAL_URL_USERINFO_FORBIDDEN' });
+      }
+      if (isDisallowedExternalHostname(parsed.hostname)) {
+        return Promise.resolve({ ok: false, reason: 'ERR_EXTERNAL_PRIVATE_HOST_FORBIDDEN' });
       }
       return Promise.resolve()
         .then(() => env.openExternal(parsed.href))
@@ -1229,7 +1272,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.1',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.2',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,

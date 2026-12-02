@@ -69,6 +69,8 @@
 | --- | :---: | --- |
 | `ERR_MISSING_OUT_DIR` | `1` | `--out-dir` 인자 누락 또는 빈 문자열 |
 | `ERR_EMPTY_MANIFEST_HTTPS_HOSTS` | `1` | 매니페스트의 `permissions.net.httpsHosts`가 비어 있음 |
+| `ERR_INVALID_CONNECT_HOST` | `1` | 매니페스트의 `permissions.net.httpsHosts` 호스트명이 안전한 도메인 형식을 위반함 |
+| `ERR_INVALID_UPDATE_BASE_URL` | `1` | `--update-base-url`이 안전한 HTTPS URL 규격을 위반함 |
 | `ERR_EXTENRA_BIN_NOT_FOUND` | `1` | Extenra `addon-host.js` 파일을 찾지 못함 |
 | `ERR_USERSCRIPT_BUILD_FAILED` | `1` | Extenra 빌더 실패 또는 `astViolations`가 0이 아님 |
 | `ERR_INVALID_USERSCRIPT_HEADER` | `1` | 생성 파일에 유효한 `==UserScript==` 헤더가 없음 |

@@ -39,13 +39,13 @@ function createDefaultProviderBundle() {
     defaultCloudApiConfig: DEFAULT_CLOUD_API_CONFIG,
     aliasMap: PROVIDER_ALIAS_MAP,
     builtinProviderIds: BUILTIN_PROVIDER_IDS,
-    createBuiltinProviders({ fetchFn, llmConfigPort, cloudApiConfigPort }) {
+    createBuiltinProviders({ fetchFn, llmConfigPort, cloudApiConfigPort, hostRedactFn = null }) {
       const list = [
         createGoogleTranslateAdapter({ fetchFn }),
         createLocalLlmAdapter({ fetchFn, llmConfigPort }),
       ];
       if (cloudApiConfigPort && typeof cloudApiConfigPort.getCloudApiConfig === 'function') {
-        list.push(createCloudApiAdapter({ fetchFn, cloudApiConfigPort }));
+        list.push(createCloudApiAdapter({ fetchFn, cloudApiConfigPort, hostRedactFn }));
       }
       return list;
     },

@@ -119,7 +119,29 @@ function createAntigravityUiLocalizer({
     return catalog && typeof catalog.translateSync === 'function' ? catalog.translateSync(raw) : null;
   }
 
-  function isExcludedByContextRules(el, forAttributes) {
+  function createScanContext() {
+    return { composerAnchorLoaded: false, composerAnchor: null };
+  }
+
+  function resolveActiveComposerAnchor(scanCtx) {
+    if (typeof queryAnchor !== 'function') return null;
+    if (scanCtx && scanCtx.composerAnchorLoaded) {
+      return scanCtx.composerAnchor;
+    }
+    let anchor = null;
+    try {
+      anchor = queryAnchor('active-composer') || null;
+    } catch (_err) {
+      anchor = null;
+    }
+    if (scanCtx) {
+      scanCtx.composerAnchorLoaded = true;
+      scanCtx.composerAnchor = anchor;
+    }
+    return anchor;
+  }
+
+  function isExcludedByContextRules(el, forAttributes, scanCtx = null) {
     if (!forAttributes && isExcludedByFontMonoInheritance(el)) {
       return true;
     }
@@ -160,12 +182,10 @@ function createAntigravityUiLocalizer({
     // D-0011, D-0018 & Rev7-F5 #2: Preserve Lexical sibling <p> placeholder & queued-messages-card static labels
     let inActiveComposer = Boolean(el.closest('[data-testid="agent-input-box"]'));
     if (!inActiveComposer && typeof queryAnchor === 'function') {
-      try {
-        const composerAnchor = queryAnchor('active-composer');
-        if (composerAnchor && (composerAnchor === el || (typeof composerAnchor.contains === 'function' && composerAnchor.contains(el)))) {
-          inActiveComposer = true;
-        }
-      } catch (_err) {}
+      const composerAnchor = resolveActiveComposerAnchor(scanCtx);
+      if (composerAnchor && (composerAnchor === el || (typeof composerAnchor.contains === 'function' && composerAnchor.contains(el)))) {
+        inActiveComposer = true;
+      }
     }
     if (inActiveComposer) {
       const inQueuedCard = el.closest('[data-testid="queued-messages-card"]');
@@ -242,7 +262,7 @@ function createAntigravityUiLocalizer({
     return false;
   }
 
-  function isExcludedFromStaticUiLocalization(el, forAttributes = false, rootBoundary = null) {
+  function isExcludedFromStaticUiLocalization(el, forAttributes = false, rootBoundary = null, scanCtx = null) {
     if (!el || typeof el.closest !== 'function') return true;
     if (isIgnoredByHost(el)) return true;
     if (el.isContentEditable === true) return true;
@@ -253,11 +273,12 @@ function createAntigravityUiLocalizer({
     if (hasExcludedCodeDataAttrPrefix(el, rootBoundary)) {
       return true;
     }
-    return isExcludedByContextRules(el, forAttributes);
+    return isExcludedByContextRules(el, forAttributes, scanCtx);
   }
 
-  function localizeAttributesInRoot(rootNode) {
+  function localizeAttributesInRoot(rootNode, scanCtx = null) {
     if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
+    const activeScanCtx = scanCtx || createScanContext();
     const activeDoc = (rootNode && rootNode.ownerDocument) || doc;
     const els = rootNode.querySelectorAll('input[placeholder], textarea[placeholder], [title], [aria-label]');
     const attrs = ['placeholder', 'title', 'aria-label'];
@@ -279,7 +300,7 @@ function createAntigravityUiLocalizer({
         }
       }
       if (!pendingPairs) continue;
-      if (isExcludedFromStaticUiLocalization(el, true, rootNode)) continue;
+      if (isExcludedFromStaticUiLocalization(el, true, rootNode, activeScanCtx)) continue;
 
       let origMap = originalAttrMapByElement.get(el) || null;
       let origDirty = false;
@@ -308,8 +329,9 @@ function createAntigravityUiLocalizer({
     }
   }
 
-  function localizeQuestionAndPermissionWidgets(rootNode) {
+  function localizeQuestionAndPermissionWidgets(rootNode, scanCtx = null) {
     if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
+    const activeScanCtx = scanCtx || createScanContext();
     const targets = rootNode.querySelectorAll(
       '[data-testid="ask-question-header-text"] p, ' +
         '[data-testid="ask-question-header-text"] span, ' +
@@ -320,7 +342,7 @@ function createAntigravityUiLocalizer({
         'p.text-xs.text-secondary-foreground.leading-relaxed'
     );
     for (const el of targets) {
-      if (isExcludedFromStaticUiLocalization(el, false, rootNode)) continue;
+      if (isExcludedFromStaticUiLocalization(el, false, rootNode, activeScanCtx)) continue;
       if (el.children && el.children.length > 0 && el.querySelector('p, div, ul, ol')) continue;
       const raw = String(el.textContent || '').trim();
       if (!raw) continue;
@@ -396,7 +418,8 @@ function createAntigravityUiLocalizer({
       return;
     }
 
-    localizeAttributesInRoot(rootNode);
+    const scanCtx = createScanContext();
+    localizeAttributesInRoot(rootNode, scanCtx);
 
     const rootAncestorTextExcluded =
       rootNode.nodeType === 1 &&
@@ -442,9 +465,9 @@ function createAntigravityUiLocalizer({
         if (cached !== undefined) return cached;
         let excluded;
         if (prunedPassedElements.has(parent)) {
-          excluded = typeof parent.closest !== 'function' ? true : isExcludedByContextRules(parent, false);
+          excluded = typeof parent.closest !== 'function' ? true : isExcludedByContextRules(parent, false, scanCtx);
         } else {
-          excluded = isExcludedFromStaticUiLocalization(parent, false, rootNode);
+          excluded = isExcludedFromStaticUiLocalization(parent, false, rootNode, scanCtx);
         }
         parentExcludedCache.set(parent, excluded);
         return excluded;
@@ -533,7 +556,7 @@ function createAntigravityUiLocalizer({
       }
     }
 
-    localizeQuestionAndPermissionWidgets(rootNode);
+    localizeQuestionAndPermissionWidgets(rootNode, scanCtx);
     if (observer && typeof observer.takeRecords === 'function') {
       observer.takeRecords();
     }
