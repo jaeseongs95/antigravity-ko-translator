@@ -189,26 +189,56 @@ function parseBatchTranslationResponse(rawText, expectedCount) {
   return list;
 }
 
+function isValidLlmTranslationCandidate(candidate, { allPlaceholders = [], savedTokens = [], sourceCheckText = '' } = {}) {
+  if (!candidate || typeof candidate !== 'string') return false;
+  const placeholders = Array.isArray(allPlaceholders) ? allPlaceholders : [];
+  if (placeholders.some((tok) => !candidate.includes(tok))) return false;
+  const restored = restoreIdentifiersInThoughtText(candidate, Array.isArray(savedTokens) ? savedTokens : []);
+  return (
+    !isSuspiciouslyAmplifiedTranslation(restored, sourceCheckText) &&
+    !isInvalidCachedOrTranslatedText(restored, sourceCheckText)
+  );
+}
+
+async function executeLlmSingleTranslationWithRetry({
+  text,
+  ctx = {},
+  signal,
+  requestOnce,
+  buildPrimaryPrompt,
+  buildRetryPrompt,
+}) {
+  const { normalizedInput, allPlaceholders } = normalizeLlmTranslationInput(text);
+  const tokenHint = allPlaceholders.length > 0 ? ` (필수 포함 토큰: ${allPlaceholders.join(', ')})` : '';
+  const sourceCheckText = typeof ctx.cleanText === 'string' && ctx.cleanText ? ctx.cleanText : String(text || '');
+  const savedTokens = Array.isArray(ctx.savedTokens) ? ctx.savedTokens : [];
+  const checkOpts = { allPlaceholders, savedTokens, sourceCheckText };
+
+  let candidate = await requestOnce(buildPrimaryPrompt({ normalizedInput, allPlaceholders, tokenHint }));
+  if (signal && signal.aborted) return '';
+
+  if (!isValidLlmTranslationCandidate(candidate, checkOpts)) {
+    const retry = await requestOnce(buildRetryPrompt({ normalizedInput, allPlaceholders, tokenHint }));
+    if (signal && signal.aborted) return '';
+    if (isValidLlmTranslationCandidate(retry, checkOpts)) {
+      candidate = retry;
+    }
+  }
+
+  return isValidLlmTranslationCandidate(candidate, checkOpts) ? candidate : '';
+}
+
 function validateBatchTranslationItems(rawItems, itemSpecs) {
   const out = [];
   for (let i = 0; i < itemSpecs.length; i++) {
     const spec = itemSpecs[i] || {};
     const candidate = sanitizeLlmOutput(rawItems[i]);
-    const placeholders = Array.isArray(spec.allPlaceholders) ? spec.allPlaceholders : [];
-    const savedTokens = Array.isArray(spec.savedTokens) ? spec.savedTokens : [];
-    const sourceCheckText = typeof spec.sourceCheckText === 'string' ? spec.sourceCheckText : '';
-    const missingToken = placeholders.some((tok) => !candidate.includes(tok));
-    const restored = restoreIdentifiersInThoughtText(candidate, savedTokens);
-    if (
-      !candidate ||
-      missingToken ||
-      isSuspiciouslyAmplifiedTranslation(restored, sourceCheckText) ||
-      isInvalidCachedOrTranslatedText(restored, sourceCheckText)
-    ) {
-      out.push('');
-    } else {
-      out.push(candidate);
-    }
+    const valid = isValidLlmTranslationCandidate(candidate, {
+      allPlaceholders: spec.allPlaceholders,
+      savedTokens: spec.savedTokens,
+      sourceCheckText: typeof spec.sourceCheckText === 'string' ? spec.sourceCheckText : '',
+    });
+    out.push(valid ? candidate : '');
   }
   return out;
 }
@@ -253,6 +283,8 @@ module.exports = {
   buildBatchTranslationUserPrompt,
   extractFirstJsonValue,
   parseBatchTranslationResponse,
+  isValidLlmTranslationCandidate,
+  executeLlmSingleTranslationWithRetry,
   validateBatchTranslationItems,
   computeBatchMaxTokens,
   executeLlmBatchTranslation,

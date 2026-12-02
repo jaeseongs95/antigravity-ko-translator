@@ -587,16 +587,18 @@ function createTranslationService({
     }
     checkAllAborted();
 
+    const handedOffFallbackItems = new Set();
+
     enqueue(async () => {
-      if (batchCtrl.signal.aborted || isRequestContextStale(reqEpoch, reqEffectiveId)) return;
+      if (batchCtrl.signal.aborted || isRequestContextStale(reqEpoch, reqEffectiveId)) return [];
       const provider = resolveEffectiveProvider();
-      if (!provider) return;
+      if (!provider) return [];
 
       const active = filterLiveBatchItems(items);
-      if (active.length === 0) return;
+      if (active.length === 0) return [];
       if (active.length === 1) {
         await runSingleItemTranslation(active[0], provider, active[0].upstreamSignal);
-        return;
+        return [];
       }
 
       const prepared = active.map((item) => {
@@ -623,11 +625,11 @@ function createTranslationService({
         } catch (err) {
           // Transport / HTTP / 429 / auth errors fail fast without amplifying into N single retries.
           reportTranslationError(err, provider.id);
-          return;
+          return [];
         }
       }
 
-      if (disposed || batchCtrl.signal.aborted) return;
+      if (disposed || batchCtrl.signal.aborted) return [];
 
       const fallbackItems = [];
       if (Array.isArray(rawResults) && rawResults.length === prepared.length) {
@@ -648,28 +650,25 @@ function createTranslationService({
         }
       }
 
-      if (fallbackItems.length > 0) {
-        const fallbackConc = Math.min(Math.max(1, Number(provider.maxConcurrency) || 2), 4, fallbackItems.length);
-        let nextIdx = 0;
-        const runFallbackWorker = async () => {
-          while (nextIdx < fallbackItems.length) {
-            if (batchCtrl.signal.aborted || isRequestContextStale(reqEpoch, reqEffectiveId)) return;
-            const item = fallbackItems[nextIdx];
-            nextIdx += 1;
-            await runSingleItemTranslation(item, provider, item.upstreamSignal);
-          }
-        };
-        if (fallbackConc <= 1) {
-          await runFallbackWorker();
-        } else {
-          const workers = [];
-          for (let w = 0; w < fallbackConc; w += 1) {
-            workers.push(runFallbackWorker());
-          }
-          await Promise.all(workers);
-        }
-      }
+      // Return fallback items so they are scheduled via enqueueSingleBatchItem() after this batch slot
+      // finishes, enforcing global maxConcurrency without deadlocking occupied slots.
+      return fallbackItems;
     }, batchCtrl.signal)
+      .then((fallbackItems) => {
+        if (!Array.isArray(fallbackItems) || fallbackItems.length === 0) return;
+        for (const item of fallbackItems) {
+          if (
+            disposed ||
+            batchCtrl.signal.aborted ||
+            item.upstreamSignal.aborted ||
+            isRequestContextStale(reqEpoch, reqEffectiveId)
+          ) {
+            continue;
+          }
+          handedOffFallbackItems.add(item);
+          enqueueSingleBatchItem(item);
+        }
+      })
       .catch((err) => {
         reportTranslationError(err, reqEffectiveId);
       })
@@ -680,7 +679,9 @@ function createTranslationService({
           } catch (_err) {}
         }
         for (const it of items) {
-          settleBatchItem(it, it.text);
+          if (!handedOffFallbackItems.has(it)) {
+            settleBatchItem(it, it.text);
+          }
         }
       });
   }

@@ -84,6 +84,21 @@ test('Release notes & template comply with Korean-only policy, Keep a Changelog 
     assert.match(content, /^## 상세 변경 내역$/m, `${fileName} missing "## 상세 변경 내역"`);
     assert.match(content, /https:\/\/github\.com\/jaeseongs95\/antigravity-ko-translator\/compare\/v[\d.]+\.\.\.v[\d.]+/, `${fileName} missing compare link`);
 
+    // Enforce Keep a Changelog / security-first ordering: when a security subsection exists under "## 상세 변경 내역", it MUST be first.
+    const detailIdx = content.indexOf('## 상세 변경 내역');
+    const detailRest = content.slice(detailIdx);
+    const nextH2Idx = detailRest.indexOf('\n## ', 1);
+    const detailSection = nextH2Idx === -1 ? detailRest : detailRest.slice(0, nextH2Idx);
+    const h3Headings = [...detailSection.matchAll(/^### .+$/gm)].map((m) => m[0]);
+    const securityHeadingIdx = h3Headings.findIndex((h) => /^###\s+(?:보안|Security)/i.test(h));
+    if (securityHeadingIdx !== -1) {
+      assert.equal(
+        securityHeadingIdx,
+        0,
+        `${fileName} must place security subsection first under "## 상세 변경 내역", found order: ${h3Headings.join(' | ')}`
+      );
+    }
+
     for (const re of FORBIDDEN_DISCLOSURE_PATTERNS) {
       assert.equal(re.test(content), false, `Forbidden security-disclosure pattern ${re} found in ${fileName}`);
     }

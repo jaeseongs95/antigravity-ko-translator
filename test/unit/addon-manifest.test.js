@@ -21,7 +21,7 @@ test('addon-manifest.v3.json satisfies AddonManifest.v3 API-First + permissions 
   assert.equal(manifest.schemaVersion, 3);
   assert.equal(manifest.apiVersion, 3);
   assert.equal(manifest.pluginId, 'ko-thought-translator');
-  assert.equal(manifest.version, '3.10.0');
+  assert.equal(manifest.version, '3.10.1');
   assert.equal(manifest.trustLevel, 'trusted');
   assert.equal(manifest.compatibility.hostProfile, 'antigravity-desktop');
   assert.deepEqual(manifest.compatibility.hostProfiles, ['antigravity-desktop', 'antigravity-remote-web']);
@@ -280,6 +280,11 @@ test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.
   assert.equal(pkgLock.version, expected, 'package-lock.json root version drift');
   assert.equal(pkgLock.packages[''].version, expected, 'package-lock.json packages[""] version drift');
   assert.equal(pluginJson.version, expected, 'plugin.json version drift');
+  assert.ok(
+    typeof pluginJson.description === 'string' &&
+      pluginJson.description.includes(`Extenra v${manifestV3.compatibility.minHostVersion}+`),
+    `plugin.json description minHostVersion drift: expected Extenra v${manifestV3.compatibility.minHostVersion}+`
+  );
   assert.equal(manifestV3.version, expected, 'addon-manifest.v3.json version drift');
   assert.equal(PLUGIN_VERSION, expected, 'src/index.js PLUGIN_VERSION drift');
 
