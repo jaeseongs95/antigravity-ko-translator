@@ -1,10 +1,6 @@
 'use strict';
 
 const {
-  isInvalidCachedOrTranslatedText,
-  restoreIdentifiersInThoughtText,
-} = require('../../core/text-tokenizer');
-const {
   isCanonicalLoopbackHost,
   isHttpsNonLoopbackEndpoint,
   stripTrailingSlashes,
@@ -14,9 +10,8 @@ const { createLinkedAbort } = require('./google-translate');
 const {
   LLM_SYSTEM_PROMPT,
   LLM_BATCH_SYSTEM_PROMPT,
-  isSuspiciouslyAmplifiedTranslation,
   sanitizeLlmOutput,
-  normalizeLlmTranslationInput,
+  executeLlmSingleTranslationWithRetry,
   executeLlmBatchTranslation,
 } = require('./llm-batch-protocol');
 
@@ -200,35 +195,18 @@ function createLocalLlmAdapter({
         lastActiveLoopbackOllama = cfg;
       }
 
-      const { normalizedInput, allPlaceholders } = normalizeLlmTranslationInput(text);
-      const tokenHint = allPlaceholders.length > 0 ? ` (필수 포함 토큰: ${allPlaceholders.join(', ')})` : '';
-
-      const requestOnce = async (prefixPrompt) => {
-        const rawContent = await sendLocalChatRequest(cfg, LLM_SYSTEM_PROMPT, prefixPrompt + normalizedInput, signal);
-        return sanitizeLlmOutput(rawContent);
-      };
-
-      const sourceCheckText = typeof ctx.cleanText === 'string' && ctx.cleanText ? ctx.cleanText : String(text || '');
-      const savedTokens = Array.isArray(ctx.savedTokens) ? ctx.savedTokens : [];
-
-      let candidate = await requestOnce(`Translate to Korean${tokenHint}:\n`);
-      if (signal && signal.aborted) return '';
-
-      const previewRestored = restoreIdentifiersInThoughtText(candidate, savedTokens);
-      if (
-        !candidate ||
-        isSuspiciouslyAmplifiedTranslation(previewRestored, sourceCheckText) ||
-        isInvalidCachedOrTranslatedText(previewRestored, sourceCheckText)
-      ) {
-        candidate = await requestOnce(
-          `Translate every clause into pure Korean (한글) ONLY (no Japanese/Hanja) and MUST include all tokens${tokenHint}:\n`
-        );
-      }
-      const finalRestored = restoreIdentifiersInThoughtText(candidate, savedTokens);
-      if (!candidate || isSuspiciouslyAmplifiedTranslation(finalRestored, sourceCheckText)) {
-        return '';
-      }
-      return candidate;
+      return executeLlmSingleTranslationWithRetry({
+        text,
+        ctx,
+        signal,
+        requestOnce: async (userPrompt) => {
+          const rawContent = await sendLocalChatRequest(cfg, LLM_SYSTEM_PROMPT, userPrompt, signal);
+          return sanitizeLlmOutput(rawContent);
+        },
+        buildPrimaryPrompt: ({ normalizedInput, tokenHint }) => `Translate to Korean${tokenHint}:\n${normalizedInput}`,
+        buildRetryPrompt: ({ normalizedInput, tokenHint }) =>
+          `Translate every clause into pure Korean (한글) ONLY (no Japanese/Hanja) and MUST include all tokens${tokenHint}:\n${normalizedInput}`,
+      });
     },
     async translateBatch(texts, ctx = {}) {
       return executeLlmBatchTranslation(texts, ctx, {

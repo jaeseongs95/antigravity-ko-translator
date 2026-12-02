@@ -1197,6 +1197,10 @@ function createHostCapabilityAdapter(rawHostCapability) {
         typeof rawHostCapability.queryAnchor === 'function'
           ? rawHostCapability.queryAnchor
           : domMethods.queryAnchor,
+      isElementInsideIgnored:
+        typeof rawHostCapability.isElementInsideIgnored === 'function'
+          ? rawHostCapability.isElementInsideIgnored
+          : domMethods.isElementInsideIgnored,
     });
   }
 
@@ -1225,7 +1229,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.0',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.1',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,

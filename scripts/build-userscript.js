@@ -43,6 +43,9 @@ function resolveExtenraBinPath(customBinPath = null) {
   return candidates[0];
 }
 
+const RFC_HOST_LABEL_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+const CONTROL_OR_WHITESPACE_RE = /[\s\u0000-\u001f\u007f]/;
+
 function stripTrailingSlashes(raw) {
   const str = String(raw || '');
   let end = str.length;
@@ -50,6 +53,55 @@ function stripTrailingSlashes(raw) {
     end -= 1;
   }
   return end === str.length ? str : str.slice(0, end);
+}
+
+function assertSafeConnectHost(rawHost) {
+  if (
+    typeof rawHost !== 'string' ||
+    !rawHost ||
+    rawHost.length > 253 ||
+    CONTROL_OR_WHITESPACE_RE.test(rawHost) ||
+    rawHost.startsWith('-') ||
+    rawHost.startsWith('.') ||
+    rawHost.endsWith('.')
+  ) {
+    throw new Error(`ERR_INVALID_CONNECT_HOST:${String(rawHost)}`);
+  }
+  const labels = rawHost.split('.');
+  if (labels.some((label) => !RFC_HOST_LABEL_RE.test(label))) {
+    throw new Error(`ERR_INVALID_CONNECT_HOST:${rawHost}`);
+  }
+  return rawHost;
+}
+
+function assertSafeUpdateBaseUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl || CONTROL_OR_WHITESPACE_RE.test(rawUrl) || rawUrl.startsWith('-')) {
+    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${String(rawUrl)}`);
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch (_err) {
+    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
+  }
+  if (
+    parsed.protocol !== 'https:' ||
+    !parsed.hostname ||
+    parsed.username ||
+    parsed.password ||
+    parsed.hash ||
+    rawUrl.includes('#') ||
+    parsed.search ||
+    rawUrl.includes('?')
+  ) {
+    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
+  }
+  try {
+    assertSafeConnectHost(parsed.hostname);
+  } catch (_err) {
+    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
+  }
+  return stripTrailingSlashes(rawUrl);
 }
 
 function buildUserscriptArgs({
@@ -64,13 +116,14 @@ function buildUserscriptArgs({
   const safeOutDir = assertSafeLocalPath(outDir, { label: 'outDir' });
   const safeManifestPath = assertSafeLocalPath(manifestPath, { label: 'manifestPath' });
   const manifest = manifestObj || JSON.parse(readRegularFileNoSymlink(safeManifestPath, { label: 'manifestPath' }).toString('utf8'));
-  const httpsHosts =
+  const rawHosts =
     manifest && manifest.permissions && manifest.permissions.net && Array.isArray(manifest.permissions.net.httpsHosts)
-      ? manifest.permissions.net.httpsHosts.filter((h) => typeof h === 'string' && h.trim())
+      ? manifest.permissions.net.httpsHosts
       : [];
-  if (httpsHosts.length === 0) {
+  if (rawHosts.length === 0) {
     throw new Error('ERR_EMPTY_MANIFEST_HTTPS_HOSTS');
   }
+  const httpsHosts = rawHosts.map((host) => assertSafeConnectHost(host));
 
   const args = [
     '--build-addon-userscript',
@@ -81,10 +134,10 @@ function buildUserscriptArgs({
     '--grant-xhr',
   ];
   for (const host of httpsHosts) {
-    args.push('--connect', host.trim());
+    args.push('--connect', host);
   }
-  if (updateBaseUrl) {
-    args.push('--update-base-url', stripTrailingSlashes(updateBaseUrl));
+  if (updateBaseUrl !== null && updateBaseUrl !== undefined && updateBaseUrl !== '') {
+    args.push('--update-base-url', assertSafeUpdateBaseUrl(updateBaseUrl));
   }
   return { args, manifest, httpsHosts };
 }

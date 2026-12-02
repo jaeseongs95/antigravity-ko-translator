@@ -12,10 +12,6 @@
  */
 
 const {
-  isInvalidCachedOrTranslatedText,
-  restoreIdentifiersInThoughtText,
-} = require('../../core/text-tokenizer');
-const {
   isHttpsNonLoopbackEndpoint,
   stripTrailingSlashes,
   validateTranslationEndpointUrl,
@@ -24,10 +20,9 @@ const { createLinkedAbort } = require('./google-translate');
 const {
   LLM_SYSTEM_PROMPT,
   LLM_BATCH_SYSTEM_PROMPT,
-  isSuspiciouslyAmplifiedTranslation,
   sanitizeLlmOutput,
-  normalizeLlmTranslationInput,
   computeBatchMaxTokens,
+  executeLlmSingleTranslationWithRetry,
   executeLlmBatchTranslation,
 } = require('./llm-batch-protocol');
 
@@ -45,7 +40,7 @@ const TEMPERATURE_UNSUPPORTED_DETAIL_RE =
 const REASONING_PARAM_UNSUPPORTED_RE = /\b(?:reasoning_effort|thinkingConfig|thinking_budget|thinkingBudget)\b/i;
 const JSON_MODE_UNSUPPORTED_RE = /\b(?:response_format|responseMimeType|json_object)\b/i;
 const REDACT_SECRET_RE =
-  /\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._-]{8,}|x-(?:api|goog-api)-key\s*[:=]\s*[A-Za-z0-9._-]{6,})\b/gi;
+  /\b(?:sk-[A-Za-z0-9._/+:=-]{8,}|AIza[A-Za-z0-9._/+:=-]{12,}|gsk_[A-Za-z0-9._/+:=-]{8,}|xai-[A-Za-z0-9._/+:=-]{8,}|Bearer\s+[A-Za-z0-9._/+:=-]{8,}|x-(?:api|goog-api)-key\s*[:=]\s*[A-Za-z0-9._/+:=-]{6,})/gi;
 const MAX_PARAM_FALLBACK_CACHE = 64;
 
 function getNormalizedBaseModel(validated) {
@@ -865,57 +860,25 @@ function createCloudApiAdapter({
       if (signal && signal.aborted) return '';
 
       const validated = validateCloudApiConfig(cloudApiConfigPort.getCloudApiConfig(), { requireModel: true });
-
-      const { normalizedInput, allPlaceholders } = normalizeLlmTranslationInput(text);
-      const tokenHint = allPlaceholders.length > 0 ? ` (필수 포함 토큰: ${allPlaceholders.join(', ')})` : '';
       const translateMaxTokens = needsThinkingTokenHeadroom(validated) ? 2048 : 1024;
 
-      const requestOnce = async (prefixPrompt) => {
-        const rawOut = await requestCloudResponseText(validated, `${prefixPrompt}\n${normalizedInput}`, {
-          maxTokens: translateMaxTokens,
-          systemPrompt: LLM_SYSTEM_PROMPT,
-          signal,
-        });
-        return sanitizeLlmOutput(rawOut);
-      };
-
-      const sourceCheckText = typeof ctx.cleanText === 'string' && ctx.cleanText ? ctx.cleanText : String(text || '');
-      const savedTokens = Array.isArray(ctx.savedTokens) ? ctx.savedTokens : [];
-
-      let candidate = await requestOnce(`Translate to Korean (한글만 사용, 모든 토큰 유지)${tokenHint}:`);
-      if (signal && signal.aborted) return '';
-
-      const missingToken = allPlaceholders.some((tok) => !candidate.includes(tok));
-      const previewRestored = restoreIdentifiersInThoughtText(candidate, savedTokens);
-      if (
-        !candidate ||
-        missingToken ||
-        isSuspiciouslyAmplifiedTranslation(previewRestored, sourceCheckText) ||
-        isInvalidCachedOrTranslatedText(previewRestored, sourceCheckText)
-      ) {
-        if (signal && signal.aborted) return '';
-        const retry = await requestOnce(
-          `Translate strictly to Korean (한글만 사용; 일본어·한자 절대 금지; ${allPlaceholders.join(', ')} 토큰 전부 포함):`
-        );
-        const retryRestored = restoreIdentifiersInThoughtText(retry, savedTokens);
-        if (
-          retry &&
-          !isSuspiciouslyAmplifiedTranslation(retryRestored, sourceCheckText) &&
-          !isInvalidCachedOrTranslatedText(retryRestored, sourceCheckText)
-        ) {
-          candidate = retry;
-        }
-      }
-
-      const finalRestored = restoreIdentifiersInThoughtText(candidate, savedTokens);
-      if (
-        !candidate ||
-        isSuspiciouslyAmplifiedTranslation(finalRestored, sourceCheckText) ||
-        isInvalidCachedOrTranslatedText(finalRestored, sourceCheckText)
-      ) {
-        return '';
-      }
-      return candidate;
+      return executeLlmSingleTranslationWithRetry({
+        text,
+        ctx,
+        signal,
+        requestOnce: async (userPrompt) => {
+          const rawOut = await requestCloudResponseText(validated, userPrompt, {
+            maxTokens: translateMaxTokens,
+            systemPrompt: LLM_SYSTEM_PROMPT,
+            signal,
+          });
+          return sanitizeLlmOutput(rawOut);
+        },
+        buildPrimaryPrompt: ({ normalizedInput, tokenHint }) =>
+          `Translate to Korean (한글만 사용, 모든 토큰 유지)${tokenHint}:\n${normalizedInput}`,
+        buildRetryPrompt: ({ normalizedInput, allPlaceholders }) =>
+          `Translate strictly to Korean (한글만 사용; 일본어·한자 절대 금지; ${allPlaceholders.join(', ')} 토큰 전부 포함):\n${normalizedInput}`,
+      });
     },
     async translateBatch(texts, ctx = {}) {
       return executeLlmBatchTranslation(texts, ctx, {

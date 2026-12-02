@@ -805,7 +805,7 @@ test('Real Extenra v3.9.3 SDK createTestHost verifies theme, files, toast/confir
   }
   const sdk = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
   const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v3.json'), 'utf8'));
-  assert.equal(manifest.version, '3.10.0');
+  assert.equal(manifest.version, '3.10.1');
   assert.equal(manifest.permissions.ui.dialogs, true);
 
   const host = sdk.createTestHost({
