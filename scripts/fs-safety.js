@@ -45,7 +45,7 @@ function assertSafeLocalPath(rawPath, { label = 'path', resolveFn = path.resolve
   const trimmed = rawPath.trim();
   // Reject Windows UNC (\\host\share), POSIX UNC (//host/share), mixed-slash UNC (\/host/share, /\host\share),
   // and Win32 device / extended-length namespaces (\\.\, \\?\, //./, //?/) before path.resolve().
-  if (/^[\\/]{2}/.test(rawPath) || /^[\\/]{2}/.test(trimmed)) {
+  if (/^[\\/]{2}/.test(rawPath) || /^[\\/]{2}/.test(trimmed) || path.win32.normalize(trimmed).startsWith('\\\\')) {
     throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:unc_or_device`);
   }
   if (/^file:/i.test(trimmed)) {

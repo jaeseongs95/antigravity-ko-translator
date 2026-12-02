@@ -317,9 +317,9 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
   for (const rel of checkedDocs) {
     const content = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
     assert.equal(
-      /(?:>=|older than|미만|minHostVersion.*?|Extenra\s+v)\s*`?v?(?:3\.3\.0|3\.7\.0|3\.8\.3)`?/i.test(content),
+      /(?:>=|older than|미만|minHostVersion.*?|Extenra\s+v)\s*`?v?(?:3\.3\.0|3\.7\.0|3\.8\.3|3\.9\.0)`?/i.test(content),
       false,
-      `stale 3.3.0/3.7.0/3.8.3 minimum host version found in ${rel}`
+      `stale 3.3.0/3.7.0/3.8.3/3.9.0 minimum host version found in ${rel}`
     );
   }
 
