@@ -72,6 +72,8 @@ const WORKBENCH_UI_ENTRIES = Object.freeze([
   ['Send a message', '메시지 보내기'],
   ['Announcements and tips', '공지사항 및 팁'],
   ['Load older messages', '이전 메시지 불러오기'],
+  ['Loading older messages...', '이전 메시지 불러오는 중...'],
+  ['Loading older messages…', '이전 메시지 불러오는 중...'],
   ['No more older messages', '더 이상 이전 메시지가 없습니다'],
   ['Working', '작업 중'],
   ['Working...', '작업 중...'],

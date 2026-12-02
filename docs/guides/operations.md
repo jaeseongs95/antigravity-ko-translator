@@ -5,12 +5,12 @@
 This guide provides day-two operational procedures for upgrading, backing up settings, recovering corrupted settings, uninstalling or rolling back, and diagnosing runtime issues.
 
 ## Prerequisites
-- Existing installation on Antigravity Desktop (`Extenra >= 3.9.2`) or Remote Web.
+- Existing installation on Antigravity Desktop (`Extenra >= 3.9.3`) or Remote Web.
 - Terminal access to the plugin directory and `addon-host`.
 
 ## Procedure 1: Upgrade to a New Version
 
-### Option A: Trusted In-App Update with Host Approval (Desktop, Extenra >= 3.9.2)
+### Option A: Trusted In-App Update with Host Approval (Desktop, Extenra >= 3.9.3)
 1. Open the Quick Settings modal and click **업데이트 확인** in the update bar to check for newer releases.
 2. When a newer verified release (`antigravity-ko-translator-v<version>.tar.gz` + `SHA256SUMS.txt`) is available, open Extenra Settings (**Addon Manager**) and explicitly approve and apply the update (`trusted` plugins require explicit host approval in Extenra `>= 3.8.2`).
 3. Confirm the updated `dist/renderer.js` SHA-256 trust digest in Extenra Settings to activate the new version.

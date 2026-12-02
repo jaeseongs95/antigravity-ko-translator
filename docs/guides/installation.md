@@ -5,9 +5,9 @@
 This guide covers installing **Antigravity Korean Thought & UI Translator** on Antigravity Desktop, installing on Antigravity Remote Web via public HTTPS Userscript, and building custom Userscript packages.
 
 ## Prerequisites
-- **Desktop**: Node.js `>= 20`, Extenra `>= 3.9.2`, and write permission to `~/.gemini/config/plugins/` and `~/.gemini/antigravity/`.
+- **Desktop**: Node.js `>= 20`, Extenra `>= 3.9.3`, and write permission to `~/.gemini/config/plugins/` and `~/.gemini/antigravity/`.
 - **Remote Web (Userscript)**: A browser with Tampermonkey, Violentmonkey, or Userscripts (Safari).
-- **Custom Userscript build**: Node.js `>= 20` and a local sibling checkout of [Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.2`.
+- **Custom Userscript build**: Node.js `>= 20` and a local sibling checkout of [Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.3`.
 
 ## Procedure 1: Desktop Native App (Extenra Host)
 
@@ -95,7 +95,7 @@ Confirm `manifestRegistered: true`, `addonHostCompatible: true`, `rejectedCount:
 
 | Symptom / Error Code | Cause | Resolution |
 | --- | --- | --- |
-| `ERR_HOST_VERSION_TOO_OLD` | Installed Extenra host is older than `3.9.2` | Upgrade Extenra via `addon-host --upgrade` and rerun `--register` |
+| `ERR_HOST_VERSION_TOO_OLD` | Installed Extenra host is older than `3.9.3` | Upgrade Extenra via `addon-host --upgrade` and rerun `--register` |
 | `unapprovedTrustedAddons` contains `ko-thought-translator` | `dist/renderer.js` changed after previous trust approval | Run `addon-host trust approve ko-thought-translator` after confirming copied file hashes |
 | `ERR_ENTRY_ESCAPES_PLUGIN_DIR` | Manifest entry points outside the plugin directory or uses a symlink | Copy real files into `~/.gemini/config/plugins/ko-thought-translator/` without symlinks |
 | `ERR_EXTENRA_BIN_NOT_FOUND` | Sibling `extenra` repository not found during Userscript build | Pass `--extenra-bin /path/to/extenra/bin/addon-host.js` |

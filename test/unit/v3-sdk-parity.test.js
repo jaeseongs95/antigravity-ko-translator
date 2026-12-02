@@ -340,11 +340,11 @@ test(
     const { createTestHost } = require(SDK_TEST_HOST_PATH);
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_V3_PATH, 'utf8'));
 
-    // 1. Validate real addon-manifest.v3.json against Extenra v3.9.2 schema validator
+    // 1. Validate real addon-manifest.v3.json against Extenra v3.9.3 schema validator
     for (const profile of ['antigravity-desktop', 'antigravity-remote-web']) {
       const res = validateAddonManifest(manifest, {
         hostProfileId: profile,
-        hostVersion: '3.9.2',
+        hostVersion: '3.9.3',
         checkFilesExist: false,
       });
       assert.equal(res.ok, true, `Manifest must validate on ${profile}: ${JSON.stringify(res)}`);
