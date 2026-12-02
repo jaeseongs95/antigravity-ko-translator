@@ -1,15 +1,15 @@
-# Getting Started with Antigravity Korean Thought & UI Translator
+# Antigravity 한국어 추론·UI 번역기 시작하기
 
-[한국어](getting-started.ko.md) · [Documentation Index](../guide.md)
+[문서 목차](../guide.md)
 
-In this tutorial, you install the plugin on Antigravity Desktop with Extenra, register and approve the manifest, and verify your first real-time Thinking and UI translation.
+이 튜토리얼에서는 Extenra가 설치된 Antigravity 데스크톱 환경에 플러그인을 설치하고, 매니페스트 등록과 신뢰 승인을 마친 뒤 첫 실시간 Thinking 번역과 UI 한글화를 확인합니다.
 
-## Prerequisites
-- Antigravity 2.0 Desktop installed
+## 사전 요구사항
+- Antigravity 2.0 데스크톱 앱 설치 완료
 - Node.js `>= 20`
-- [Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.3` installed and active on the host
+- [Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.3` 설치 및 활성화 완료
 
-## Step 1: Clone and build the renderer bundle
+## 1단계: 저장소 복제 및 렌더러 번들 빌드
 
 ```bash
 git clone https://github.com/jaeseongs95/antigravity-ko-translator.git
@@ -18,18 +18,18 @@ npm ci
 npm run build
 ```
 
-## Step 2: Copy plugin files into the host plugins directory
+## 2단계: 호스트 플러그인 디렉터리에 실제 파일 복사
 
-Copy real files (do not use symlinks) into `~/.gemini/config/plugins/ko-thought-translator/`.
+심볼릭 링크를 사용하지 말고 실제 파일을 `~/.gemini/config/plugins/ko-thought-translator/`에 복사합니다.
 
-On macOS or Linux:
+macOS 또는 Linux:
 
 ```bash
 mkdir -p ~/.gemini/config/plugins/ko-thought-translator
 cp -R addon-manifest.v3.json plugin.json package.json dist host src scripts skills ~/.gemini/config/plugins/ko-thought-translator/
 ```
 
-On Windows PowerShell:
+Windows PowerShell:
 
 ```powershell
 $dest = Join-Path $env:USERPROFILE '.gemini\config\plugins\ko-thought-translator'
@@ -37,9 +37,9 @@ New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Copy-Item -Recurse -Force addon-manifest.v3.json, plugin.json, package.json, dist, host, src, scripts, skills $dest
 ```
 
-## Step 3: Register the manifest and approve SHA-256 trust
+## 3단계: 매니페스트 등록 및 SHA-256 신뢰 승인
 
-Run the plugin registration command, then register and approve the manifest in Extenra:
+플러그인 등록 명령을 실행한 뒤 Extenra에서 매니페스트 등록과 신뢰 승인을 진행합니다.
 
 ```bash
 npm run install:addon
@@ -47,16 +47,16 @@ addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manif
 addon-host trust approve ko-thought-translator
 ```
 
-## Step 4: Verify installation health
+## 4단계: 설치 상태 검증
 
-Run both the plugin status check and Extenra doctor check:
+플러그인 상태 조회와 Extenra 진단 명령을 모두 실행합니다.
 
 ```bash
 npm run status
 addon-host --doctor
 ```
 
-Expected `npm run status` output confirms registration and host compatibility:
+정상 설치 시 `npm run status` 출력은 다음 값을 포함합니다.
 
 ```json
 {
@@ -69,15 +69,15 @@ Expected `npm run status` output confirms registration and host compatibility:
 }
 ```
 
-## Step 5: Verify live translation in Antigravity
+## 5단계: Antigravity에서 실시간 번역 확인
 
-1. Restart Antigravity 2.0 Desktop.
-2. Confirm the status bar displays the translator indicator (`번역:구글`).
-3. Click the status bar button to open the centered Quick Settings modal.
-4. Confirm all four toggles (`전체 번역`, `Thinking 번역`, `Thinking 표시`, `UI 한글화`) are enabled.
-5. Send a prompt that produces a Thinking block and confirm the Korean translation appears below the reasoning text while code blocks remain unmodified.
+1. Antigravity 2.0 데스크톱 앱을 재시작합니다.
+2. 하단 상태바에 번역기 표시기(`번역:구글`)가 나타나는지 확인합니다.
+3. 상태바 버튼을 클릭해 정중앙 빠른 설정 모달을 엽니다.
+4. 4개 스위치(`전체 번역`, `Thinking 번역`, `Thinking 표시`, `UI 한글화`)가 켜져 있는지 확인합니다.
+5. Thinking 블록을 생성하는 프롬프트를 입력하고, 코드 블록은 원형 그대로 유지되면서 추론 텍스트 아래에 한국어 번역이 표시되는지 확인합니다.
 
-## Next steps
-- Read [Core Concepts](../architecture/concepts.md) to understand how read-only overlays protect code and host UI.
-- Follow [Configure Translation Engines](../guides/translation-engines.md) to connect a Local LLM or an External Cloud API.
-- Use [CLI Reference](../reference/cli.md) and [Configuration Reference](../reference/configuration.md) when automating deployments.
+## 다음 단계
+- [핵심 개념](../architecture/concepts.md)에서 읽기 전용 오버레이가 코드와 호스트 UI를 보호하는 방식을 살펴봅니다.
+- [번역 엔진 설정 가이드](../guides/translation-engines.md)를 따라 로컬 LLM이나 외부 Cloud API를 연결합니다.
+- 자동화 및 상세 옵션은 [CLI 레퍼런스](../reference/cli.md)와 [설정 레퍼런스](../reference/configuration.md)를 참고합니다.

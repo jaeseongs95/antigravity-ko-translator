@@ -1,27 +1,3 @@
-## English
-
-# v2.4.0 (2026-11-25)
-
-This release introduces one-click public HTTPS modular Userscript distribution for Remote Web along with a Userscript-compatible cross-origin transport adapter.
-
-## Highlights
-- Published deterministic public HTTPS Userscript release assets (`ko-thought-translator.user.js` and `ko-thought-translator.meta.js`) for one-click Remote Web installation and automatic updates.
-- Added a Userscript `GM_xmlhttpRequest` transport adapter so HTTPS translation requests work reliably under browser CSP and CORS restrictions on Remote Web.
-
-## What's Changed
-
-### Added
-- Published public HTTPS Userscript assets built against the shared Remote Web host library, enabling clean coexistence with sibling modular Userscripts in a single Shadow DOM drawer.
-- Added a Userscript cross-origin HTTP adapter supporting `GM_xmlhttpRequest` / `GM.xmlHttpRequest` with `AbortSignal` cancellation and anonymous (`credentials: 'omit'`) requests for `https:` endpoints, while retaining standard `fetch` for Desktop and local loopback endpoints.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web (`antigravity.google.com`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v2.3.0...v2.4.0`
-
----
-
-## 한국어
-
 # v2.4.0 (2026-11-25)
 
 원격 웹 사용자를 위한 공개 HTTPS 모듈형 Userscript 1클릭 배포와 브라우저 CSP/CORS 제약을 안전하게 처리하는 Userscript 전송 어댑터를 추가한 릴리즈입니다.

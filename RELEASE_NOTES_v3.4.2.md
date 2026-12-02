@@ -1,30 +1,3 @@
-## English
-
-# v3.4.2 (2026-12-01)
-
-## Highlights
-Hardens single-pass URL normalization across the Userscript fetch fallback path and aligns `SECURITY.md`, `SECURITY.ko.md`, and skill documentation with the active `3.4.x` release line (`Extenra >= 3.7.0`).
-
-## What's Changed
-
-### Security
-- Enforced single-pass normalized URL strings on the non-HTTPS Userscript fetch fallback path so all transport paths consume the same validated URL string.
-
-### Documentation
-- Updated `SECURITY.md` and `SECURITY.ko.md` supported version tables and scope to the active `3.4.x` line (`Extenra >= 3.7.0`).
-- Updated `skills/ko-thought-translator/SKILL.md` to match the current release metadata, `Extenra >= 3.7.0` requirement, and trusted auto-update workflow.
-
-### Testing
-- Expanded automated unit tests to verify single-pass URL normalization on the Userscript fallback path, exact header sanitization behavior across host fetch routes, and continuous drift checks for `SECURITY.md`, `SECURITY.ko.md`, and `SKILL.md`.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.7.0` (`AddonManifest.v3`)
-- **Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.4.1...v3.4.2
-
----
-
-## 한국어
-
 # v3.4.2 (2026-12-01)
 
 ## 핵심 변경사항

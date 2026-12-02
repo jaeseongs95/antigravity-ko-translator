@@ -1,31 +1,3 @@
-## English
-
-# v3.2.10 (2026-11-30)
-
-This security hardening release strengthens Cloud API endpoint isolation, DOM restoration safety, host network boundary enforcement, Userscript redirect handling, and build pipeline integrity. All users on versions prior to `v3.2.10` are advised to upgrade.
-
-## Highlights
-- Bound official Cloud API provider presets and their isolated credentials strictly to each vendor's official HTTPS endpoints, with automatic endpoint resets when switching providers.
-- Isolated UI attribute restoration state inside private in-memory references rather than reading serialized metadata back from shared DOM attributes.
-- Enforced fail-closed host network routing, strict Userscript redirect handling, tighter internal network address filtering, and pinned CI workflow dependencies.
-
-## What's Changed
-
-### Security
-- Bound official first-party Cloud API provider presets and vault-backed credentials strictly to their official HTTPS domains, automatically resetting endpoint fields when switching presets and blocking automatic model queries on mismatched endpoints.
-- Replaced DOM-stored attribute restoration metadata with private in-memory element tracking restricted to a strict allowlist of display attributes and host-permitted elements.
-- Enforced fail-closed network routing when managed by the Extenra host so denied or unapproved endpoints never fall back to direct browser requests, and prevented custom provider headers from overriding JSON request content types.
-- Enforced strict no-redirect handling on Userscript cross-origin requests so redirected responses are rejected when redirects are disallowed.
-- Reserved all built-in translation engine identifiers against custom provider collisions, tightened local/internal network address validation, and pinned CI workflow permissions and action revisions.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.9...v3.2.10`
-
----
-
-## 한국어
-
 # v3.2.10 (2026-11-30)
 
 외부 Cloud API 엔드포인트·자격증명 격리, DOM 속성 복원 안전성, 호스트 네트워크 경계 통제, Userscript 리다이렉트 처리 및 빌드 파이프라인 무결성을 강화한 보안 하드닝 릴리즈입니다. `v3.2.10` 미만 버전을 사용 중인 모든 사용자에게 업그레이드를 권장합니다.

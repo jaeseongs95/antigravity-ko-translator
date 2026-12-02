@@ -1,33 +1,3 @@
-## English
-
-# v3.9.0 (2026-12-02)
-
-## Highlights
-Aligns `antigravity-ko-translator` with **[Extenra `v3.9.2`](https://github.com/jaeseongs95/extenra/releases/tag/v3.9.2)** (`AddonManifest.v3`), raising the minimum host baseline to `Extenra >= 3.9.2`, pinning CI verification to Extenra `v3.9.2`, strengthening release path confinement parity, and verifying both Desktop and Remote Web bundles against the updated `@extenra/sdk` static analyzer and test host.
-
-## Upgrading & Breaking Changes
-- **Minimum Extenra Host Version Raised (`3.9.0` → `3.9.2`)**: Upgrade Extenra via `addon-host --upgrade` (and rebuild connected Remote Web bundles via `addon-host --build-remote`) before installing or updating to `v3.9.0`.
-
-## What's Changed
-
-### Changed
-- **Extenra `v3.9.2` Host Compatibility**: Raised `compatibility.minHostVersion` in `addon-manifest.v3.json` and `host/cli.js` to `3.9.2`, and updated `README`, `SECURITY`, `SKILL.md`, and `docs/` to the `3.9.x` / `Extenra >= 3.9.2` baseline.
-- **CI SDK Pinning**: Updated the sibling `jaeseongs95/extenra` checkout in `.github/workflows/ci.yml` to Extenra `v3.9.2` (`d9be4c85181cdb2ca4bc0aa72efd04e6835b6098`).
-
-### Security
-- **Path Normalization Parity**: Aligned local release packaging path validation with Extenra `v3.9.2` Win32 normalized network-share checks.
-
-### Testing
-- Verified `dist/renderer.js` and the generated Remote Web Userscript against the updated Extenra `v3.9.2` `@extenra/sdk` static AST analyzer (`0` violations) and `createTestHost({ initialPortAllocations })` frozen port-result and Remote Web port-listing parity across Desktop and Remote Web.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.9.2` (`AddonManifest.v3`)
-- **Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.8.0...v3.9.0
-
----
-
-## 한국어
-
 # v3.9.0 (2026-12-02)
 
 ## 핵심 변경사항

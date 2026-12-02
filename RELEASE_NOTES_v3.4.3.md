@@ -1,30 +1,3 @@
-## English
-
-# v3.4.3 (2026-12-01)
-
-## Highlights
-Hardens release packaging and Userscript build path validation, standardizes cross-OS deterministic archive headers, and expands automated documentation hygiene checks to bundled skill documentation.
-
-## What's Changed
-
-### Security
-- Enforced strict local filesystem path validation and boundary checks across release packaging and Userscript build workflows before creating output directories or writing generated release assets.
-
-### Changed
-- Standardized archive compression metadata headers so generated `.tar.gz` release archives are byte-for-byte reproducible across Windows, macOS, and Linux builds.
-- Cleaned up bundled skill documentation metadata to conform to public release hygiene standards.
-
-### Testing
-- Added automated regression tests covering safe output directory/file boundaries, cross-OS deterministic archive headers, and public hygiene verification for bundled skill documentation.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.7.0` (`AddonManifest.v3`)
-- **Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.4.2...v3.4.3
-
----
-
-## 한국어
-
 # v3.4.3 (2026-12-01)
 
 ## 핵심 변경사항

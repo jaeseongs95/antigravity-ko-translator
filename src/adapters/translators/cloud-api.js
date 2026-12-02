@@ -413,7 +413,18 @@ function extractCloudApiResponseText(protocol, data) {
   return '';
 }
 
-async function extractCloudApiErrorDetail(res) {
+function redactSensitiveText(text, hostRedactFn = null) {
+  const base = String(text == null ? '' : text).replace(REDACT_SECRET_RE, '[REDACTED]');
+  if (!base || typeof hostRedactFn !== 'function') return base;
+  try {
+    const out = hostRedactFn(base);
+    return typeof out === 'string' ? out : base;
+  } catch (_err) {
+    return base;
+  }
+}
+
+async function extractCloudApiErrorDetail(res, hostRedactFn = null) {
   if (!res || typeof res.text !== 'function') return '';
   let rawText = '';
   try {
@@ -437,11 +448,12 @@ async function extractCloudApiErrorDetail(res) {
   } catch (_jsonErr) {
     detail = rawText;
   }
-  const cleaned = String(detail || '')
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .replace(REDACT_SECRET_RE, '[REDACTED]')
-    .trim();
+  const cleaned = redactSensitiveText(
+    String(detail || '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s{2,}/g, ' '),
+    hostRedactFn
+  ).trim();
   if (!cleaned) return '';
   return cleaned.length > 160 ? `${cleaned.slice(0, 157)}...` : cleaned;
 }
@@ -940,6 +952,7 @@ module.exports = {
   buildCloudApiRequest,
   parseCloudApiModelsResponse,
   extractCloudApiResponseText,
+  redactSensitiveText,
   extractCloudApiErrorDetail,
   isTemperatureUnsupportedError,
   formatCloudApiError,

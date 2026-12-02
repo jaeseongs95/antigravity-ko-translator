@@ -35,8 +35,25 @@ const {
   validateCloudApiConfig,
   fetchCloudApiModels,
   probeCloudApiConnection,
+  redactSensitiveText,
 } = require('../translators/cloud-api');
-const { extractV3Context } = require('./host-capability-adapter');
+const {
+  extractV3Context,
+  createThemeFacade,
+  createFilesFacade,
+  createUiFeedbackFacade,
+  createSecurityFacade,
+  createRemoteBridgeFacade,
+  createExternalNavFacade,
+  createClipboardFacade,
+  readHostLayoutMode,
+} = require('./host-capability-adapter');
+const {
+  SETTINGS_BACKUP_MAX_BYTES,
+  SETTINGS_BACKUP_FILENAME,
+  buildExportableSettingsPayload,
+  parseAndValidateImportedSettingsJson,
+} = require('./settings-backup');
 
 const STATUSBAR_ADDON_ID = 'ko-translator';
 const QUICK_SETTINGS_MODAL_SLOT_ID = 'ko-translator.quick-settings-modal';
@@ -51,7 +68,7 @@ const MODAL_CSS = `
 :host {
   all: initial;
   font-family: var(--ag-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif);
-  color-scheme: dark;
+  color-scheme: var(--ko-qs-color-scheme, dark);
 }
 .ko-qs-card {
   box-sizing: border-box;
@@ -608,6 +625,123 @@ const MODAL_CSS = `
 .ko-qs-update-sub[hidden] {
   display: none;
 }
+.ko-qs-backup-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ag-border, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.02);
+}
+.ko-qs-backup-bar[hidden] {
+  display: none;
+}
+.ko-qs-backup-label {
+  font-size: 11.5px;
+  color: var(--ag-text-muted, #97a3b8);
+  flex: 1 1 160px;
+  word-break: keep-all;
+}
+.ko-qs-bridge-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ag-border, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.02);
+}
+.ko-qs-bridge-bar[hidden] {
+  display: none;
+}
+.ko-qs-bridge-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ag-text-muted, #aeb9cc);
+  flex: 1 1 170px;
+  word-break: keep-all;
+}
+.ko-qs-bridge-status[data-state="connected"] {
+  color: #7ee2a8;
+}
+.ko-qs-bridge-status[data-state="disconnected"] {
+  color: #fbbf24;
+}
+.ko-qs-card[data-layout="mobile"] .ko-qs-body,
+.ko-qs-card[data-layout="compact"] .ko-qs-body {
+  padding: 12px;
+  gap: 10px;
+}
+.ko-qs-card[data-layout="mobile"] .ko-qs-actions-bar,
+.ko-qs-card[data-layout="mobile"] .ko-qs-backup-bar,
+.ko-qs-card[data-layout="mobile"] .ko-qs-update-bar,
+.ko-qs-card[data-layout="mobile"] .ko-qs-bridge-bar {
+  flex-direction: column;
+  align-items: stretch;
+}
+.ko-qs-card[data-layout="mobile"] .ko-qs-btn-group {
+  width: 100%;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.ko-qs-card[data-theme="light"] {
+  color-scheme: light;
+  background: var(--ag-surface, #ffffff);
+  color: var(--ag-text, #111827);
+  border-color: var(--ag-border, rgba(15, 23, 42, 0.14));
+  box-shadow: var(--ag-shadow, 0 18px 44px rgba(15, 23, 42, 0.16));
+}
+.ko-qs-card[data-theme="light"][data-embedded="true"] {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-header,
+.ko-qs-card[data-theme="light"] .ko-qs-footer,
+.ko-qs-card[data-theme="light"] .ko-qs-actions-bar,
+.ko-qs-card[data-theme="light"] .ko-qs-update-bar,
+.ko-qs-card[data-theme="light"] .ko-qs-backup-bar,
+.ko-qs-card[data-theme="light"] .ko-qs-bridge-bar {
+  background: var(--ag-surface-2, rgba(15, 23, 42, 0.03));
+  border-color: var(--ag-border, rgba(15, 23, 42, 0.12));
+}
+.ko-qs-card[data-theme="light"] .ko-qs-bridge-status[data-state="connected"] {
+  color: #15803d;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-bridge-status[data-state="disconnected"] {
+  color: #b45309;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-badge {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.3);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-badge[data-state="error"] {
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+  border-color: rgba(220, 38, 38, 0.35);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-feedback[data-kind="ok"],
+.ko-qs-card[data-theme="light"] .ko-qs-test-result[data-kind="ok"],
+.ko-qs-card[data-theme="light"] .ko-qs-update-status[data-kind="ok"] {
+  color: #15803d;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-feedback[data-kind="err"],
+.ko-qs-card[data-theme="light"] .ko-qs-test-result[data-kind="err"],
+.ko-qs-card[data-theme="light"] .ko-qs-update-status[data-kind="err"] {
+  color: #b91c1c;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-update-status[data-kind="info"] {
+  color: #1d4ed8;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-update-status[data-kind="warn"] {
+  color: #b45309;
+}
 `;
 
 function isTranslationActiveStatus(status) {
@@ -685,25 +819,170 @@ function formatUpdateErrorMessage(reason) {
   return `업데이트 실패 (${code})`;
 }
 
+function formatImportErrorMessage(reason) {
+  const code = String(reason || 'ERR_SETTINGS_IMPORT_FAILED');
+  if (code === 'ERR_SETTINGS_IMPORT_EMPTY') return '가져온 설정 파일이 비어 있습니다.';
+  if (code === 'ERR_SETTINGS_IMPORT_TOO_LARGE') return '설정 파일 크기가 허용 한도(64KB)를 초과했습니다.';
+  if (code === 'ERR_SETTINGS_IMPORT_INVALID_JSON') return '올바른 JSON 형식의 설정 파일이 아닙니다.';
+  if (code === 'ERR_UNSAFE_JSON_PROTO_KEY') return '허용되지 않는 JSON 키가 포함되어 가져오기가 차단되었습니다.';
+  if (code === 'UNSUPPORTED_SETTINGS_SCHEMA_VERSION') return '지원하지 않는 설정 스키마 버전입니다(schemaVersion: 1만 지원).';
+  if (code === 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG') {
+    return '보안상 평문 API 키가 포함된 파일은 가져올 수 없습니다. API 키 필드를 제거해 주세요.';
+  }
+  if (code === 'FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL') {
+    return '로컬 LLM 주소에 비밀 쿼리 파라미터가 포함되어 가져오기가 차단되었습니다.';
+  }
+  if (code === 'ERR_CLOUD_API_HTTPS_REQUIRED') return '외부 API 주소는 공개 HTTPS 엔드포인트만 허용됩니다.';
+  if (code === 'ERR_CLOUD_API_HOST_MISMATCH' || code === 'ERR_CLOUD_API_PRESET_HOST_MISMATCH') {
+    return '공식 외부 API 프리셋 주소가 공식 호스트명과 일치하지 않습니다.';
+  }
+  if (code === 'TOO_MANY_CUSTOM_PROVIDERS') return '사용자 정의 프로바이더는 최대 16개까지 가져올 수 있습니다.';
+  if (code.startsWith('DUPLICATE_CUSTOM_PROVIDER_ID:')) return '중복된 사용자 정의 프로바이더 ID가 포함되어 있습니다.';
+  if (code.startsWith('INVALID_BOOLEAN_SETTING:')) return '설정 스위치 값이 올바른 불리언(true/false) 형식이 아닙니다.';
+  if (code.startsWith('INVALID_PROVIDER_ID:')) return '알 수 없거나 지원하지 않는 번역 프로바이더 ID입니다.';
+  return `설정 가져오기 실패 (${code})`;
+}
+
+function resolveThemeFacade(hostCapability, v3Ctx) {
+  if (
+    hostCapability &&
+    hostCapability.theme &&
+    typeof hostCapability.theme.available === 'boolean' &&
+    typeof hostCapability.theme.getMode === 'function'
+  ) {
+    return hostCapability.theme;
+  }
+  return createThemeFacade(v3Ctx || hostCapability);
+}
+
+function resolveFilesFacade(hostCapability, v3Ctx) {
+  if (
+    hostCapability &&
+    hostCapability.files &&
+    typeof hostCapability.files.available === 'boolean' &&
+    typeof hostCapability.files.exportText === 'function'
+  ) {
+    return hostCapability.files;
+  }
+  return createFilesFacade(v3Ctx || hostCapability);
+}
+
+function resolveUiFeedbackFacade(hostCapability, v3Ctx) {
+  if (
+    hostCapability &&
+    hostCapability.uiFeedback &&
+    typeof hostCapability.uiFeedback.hasToast === 'boolean' &&
+    typeof hostCapability.uiFeedback.showToast === 'function'
+  ) {
+    return hostCapability.uiFeedback;
+  }
+  return createUiFeedbackFacade(v3Ctx || hostCapability);
+}
+
+function resolveSecurityFacade(hostCapability, v3Ctx) {
+  if (
+    hostCapability &&
+    hostCapability.security &&
+    typeof hostCapability.security.available === 'boolean' &&
+    typeof hostCapability.security.redactText === 'function'
+  ) {
+    return hostCapability.security;
+  }
+  return createSecurityFacade(v3Ctx || hostCapability);
+}
+
+function resolveRemoteBridgeFacade(hostCapability, v3Ctx) {
+  if (
+    hostCapability &&
+    hostCapability.remoteBridge &&
+    typeof hostCapability.remoteBridge.available === 'boolean' &&
+    typeof hostCapability.remoteBridge.getState === 'function'
+  ) {
+    return hostCapability.remoteBridge;
+  }
+  return createRemoteBridgeFacade(v3Ctx || hostCapability);
+}
+
+function resolveExternalNavFacade(hostCapability, v3Ctx) {
+  if (
+    hostCapability &&
+    hostCapability.externalNav &&
+    typeof hostCapability.externalNav.available === 'boolean' &&
+    typeof hostCapability.externalNav.openExternal === 'function'
+  ) {
+    return hostCapability.externalNav;
+  }
+  return createExternalNavFacade(v3Ctx || hostCapability);
+}
+
+function resolveClipboardFacade(hostCapability, v3Ctx) {
+  if (
+    hostCapability &&
+    hostCapability.clipboard &&
+    typeof hostCapability.clipboard.available === 'boolean' &&
+    typeof hostCapability.clipboard.writeText === 'function'
+  ) {
+    return hostCapability.clipboard;
+  }
+  return createClipboardFacade(v3Ctx || hostCapability);
+}
+
+function resolveLayoutMode(hostCapability, v3Ctx) {
+  if (hostCapability && typeof hostCapability.getLayoutMode === 'function') {
+    try {
+      const m = hostCapability.getLayoutMode();
+      return m === 'mobile' || m === 'compact' ? m : 'desktop';
+    } catch (_err) {
+      return 'desktop';
+    }
+  }
+  return readHostLayoutMode(v3Ctx || hostCapability);
+}
+
+function buildRedactedDiagnosticsText(status, hostCapability, layoutMode, redactFn) {
+  const safeStatus = status && typeof status === 'object' ? status : {};
+  const payload = {
+    pluginId: 'ko-thought-translator',
+    version: safeStatus.version || (hostCapability && hostCapability.version) || 'unknown',
+    surface: (hostCapability && hostCapability.surface) || safeStatus.hostId || 'unknown',
+    hostVersion: (hostCapability && hostCapability.hostVersion) || null,
+    layoutMode: layoutMode || 'desktop',
+    enabled: Boolean(safeStatus.enabled),
+    provider: safeStatus.provider || null,
+    translateThinking: Boolean(safeStatus.translateThinking),
+    showThinking: Boolean(safeStatus.showThinking),
+    translateStaticUi: Boolean(safeStatus.translateStaticUi),
+    cacheSize: Number(safeStatus.cacheSize) || 0,
+    lastError: safeStatus.lastError ? redactFn(safeStatus.lastError) : null,
+  };
+  return redactFn(JSON.stringify(payload, null, 2));
+}
+
 function resolveUpdatesFacade(hostCapability, v3Ctx) {
-  if (hostCapability && hostCapability.updates && typeof hostCapability.updates === 'object') {
+  if (
+    hostCapability &&
+    hostCapability.updates &&
+    typeof hostCapability.updates === 'object' &&
+    typeof hostCapability.updates.available === 'boolean'
+  ) {
     return hostCapability.updates;
   }
-  if (v3Ctx && v3Ctx.updates && typeof v3Ctx.updates.getStatus === 'function') {
+  const u = (v3Ctx && v3Ctx.updates) || (hostCapability && hostCapability.updates);
+  if (u && typeof u.getStatus === 'function') {
     return {
       available: true,
-      getStatus: () => Promise.resolve().then(() => v3Ctx.updates.getStatus()),
+      getStatus: () => Promise.resolve().then(() => u.getStatus()),
       check: () =>
-        typeof v3Ctx.updates.check === 'function'
-          ? Promise.resolve().then(() => v3Ctx.updates.check())
+        typeof u.check === 'function'
+          ? Promise.resolve().then(() => u.check())
           : Promise.resolve({ ok: false, supported: false, updateAvailable: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
       requestUpdate: () =>
-        typeof v3Ctx.updates.requestUpdate === 'function'
-          ? Promise.resolve().then(() => v3Ctx.updates.requestUpdate())
+        typeof u.requestUpdate === 'function'
+          ? Promise.resolve().then(() => u.requestUpdate())
           : Promise.resolve({ ok: false, supported: false, applied: false, reason: 'ERR_UPDATE_UNAVAILABLE' }),
       onStatusChange: (cb) =>
-        typeof v3Ctx.updates.onStatusChange === 'function' && typeof cb === 'function'
-          ? v3Ctx.updates.onStatusChange(cb)
+        typeof u.onStatusChange === 'function' && typeof cb === 'function'
+          ? u.onStatusChange(cb)
           : () => {},
     };
   }
@@ -755,7 +1034,16 @@ function summarizePluginUpdateInfo(info, fallbackVersion) {
   };
 }
 
-function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCardClosed, activeCardCleanups }) {
+function wireUpdatesBar({
+  targetDoc,
+  body,
+  updatesFacade,
+  externalNavFacade = null,
+  uiFeedback = null,
+  currentVersion,
+  isCardClosed,
+  activeCardCleanups,
+}) {
   const updateBar = targetDoc.createElement('div');
   updateBar.className = 'ko-qs-update-bar';
   updateBar.setAttribute('data-testid', 'ko-qs-update-bar');
@@ -777,6 +1065,12 @@ function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCard
 
   const btnGroup = targetDoc.createElement('div');
   btnGroup.className = 'ko-qs-btn-group';
+  const releaseBtn = targetDoc.createElement('button');
+  releaseBtn.type = 'button';
+  releaseBtn.className = 'ko-qs-btn';
+  releaseBtn.setAttribute('data-testid', 'ko-qs-update-release');
+  releaseBtn.textContent = '릴리즈 보기';
+  releaseBtn.hidden = true;
   const checkBtn = targetDoc.createElement('button');
   checkBtn.type = 'button';
   checkBtn.className = 'ko-qs-btn';
@@ -789,6 +1083,7 @@ function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCard
   applyBtn.textContent = '업데이트 적용';
   applyBtn.hidden = true;
 
+  btnGroup.appendChild(releaseBtn);
   btnGroup.appendChild(checkBtn);
   btnGroup.appendChild(applyBtn);
   updateBar.appendChild(metaCol);
@@ -801,6 +1096,7 @@ function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCard
 
   let busy = false;
   let lastInfo = null;
+  let activeReleaseUrl = null;
 
   function renderHostHint(hostInfo) {
     if (hostInfo && hostInfo.restartRequired) {
@@ -830,8 +1126,28 @@ function wireUpdatesBar({ targetDoc, body, updatesFacade, currentVersion, isCard
     statusEl.textContent = view.text;
     statusEl.setAttribute('data-kind', view.kind);
     applyBtn.hidden = !view.showApply;
+    const rawRelUrl = typeof info.releaseUrl === 'string' ? info.releaseUrl.trim() : '';
+    activeReleaseUrl = /^https:\/\//i.test(rawRelUrl) ? rawRelUrl : null;
+    releaseBtn.hidden = !(activeReleaseUrl && externalNavFacade && externalNavFacade.available);
     renderHostHint(info.host || null);
   }
+
+  releaseBtn.addEventListener('click', async () => {
+    if (!activeReleaseUrl || !externalNavFacade || !externalNavFacade.available) return;
+    releaseBtn.disabled = true;
+    try {
+      const res = await externalNavFacade.openExternal(activeReleaseUrl);
+      if (isCardClosed()) return;
+      if ((!res || res.ok !== true) && uiFeedback && typeof uiFeedback.showToast === 'function') {
+        uiFeedback.showToast({
+          message: `릴리즈 페이지를 열지 못했습니다 (${(res && res.reason) || 'ERR_OPEN_EXTERNAL_FAILED'})`,
+          variant: 'error',
+        });
+      }
+    } finally {
+      releaseBtn.disabled = false;
+    }
+  });
 
   checkBtn.addEventListener('click', async () => {
     if (busy || isCardClosed()) return;
@@ -1085,6 +1401,33 @@ function createQuickSettingsUi({
     };
   }
 
+  const uiFeedback = resolveUiFeedbackFacade(hostCapability, v3Ctx);
+  const securityFacade = resolveSecurityFacade(hostCapability, v3Ctx);
+  const themeFacade = resolveThemeFacade(hostCapability, v3Ctx);
+  const filesFacade = resolveFilesFacade(hostCapability, v3Ctx);
+  const remoteBridgeFacade = resolveRemoteBridgeFacade(hostCapability, v3Ctx);
+  const externalNavFacade = resolveExternalNavFacade(hostCapability, v3Ctx);
+  const clipboardFacade = resolveClipboardFacade(hostCapability, v3Ctx);
+
+  function createSafeStyleElement(cssText) {
+    if (hostCapability && typeof hostCapability.createStyleElementSafe === 'function') {
+      const safeEl = hostCapability.createStyleElementSafe(cssText);
+      if (safeEl) return safeEl;
+    } else if (v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.createStyleElementSafe === 'function') {
+      try {
+        const safeEl = v3Ctx.ui.createStyleElementSafe(String(cssText || ''));
+        if (safeEl) return safeEl;
+      } catch (_err) {}
+    }
+    const el = targetDoc.createElement('style');
+    el.textContent = String(cssText || '');
+    return el;
+  }
+
+  function redactUiText(raw) {
+    return redactSensitiveText(raw, securityFacade.available ? securityFacade.redactText : null);
+  }
+
   function getToggleEngineCommandLabel() {
     try {
       const cfg = translator.getConfigSnapshot();
@@ -1246,7 +1589,15 @@ function createQuickSettingsUi({
       }
       const res = await translator.saveSettings(patch);
       if (!res || res.ok !== true) {
-        openModal({ initialError: formatErrorMessage(res && res.reason) });
+        const errMsg = redactUiText(formatErrorMessage(res && res.reason));
+        uiFeedback.showToast({ message: errMsg, variant: 'error' });
+        openModal({ initialError: errMsg });
+      } else {
+        uiFeedback.showToast({
+          message: nextProvider === 'local-llm' ? '번역 엔진 전환: 로컬 LLM' : '번역 엔진 전환: 구글 번역',
+          variant: 'info',
+          durationMs: 2200,
+        });
       }
       return res;
     } finally {
@@ -1401,20 +1752,52 @@ function createQuickSettingsUi({
 
   function mountSettingsCard(mountRoot, { embedded = false, onClose = () => closeModal(), initialError = null } = {}) {
     cleanupActiveCard();
-    const styleEl = targetDoc.createElement('style');
-    styleEl.textContent = MODAL_CSS;
+    let cardClosed = false;
+    activeCardCleanups.push(() => {
+      cardClosed = true;
+    });
+    const tokenStyleEl = createSafeStyleElement('');
+    tokenStyleEl.setAttribute('data-ko-theme-tokens', '1');
+    const styleEl = createSafeStyleElement(MODAL_CSS);
+    mountRoot.appendChild(tokenStyleEl);
     mountRoot.appendChild(styleEl);
 
     const cfg = translator.getConfigSnapshot();
     const status = translator.getStatus();
     let selectedProvider = cfg.provider || 'google-translate';
     let saving = false;
+    const layoutMode = resolveLayoutMode(hostCapability, v3Ctx);
 
     const card = targetDoc.createElement('div');
     card.className = 'ko-qs-card';
     card.setAttribute('data-testid', 'ko-qs-card');
+    card.setAttribute('data-layout', layoutMode);
     if (embedded) {
       card.setAttribute('data-embedded', 'true');
+    }
+
+    function applyThemeToCard(mode, tokenCss = null) {
+      const safeMode = mode === 'light' ? 'light' : 'dark';
+      card.setAttribute('data-theme', safeMode);
+      if (mountRoot && mountRoot.style && typeof mountRoot.style.setProperty === 'function') {
+        try {
+          mountRoot.style.setProperty('--ko-qs-color-scheme', safeMode);
+        } catch (_err) {}
+      }
+      const nextTokenCss = typeof tokenCss === 'string' ? tokenCss : themeFacade.getTokenCss();
+      if (nextTokenCss) {
+        tokenStyleEl.textContent = nextTokenCss;
+      }
+    }
+    applyThemeToCard(themeFacade.getMode(), themeFacade.getTokenCss());
+    if (themeFacade.available) {
+      const unsubTheme = themeFacade.onDidChange((snap) => {
+        if (disposed) return;
+        applyThemeToCard(snap && snap.mode === 'light' ? 'light' : 'dark', themeFacade.getTokenCss());
+      });
+      if (typeof unsubTheme === 'function') {
+        activeCardCleanups.push(unsubTheme);
+      }
     }
 
     const badgeEl = targetDoc.createElement('span');
@@ -1477,6 +1860,64 @@ function createQuickSettingsUi({
     banner.appendChild(bannerText);
     banner.appendChild(recoverBtn);
     body.appendChild(banner);
+
+    // Remote Host Bridge Status Bar (`ctx.env.getRemoteBridgeState` / `onRemoteBridgeChange` + `ctx.ui.openHostBridgeDialog`)
+    const bridgeBar = targetDoc.createElement('div');
+    bridgeBar.className = 'ko-qs-bridge-bar';
+    bridgeBar.setAttribute('data-testid', 'ko-qs-bridge-bar');
+    bridgeBar.hidden = true;
+    const bridgeStatusEl = targetDoc.createElement('span');
+    bridgeStatusEl.className = 'ko-qs-bridge-status';
+    bridgeStatusEl.setAttribute('role', 'status');
+    bridgeStatusEl.setAttribute('aria-live', 'polite');
+    bridgeStatusEl.setAttribute('data-testid', 'ko-qs-bridge-status');
+    const bridgeConnectBtn = targetDoc.createElement('button');
+    bridgeConnectBtn.type = 'button';
+    bridgeConnectBtn.className = 'ko-qs-btn';
+    bridgeConnectBtn.setAttribute('data-testid', 'ko-qs-bridge-connect');
+    bridgeConnectBtn.textContent = '브리지 연결';
+    bridgeConnectBtn.hidden = true;
+    bridgeBar.appendChild(bridgeStatusEl);
+    bridgeBar.appendChild(bridgeConnectBtn);
+    body.appendChild(bridgeBar);
+
+    const isRemoteSurface =
+      (hostCapability && hostCapability.surface === 'remote-web') ||
+      (v3Ctx && v3Ctx.env && v3Ctx.env.surface === 'remote-web');
+    function renderRemoteBridgeState(bridgeState) {
+      if (!bridgeState || (!bridgeState.available && !isRemoteSurface)) {
+        bridgeBar.hidden = true;
+        return;
+      }
+      bridgeBar.hidden = false;
+      if (bridgeState.connected) {
+        bridgeStatusEl.textContent = '원격 호스트 브리지 연결됨 · 로컬 LLM·시크릿 연동 활성';
+        bridgeStatusEl.setAttribute('data-state', 'connected');
+        bridgeConnectBtn.hidden = true;
+      } else {
+        bridgeStatusEl.textContent = '원격 호스트 브리지 미연결 · 로컬 LLM/시크릿 사용 시 연결 필요';
+        bridgeStatusEl.setAttribute('data-state', 'disconnected');
+        bridgeConnectBtn.hidden = !remoteBridgeFacade.canOpenDialog;
+      }
+    }
+    if (remoteBridgeFacade.available) {
+      renderRemoteBridgeState(remoteBridgeFacade.getState());
+      const unsubBridge = remoteBridgeFacade.onChange((nextState) => {
+        if (disposed || cardClosed) return;
+        renderRemoteBridgeState(nextState);
+      });
+      if (typeof unsubBridge === 'function') {
+        activeCardCleanups.push(unsubBridge);
+      }
+    }
+    bridgeConnectBtn.addEventListener('click', () => {
+      const res = remoteBridgeFacade.openDialog();
+      if (!res || res.ok !== true) {
+        const msg = `호스트 브리지 창을 열지 못했습니다 (${(res && res.reason) || 'ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE'})`;
+        setFeedback(msg, 'err');
+        uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+      }
+    });
 
     // Engine selector
     const engineWrap = targetDoc.createElement('div');
@@ -2015,7 +2456,7 @@ function createQuickSettingsUi({
           return true;
         }
         if (!silent) {
-          cloudTestResultEl.textContent = `모델 목록 불러오기 실패 (${res.reason || `HTTP ${res.status}`})`;
+          cloudTestResultEl.textContent = redactUiText(`모델 목록 불러오기 실패 (${res.reason || `HTTP ${res.status}`})`);
           cloudTestResultEl.setAttribute('data-kind', 'err');
         }
         return false;
@@ -2187,15 +2628,50 @@ function createQuickSettingsUi({
     actionsBar.appendChild(actionBtns);
     body.appendChild(actionsBar);
 
-    let cardClosed = false;
-    activeCardCleanups.push(() => {
-      cardClosed = true;
-    });
+    // Settings Backup & Diagnostics Bar (Extenra `ctx.files` + `ctx.clipboard`)
+    const backupBar = targetDoc.createElement('div');
+    backupBar.className = 'ko-qs-backup-bar';
+    backupBar.setAttribute('data-testid', 'ko-qs-backup-bar');
+    backupBar.hidden = !(filesFacade.available || clipboardFacade.available);
+    const backupLabelEl = targetDoc.createElement('span');
+    backupLabelEl.className = 'ko-qs-backup-label';
+    backupLabelEl.textContent = filesFacade.available
+      ? '설정 백업 · API 키는 보안상 제외됩니다'
+      : '진단 정보 · 민감 정보는 자동 마스킹됩니다';
+    const backupBtns = targetDoc.createElement('div');
+    backupBtns.className = 'ko-qs-btn-group';
+    const exportBtn = targetDoc.createElement('button');
+    exportBtn.type = 'button';
+    exportBtn.className = 'ko-qs-btn';
+    exportBtn.setAttribute('data-testid', 'ko-qs-export-settings');
+    exportBtn.textContent = '설정 내보내기';
+    exportBtn.hidden = !filesFacade.available;
+    const importBtn = targetDoc.createElement('button');
+    importBtn.type = 'button';
+    importBtn.className = 'ko-qs-btn';
+    importBtn.setAttribute('data-testid', 'ko-qs-import-settings');
+    importBtn.textContent = '설정 가져오기';
+    importBtn.hidden = !filesFacade.available;
+    const copyDiagBtn = targetDoc.createElement('button');
+    copyDiagBtn.type = 'button';
+    copyDiagBtn.className = 'ko-qs-btn';
+    copyDiagBtn.setAttribute('data-testid', 'ko-qs-copy-diag');
+    copyDiagBtn.textContent = '진단 복사';
+    copyDiagBtn.hidden = !clipboardFacade.available;
+    backupBtns.appendChild(exportBtn);
+    backupBtns.appendChild(importBtn);
+    backupBtns.appendChild(copyDiagBtn);
+    backupBar.appendChild(backupLabelEl);
+    backupBar.appendChild(backupBtns);
+    body.appendChild(backupBar);
+
     const updatesFacade = resolveUpdatesFacade(hostCapability, v3Ctx);
     wireUpdatesBar({
       targetDoc,
       body,
       updatesFacade,
+      externalNavFacade,
+      uiFeedback,
       currentVersion: (status && status.version) || (hostCapability && hostCapability.version) || null,
       isCardClosed: () => disposed || cardClosed,
       activeCardCleanups,
@@ -2234,7 +2710,7 @@ function createQuickSettingsUi({
     mountRoot.appendChild(card);
 
     function setFeedback(message, kind = 'info') {
-      feedbackEl.textContent = String(message || '');
+      feedbackEl.textContent = redactUiText(message);
       feedbackEl.setAttribute('data-kind', kind);
     }
 
@@ -2358,6 +2834,11 @@ function createQuickSettingsUi({
         }
         banner.hidden = true;
         setFeedback('저장 및 적용 완료', 'ok');
+        uiFeedback.showToast({
+          message: resetToDefaults ? '설정을 안전한 기본값으로 복구했습니다.' : '한국어 번역 설정을 저장했습니다.',
+          variant: 'success',
+          durationMs: 2400,
+        });
         onClose();
       } finally {
         saving = false;
@@ -2407,7 +2888,7 @@ function createQuickSettingsUi({
           modelCount !== null ? `연결 성공 · 모델 ${modelCount}개 확인` : '연결 성공';
         testResultEl.setAttribute('data-kind', 'ok');
       } catch (err) {
-        testResultEl.textContent = `연결 실패 (${err && err.message ? err.message : String(err)})`;
+        testResultEl.textContent = redactUiText(`연결 실패 (${err && err.message ? err.message : String(err)})`);
         testResultEl.setAttribute('data-kind', 'err');
       } finally {
         reqCtrl.cleanup();
@@ -2459,11 +2940,11 @@ function createQuickSettingsUi({
           });
           if (probe.ok) {
             cloudTestResultEl.textContent = probe.sample
-              ? `연결 성공 · 응답: ${probe.sample}`
+              ? redactUiText(`연결 성공 · 응답: ${probe.sample}`)
               : '연결 성공';
             cloudTestResultEl.setAttribute('data-kind', 'ok');
           } else {
-            cloudTestResultEl.textContent = `연결 실패 (${probe.reason || `HTTP ${probe.status}`})`;
+            cloudTestResultEl.textContent = redactUiText(`연결 실패 (${probe.reason || `HTTP ${probe.status}`})`);
             cloudTestResultEl.setAttribute('data-kind', 'err');
           }
         } finally {
@@ -2474,12 +2955,157 @@ function createQuickSettingsUi({
       }
     }
 
+    async function handleExportSettings() {
+      if (!filesFacade.available) return;
+      exportBtn.disabled = true;
+      try {
+        const payload = buildExportableSettingsPayload(translator.getConfigSnapshot());
+        const res = await filesFacade.exportText({
+          filename: SETTINGS_BACKUP_FILENAME,
+          content: JSON.stringify(payload, null, 2) + '\n',
+          mimeType: 'application/json;charset=utf-8',
+        });
+        if (!res || res.ok !== true) {
+          const msg = `설정 내보내기 실패 (${(res && res.reason) || 'ERR_FILE_EXPORT_FAILED'})`;
+          setFeedback(msg, 'err');
+          uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+          return;
+        }
+        const okMsg = '설정을 JSON 파일로 내보냈습니다. (API 키 제외)';
+        setFeedback(okMsg, 'ok');
+        uiFeedback.showToast({ message: okMsg, variant: 'success', durationMs: 2600 });
+      } finally {
+        exportBtn.disabled = false;
+      }
+    }
+
+    async function handleImportSettings() {
+      if (!filesFacade.available || saving) return;
+      importBtn.disabled = true;
+      try {
+        const imported = await filesFacade.importText({
+          accept: '.json,application/json',
+          maxBytes: SETTINGS_BACKUP_MAX_BYTES,
+        });
+        if (disposed || cardClosed) return;
+        if (imported && imported.cancelled === true) {
+          setFeedback('설정 가져오기를 취소했습니다.', 'info');
+          return;
+        }
+        if (!imported || imported.ok !== true || typeof imported.text !== 'string') {
+          const msg = formatImportErrorMessage(imported && imported.reason);
+          setFeedback(msg, 'err');
+          uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+          return;
+        }
+        let validated;
+        try {
+          validated = parseAndValidateImportedSettingsJson(imported.text);
+        } catch (err) {
+          const msg = formatImportErrorMessage(err && err.message ? err.message : 'ERR_SETTINGS_IMPORT_FAILED');
+          setFeedback(msg, 'err');
+          uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+          return;
+        }
+        if (uiFeedback.hasConfirm) {
+          const fileNameLabel = typeof imported.name === 'string' && imported.name.trim() ? imported.name.trim() : SETTINGS_BACKUP_FILENAME;
+          const approved = await uiFeedback.confirm({
+            title: '설정 파일 가져오기',
+            message: `${fileNameLabel} 설정을 적용할까요? 기존 설정을 덮어씁니다.`,
+            details: [
+              `활성 번역 엔진: ${validated.provider}`,
+              `사용자 정의 프로바이더: ${validated.customProviders.length}개`,
+              '보안상 API 키는 가져오지 않으며 기존 시크릿 금고가 유지됩니다.',
+            ],
+            confirmLabel: '적용',
+            cancelLabel: '취소',
+          });
+          if (disposed || cardClosed) return;
+          if (!approved) {
+            setFeedback('설정 가져오기를 취소했습니다.', 'info');
+            return;
+          }
+        }
+        saving = true;
+        saveBtn.disabled = true;
+        try {
+          const saveRes = await translator.saveSettings(validated);
+          if (!saveRes || saveRes.ok !== true) {
+            const msg = formatErrorMessage(saveRes && saveRes.reason);
+            setFeedback(msg, 'err');
+            uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+            return;
+          }
+          banner.hidden = true;
+          const okMsg = '가져온 설정을 적용했습니다.';
+          setFeedback(okMsg, 'ok');
+          uiFeedback.showToast({ message: okMsg, variant: 'success', durationMs: 2600 });
+          onClose();
+        } finally {
+          saving = false;
+          saveBtn.disabled = false;
+        }
+      } finally {
+        importBtn.disabled = false;
+      }
+    }
+
+    async function handleRecoverWithConfirm() {
+      if (saving) return;
+      if (uiFeedback.hasConfirm) {
+        const approved = await uiFeedback.confirm({
+          title: '손상된 설정 복구',
+          message: '손상된 설정 파일을 안전한 기본값(구글 번역)으로 초기화할까요?',
+          variant: 'warning',
+          confirmLabel: '기본값으로 복구',
+          cancelLabel: '취소',
+        });
+        if (disposed || cardClosed) return;
+        if (!approved) {
+          setFeedback('설정 복구를 취소했습니다.', 'info');
+          return;
+        }
+      }
+      await handleSave({ resetToDefaults: true });
+    }
+
+    function runClearCacheNow() {
+      translator.retranslateNow(true);
+      const msg = '번역 캐시를 초기화했습니다.';
+      setFeedback(msg, 'ok');
+      uiFeedback.showToast({ message: msg, variant: 'info', durationMs: 2200 });
+    }
+
+    function handleClearCacheClick() {
+      const currentCacheSize = Number(translator.getStatus().cacheSize) || 0;
+      if (uiFeedback.hasConfirm && currentCacheSize > 0) {
+        void uiFeedback
+          .confirm({
+            title: '번역 캐시 초기화',
+            message: `저장된 번역 캐시 ${currentCacheSize}건을 모두 삭제하고 다시 번역할까요?`,
+            variant: 'warning',
+            confirmLabel: '초기화',
+            cancelLabel: '취소',
+          })
+          .then((approved) => {
+            if (disposed || cardClosed) return;
+            if (!approved) {
+              setFeedback('캐시 초기화를 취소했습니다.', 'info');
+              return;
+            }
+            runClearCacheNow();
+          });
+        return;
+      }
+      runClearCacheNow();
+    }
+
     cancelBtn.addEventListener('click', () => onClose());
     saveBtn.addEventListener('click', () => {
       void handleSave({ resetToDefaults: false });
     });
     recoverBtn.addEventListener('click', () => {
-      void handleSave({ resetToDefaults: true });
+      void handleRecoverWithConfirm();
     });
     testBtn.addEventListener('click', () => {
       void handleTestConnection();
@@ -2487,13 +3113,42 @@ function createQuickSettingsUi({
     cloudTestBtn.addEventListener('click', () => {
       void handleTestCloudConnection();
     });
+    async function handleCopyDiagnostics() {
+      if (!clipboardFacade.available) return;
+      copyDiagBtn.disabled = true;
+      try {
+        const text = buildRedactedDiagnosticsText(translator.getStatus(), hostCapability, layoutMode, redactUiText);
+        const res = await clipboardFacade.writeText(text);
+        if (disposed || cardClosed) return;
+        if (!res || res.ok !== true) {
+          const msg = `진단 복사 실패 (${(res && res.reason) || 'ERR_CLIPBOARD_WRITE_FAILED'})`;
+          setFeedback(msg, 'err');
+          uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+          return;
+        }
+        const okMsg = '진단 정보를 클립보드에 복사했습니다.';
+        setFeedback(okMsg, 'ok');
+        uiFeedback.showToast({ message: okMsg, variant: 'success', durationMs: 2200 });
+      } finally {
+        copyDiagBtn.disabled = false;
+      }
+    }
+
+    exportBtn.addEventListener('click', () => {
+      void handleExportSettings();
+    });
+    importBtn.addEventListener('click', () => {
+      void handleImportSettings();
+    });
+    copyDiagBtn.addEventListener('click', () => {
+      void handleCopyDiagnostics();
+    });
     retranslateBtn.addEventListener('click', () => {
       translator.retranslateNow(false);
       setFeedback('현재 화면의 Thinking 블록을 다시 번역합니다.', 'ok');
     });
     clearCacheBtn.addEventListener('click', () => {
-      translator.retranslateNow(true);
-      setFeedback('번역 캐시를 초기화했습니다.', 'ok');
+      handleClearCacheClick();
     });
 
     // IME-safe Enter submit inside text inputs
@@ -2877,6 +3532,8 @@ module.exports = {
   deriveToggleSaveState,
   computeStatusbarMeta,
   buildProbeUrl,
+  formatErrorMessage,
+  formatImportErrorMessage,
   formatUpdateErrorMessage,
   summarizePluginUpdateInfo,
   createQuickSettingsUi,

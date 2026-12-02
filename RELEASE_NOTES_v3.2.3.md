@@ -1,34 +1,3 @@
-## English
-
-# v3.2.3 (2026-11-30)
-
-This release restores complete Userscript metadata headers for Remote Web distribution, completes version-metadata parity across all runtime modules, and enables full cross-platform Extenra SDK verification in CI.
-
-## Highlights
-- Added a reproducible Userscript build command (`npm run build:userscript`) that emits `@grant GM_xmlhttpRequest`, all 10 manifest `@connect` hosts, and automatic update URLs (`@updateURL` / `@downloadURL`).
-- Synchronized residual runtime fallback version metadata and expanded automated version-parity tests across package, manifest, CLI, runtime, and bundle outputs.
-- Enabled zero-skip Extenra SDK parity verification across Ubuntu and Windows CI.
-
-## What's Changed
-
-### Added
-- Added `npm run build:userscript` to generate deterministic `ko-thought-translator.user.js` and `ko-thought-translator.meta.js` release assets with full `@grant`, `@connect`, and auto-update headers, verified by an automated contract test.
-
-### Changed
-- Enabled sibling Extenra SDK checkout in CI so Desktop and Remote Web parity tests run with zero skipped tests on both Ubuntu and Windows.
-- Updated remaining legacy host naming comments to match `Extenra v3.3.0+` and `AddonManifest.v3`.
-
-### Fixed
-- Fixed a residual fallback version string in the host capability adapter so all package, manifest, CLI, runtime, and bundle version identifiers report `3.2.3` consistently.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.2...v3.2.3`
-
----
-
-## 한국어
-
 # v3.2.3 (2026-11-30)
 
 원격 웹 배포용 Userscript 메타데이터 헤더를 완전히 복원하고, 전 계층 버전 메타데이터 정합성과 2-OS Extenra SDK 무스킵 CI 검증을 확립한 릴리즈입니다.

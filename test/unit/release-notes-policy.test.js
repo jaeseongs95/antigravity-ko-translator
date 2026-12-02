@@ -36,18 +36,19 @@ const FORBIDDEN_DISCLOSURE_PATTERNS = [
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/,
 ];
 
-test('Release notes & template comply with bilingual EN/KO parity, Keep a Changelog 1.1.0 format, and strict security non-disclosure policy', () => {
+const HANGUL_RE = /[가-힣]/;
+const LANGUAGE_SWITCH_LINK_RE = /\[(?:English|한국어)\]\([^)]+\)/;
+
+test('Release notes & template comply with Korean-only policy, Keep a Changelog 1.1.0 format, and strict security non-disclosure hygiene', () => {
   const templatePath = path.join(REPO_ROOT, 'docs', 'templates', 'RELEASE_NOTES_TEMPLATE.md');
   const templateContent = fs.readFileSync(templatePath, 'utf8');
-  assert.match(templateContent, /^## English$/m);
-  assert.match(templateContent, /^## 한국어$/m);
+  assert.equal(/^## English$/m.test(templateContent), false, 'RELEASE_NOTES_TEMPLATE.md must be Korean-only (no "## English" section)');
+  assert.equal(/^## 한국어$/m.test(templateContent), false, 'RELEASE_NOTES_TEMPLATE.md must not wrap Korean body in "## 한국어"');
   assert.match(templateContent, /^# vX\.Y\.Z \(YYYY-MM-DD\)$/m);
-  assert.match(templateContent, /^## Highlights$/m);
   assert.match(templateContent, /^## 핵심 변경사항$/m);
-  assert.match(templateContent, /^## What's Changed$/m);
   assert.match(templateContent, /^## 상세 변경 내역$/m);
-  assert.match(templateContent, /Full Changelog/);
   assert.match(templateContent, /전체 변경 비교/);
+  assert.match(templateContent, HANGUL_RE);
   for (const re of FORBIDDEN_DISCLOSURE_PATTERNS) {
     assert.equal(re.test(templateContent), false, `Forbidden pattern ${re} found in RELEASE_NOTES_TEMPLATE.md`);
   }
@@ -63,27 +64,24 @@ test('Release notes & template comply with bilingual EN/KO parity, Keep a Change
     const verMatch = fileName.match(/^RELEASE_NOTES_(v\d+\.\d+\.\d+)\.md$/);
     const ver = verMatch[1];
 
-    assert.match(content, /^## English$/m, `${fileName} missing "## English" section`);
-    assert.match(content, /^## 한국어$/m, `${fileName} missing "## 한국어" section`);
+    assert.equal(/^## English$/m.test(content), false, `${fileName} must be Korean-only (forbidden "## English")`);
+    assert.equal(/^## 한국어$/m.test(content), false, `${fileName} must not wrap body in "## 한국어"`);
+    assert.match(content, HANGUL_RE, `${fileName} must contain Korean prose`);
     const dateHeadings = content.match(new RegExp(`^# ${ver.replaceAll('.', '\\.')} \\(\\d{4}-\\d{2}-\\d{2}\\)$`, 'gm')) || [];
-    assert.equal(dateHeadings.length, 2, `${fileName} must contain ISO 8601 dated "# ${ver} (YYYY-MM-DD)" in both EN and KO`);
-    assert.match(content, /^## Highlights$/m, `${fileName} missing "## Highlights"`);
+    assert.equal(dateHeadings.length, 1, `${fileName} must contain exactly one ISO 8601 dated "# ${ver} (YYYY-MM-DD)" heading`);
     assert.match(content, /^## 핵심 변경사항$/m, `${fileName} missing "## 핵심 변경사항"`);
-    assert.match(content, /^## What's Changed$/m, `${fileName} missing "## What's Changed"`);
     assert.match(content, /^## 상세 변경 내역$/m, `${fileName} missing "## 상세 변경 내역"`);
-    assert.match(content, /https:\/\/github\.com\/jaeseongs95\/antigravity-ko-translator\/compare\/v[\d.]+\.\.\.v[\d.]+/, `${fileName} missing Full Changelog compare link`);
+    assert.match(content, /https:\/\/github\.com\/jaeseongs95\/antigravity-ko-translator\/compare\/v[\d.]+\.\.\.v[\d.]+/, `${fileName} missing compare link`);
 
     for (const re of FORBIDDEN_DISCLOSURE_PATTERNS) {
       assert.equal(re.test(content), false, `Forbidden security-disclosure pattern ${re} found in ${fileName}`);
     }
   }
 
-  // Also ensure public README.md and README.ko.md do not leak forbidden security-defect details
-  for (const readmeName of ['README.md', 'README.ko.md']) {
-    const readmeContent = fs.readFileSync(path.join(REPO_ROOT, readmeName), 'utf8');
-    for (const re of FORBIDDEN_DISCLOSURE_PATTERNS) {
-      assert.equal(re.test(readmeContent), false, `Forbidden security-disclosure pattern ${re} found in ${readmeName}`);
-    }
+  // Ensure root README.md does not leak forbidden security-defect details
+  const readmeContent = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+  for (const re of FORBIDDEN_DISCLOSURE_PATTERNS) {
+    assert.equal(re.test(readmeContent), false, `Forbidden security-disclosure pattern ${re} found in README.md`);
   }
 });
 
@@ -119,77 +117,91 @@ const PUBLIC_DOCS_EXTRA_HYGIENE_PATTERNS = [
   /sonar\.jaeseong\.dev/i,
 ];
 
-test('README and docs/ suite satisfy bilingual EN/KO parity, relative link integrity, Diataxis hub reachability, and public hygiene', () => {
-  const readmeEn = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
-  const readmeKo = fs.readFileSync(path.join(REPO_ROOT, 'README.ko.md'), 'utf8');
-
-  // README storefront checks: no hardcoded patch version in H1, mutual EN/KO links, LICENSE link
-  assert.equal(/^# .*\bv\d+\.\d+\.\d+/m.test(readmeEn), false, 'README.md H1 must not hardcode patch version');
-  assert.equal(/^# .*\bv\d+\.\d+\.\d+/m.test(readmeKo), false, 'README.ko.md H1 must not hardcode patch version');
-  assert.match(readmeEn, /\[한국어\]\(README\.ko\.md\)/);
-  assert.match(readmeKo, /\[English\]\(README\.md\)/);
-  assert.match(readmeEn, /\[LICENSE\]\(LICENSE\)/);
-  assert.match(readmeKo, /\[LICENSE\]\(LICENSE\)/);
-  assert.match(readmeEn, /\[SECURITY\.md\]\(SECURITY\.md\)/);
-  assert.match(readmeKo, /\[SECURITY\.ko\.md\]\(SECURITY\.ko\.md\)/);
-
-  // SECURITY.md & SECURITY.ko.md policy checks
-  const secEn = fs.readFileSync(path.join(REPO_ROOT, 'SECURITY.md'), 'utf8');
-  const secKo = fs.readFileSync(path.join(REPO_ROOT, 'SECURITY.ko.md'), 'utf8');
-  assert.match(secEn, /\[한국어\]\(SECURITY\.ko\.md\)/);
-  assert.match(secKo, /\[English\]\(SECURITY\.md\)/);
-  assert.match(secEn, /do not report security vulnerabilities through public GitHub issues/i);
-  assert.match(secKo, /공개 GitHub Issue/);
-  assert.match(secEn, /https:\/\/github\.com\/jaeseongs95\/antigravity-ko-translator\/security\/advisories\/new/);
-  assert.match(secKo, /https:\/\/github\.com\/jaeseongs95\/antigravity-ko-translator\/security\/advisories\/new/);
-  assert.match(secEn, /^## Supported Versions$/m);
-  assert.match(secKo, /^## 지원 버전$/m);
-
-  // Bilingual 1:1 Diataxis pairs under docs/
-  const bilingualDocBases = [
-    'docs/guide',
-    'docs/tutorials/getting-started',
-    'docs/guides/installation',
-    'docs/guides/translation-engines',
-    'docs/guides/operations',
-    'docs/reference/cli',
-    'docs/reference/configuration',
-    'docs/reference/manifest',
-    'docs/architecture/concepts',
-    'docs/architecture/overview',
-  ];
-  for (const base of bilingualDocBases) {
-    const enPath = path.join(REPO_ROOT, `${base}.md`);
-    const koPath = path.join(REPO_ROOT, `${base}.ko.md`);
-    assert.equal(fs.existsSync(enPath), true, `Missing English doc: ${base}.md`);
-    assert.equal(fs.existsSync(koPath), true, `Missing Korean doc: ${base}.ko.md`);
-    const enName = path.basename(enPath);
-    const koName = path.basename(koPath);
-    assert.match(fs.readFileSync(enPath, 'utf8'), new RegExp(`\\(${koName.replaceAll('.', '\\.')}\\)`), `${base}.md missing Korean switch link`);
-    assert.match(fs.readFileSync(koPath, 'utf8'), new RegExp(`\\(${enName.replaceAll('.', '\\.')}\\)`), `${base}.ko.md missing English switch link`);
+test('README, SECURITY, and docs/ suite satisfy Korean-only policy, Diataxis hub reachability, relative link integrity, and public hygiene', () => {
+  // Forbidden bilingual duplicate files for Korean translation project
+  for (const forbiddenRel of ['README.ko.md', 'README.en.md', 'SECURITY.ko.md', 'SECURITY.en.md']) {
+    assert.equal(
+      fs.existsSync(path.join(REPO_ROOT, forbiddenRel)),
+      false,
+      `Korean-only project must not contain duplicate file: ${forbiddenRel}`
+    );
+  }
+  const docsFiles = walkMarkdownFiles(path.join(REPO_ROOT, 'docs'));
+  for (const docPath of docsFiles) {
+    const rel = path.relative(REPO_ROOT, docPath).replaceAll('\\', '/');
+    assert.equal(/\.(?:ko|en)\.md$/i.test(rel), false, `Korean-only project must not contain language-suffixed doc: ${rel}`);
   }
 
-  // Validate all markdown files in README + SECURITY + docs/ + skills/ for hygiene, closed fences, and valid relative links
+  // README.md storefront checks: Korean-only, no hardcoded patch version in H1, no language switch bar, LICENSE & SECURITY links
+  const readme = fs.readFileSync(path.join(REPO_ROOT, 'README.md'), 'utf8');
+  assert.match(readme, HANGUL_RE, 'README.md must be written in Korean');
+  assert.equal(/^# .*\bv\d+\.\d+\.\d+/m.test(readme), false, 'README.md H1 must not hardcode patch version');
+  assert.equal(LANGUAGE_SWITCH_LINK_RE.test(stripFencedCodeBlocks(readme)), false, 'README.md must not contain EN/KO language switch link');
+  assert.match(readme, /\[LICENSE\]\(LICENSE\)/);
+  assert.match(readme, /\[SECURITY\.md\]\(SECURITY\.md\)/);
+
+  // SECURITY.md policy checks: Korean-only, no language switch bar, public-issue warning, PVR URL, supported versions
+  const sec = fs.readFileSync(path.join(REPO_ROOT, 'SECURITY.md'), 'utf8');
+  assert.match(sec, HANGUL_RE, 'SECURITY.md must be written in Korean');
+  assert.equal(LANGUAGE_SWITCH_LINK_RE.test(stripFencedCodeBlocks(sec)), false, 'SECURITY.md must not contain EN/KO language switch link');
+  assert.match(sec, /공개 GitHub Issue/);
+  assert.match(sec, /https:\/\/github\.com\/jaeseongs95\/antigravity-ko-translator\/security\/advisories\/new/);
+  assert.match(sec, /^## 지원 버전$/m);
+
+  // Diataxis Korean-only canonical docs under docs/
+  const canonicalDocs = [
+    'docs/guide.md',
+    'docs/tutorials/getting-started.md',
+    'docs/guides/installation.md',
+    'docs/guides/translation-engines.md',
+    'docs/guides/operations.md',
+    'docs/reference/cli.md',
+    'docs/reference/configuration.md',
+    'docs/reference/manifest.md',
+    'docs/architecture/concepts.md',
+    'docs/architecture/overview.md',
+    'docs/architecture/decisions/README.md',
+    'docs/TEST_CASES.md',
+    'docs/templates/README_TEMPLATE.md',
+    'docs/templates/RELEASE_NOTES_TEMPLATE.md',
+  ];
+  for (const rel of canonicalDocs) {
+    const abs = path.join(REPO_ROOT, rel);
+    assert.equal(fs.existsSync(abs), true, `Missing canonical Korean doc: ${rel}`);
+    const content = fs.readFileSync(abs, 'utf8');
+    const prose = stripFencedCodeBlocks(content);
+    assert.match(prose, HANGUL_RE, `${rel} must be written in Korean`);
+    assert.equal(LANGUAGE_SWITCH_LINK_RE.test(prose), false, `${rel} must not contain EN/KO language switch link`);
+    if (rel === 'docs/guide.md') {
+      assert.match(prose, /\[README\]\(\.\.\/README\.md\)/, 'docs/guide.md must link back to ../README.md');
+    } else {
+      assert.match(prose, /\[문서 목차\]\([^)]*guide\.md\)/, `${rel} must link back to docs/guide.md`);
+    }
+  }
+
+  // Validate all markdown files in README + SECURITY + docs/ + skills/ for hygiene, closed fences, single H1, and valid relative links
   const allPublicDocs = [
     path.join(REPO_ROOT, 'README.md'),
-    path.join(REPO_ROOT, 'README.ko.md'),
     path.join(REPO_ROOT, 'SECURITY.md'),
-    path.join(REPO_ROOT, 'SECURITY.ko.md'),
-    ...walkMarkdownFiles(path.join(REPO_ROOT, 'docs')),
+    ...docsFiles,
     ...walkMarkdownFiles(path.join(REPO_ROOT, 'skills')),
   ];
   const mdLinkRe = /(?<!!)\[[^\]]+\]\(([^)]+)\)/g;
+  const graph = new Map();
 
   for (const filePath of allPublicDocs) {
     const relLabel = path.relative(REPO_ROOT, filePath).replaceAll('\\', '/');
     const raw = fs.readFileSync(filePath, 'utf8');
     const prose = stripFencedCodeBlocks(raw);
 
+    const h1Count = (prose.match(/^# /gm) || []).length;
+    assert.equal(h1Count, 1, `${relLabel} must contain exactly one H1 heading, found ${h1Count}`);
+
     for (const re of [...FORBIDDEN_DISCLOSURE_PATTERNS, ...PUBLIC_DOCS_EXTRA_HYGIENE_PATTERNS]) {
       assert.equal(re.test(raw), false, `Forbidden public-hygiene pattern ${re} found in ${relLabel}`);
     }
 
-    const isKoDoc = filePath.endsWith('.ko.md');
+    const targets = new Set();
     for (const match of prose.matchAll(mdLinkRe)) {
       const targetRaw = match[1].trim();
       if (!targetRaw || /^(?:https?:|mailto:|#)/i.test(targetRaw)) continue;
@@ -197,15 +209,28 @@ test('README and docs/ suite satisfy bilingual EN/KO parity, relative link integ
       if (!targetNoAnchor) continue;
       const resolved = path.resolve(path.dirname(filePath), targetNoAnchor);
       assert.equal(fs.existsSync(resolved), true, `Broken relative link "${targetRaw}" in ${relLabel}`);
+      targets.add(resolved);
+    }
+    graph.set(filePath, targets);
+  }
 
-      // In *.ko.md files, internal links to docs with a Korean counterpart must point to *.ko.md (except the explicit top language switch)
-      if (isKoDoc && targetNoAnchor.endsWith('.md') && !targetNoAnchor.endsWith('.ko.md')) {
-        const koCounterpart = resolved.replace(/\.md$/, '.ko.md');
-        const isLanguageSwitch = path.resolve(path.dirname(filePath), path.basename(filePath).replace(/\.ko\.md$/, '.md')) === resolved;
-        if (!isLanguageSwitch && fs.existsSync(koCounterpart)) {
-          assert.fail(`Korean doc ${relLabel} links to English "${targetRaw}" instead of Korean counterpart`);
-        }
+  // Reachability from docs/guide.md (zero orphan docs under docs/, excluding legacy redirect pointer docs/ARCHITECTURE.md)
+  const guidePath = path.join(REPO_ROOT, 'docs', 'guide.md');
+  const visited = new Set([guidePath]);
+  const queue = [guidePath];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    for (const next of graph.get(cur) || []) {
+      if (!visited.has(next)) {
+        visited.add(next);
+        queue.push(next);
       }
     }
+  }
+  const allowedRedirectOnly = new Set([path.join(REPO_ROOT, 'docs', 'ARCHITECTURE.md')]);
+  for (const docPath of docsFiles) {
+    if (allowedRedirectOnly.has(docPath)) continue;
+    const rel = path.relative(REPO_ROOT, docPath).replaceAll('\\', '/');
+    assert.equal(visited.has(docPath), true, `Orphan doc not reachable from docs/guide.md: ${rel}`);
   }
 });

@@ -1,33 +1,3 @@
-## English
-
-# v3.9.1 (2026-12-02)
-
-## Highlights
-Aligns `antigravity-ko-translator` with **[Extenra `v3.9.3`](https://github.com/jaeseongs95/extenra/releases/tag/v3.9.3)** (`AddonManifest.v3`), raising the minimum host requirement to `Extenra >= 3.9.3` for conversation-view DOM isolation during message history loading and streaming, pinning CI verification to Extenra `v3.9.3`, and adding Korean static UI localization for the conversation history loading indicator.
-
-## Upgrading & Breaking Changes
-- **Minimum Extenra Host Version Raised (`3.9.2` → `3.9.3`)**: Upgrade Extenra via `addon-host --upgrade` (and rebuild connected Remote Web bundles via `addon-host --build-remote`) before installing or updating to `v3.9.1`.
-
-## What's Changed
-
-### Added
-- **Conversation History Loading Indicator Localization**: Added `Loading older messages...` / `Loading older messages…` (`이전 메시지 불러오는 중...`) entries to the workbench static UI dictionary.
-
-### Changed
-- **Extenra `v3.9.3` Host Compatibility**: Raised `compatibility.minHostVersion` in `addon-manifest.v3.json` and `host/cli.js` to `3.9.3`, and updated `README`, `SECURITY`, `SKILL.md`, and `docs/` to the `Extenra >= 3.9.3` baseline.
-- **CI SDK Pinning**: Updated the sibling `jaeseongs95/extenra` checkout in `.github/workflows/ci.yml` to Extenra `v3.9.3` (`a384decebf5fa6c3890c82fde9a316a383b000ec`).
-
-### Testing
-- Verified `dist/renderer.js` and the generated Remote Web Userscript against Extenra `v3.9.3` `@extenra/sdk` static AST analysis (`0` violations), strict `minHostVersion` (`3.9.3`) enforcement, Desktop/Remote Web `createTestHost` parity, Extenra `v3.9.3` conversation-view exclusion guard behavior, and `Loading older messages...` UI localization.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.9.3` (`AddonManifest.v3`)
-- **Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.9.0...v3.9.1
-
----
-
-## 한국어
-
 # v3.9.1 (2026-12-02)
 
 ## 핵심 변경사항
