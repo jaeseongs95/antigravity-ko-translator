@@ -7,7 +7,7 @@ In this tutorial, you install the plugin on Antigravity Desktop with Extenra, re
 ## Prerequisites
 - Antigravity 2.0 Desktop installed
 - Node.js `>= 20`
-- [Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.0` installed and active on the host
+- [Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.2` installed and active on the host
 
 ## Step 1: Clone and build the renderer bundle
 
