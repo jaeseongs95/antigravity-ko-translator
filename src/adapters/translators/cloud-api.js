@@ -24,6 +24,7 @@ const { createLinkedAbort } = require('./google-translate');
 const {
   LLM_SYSTEM_PROMPT,
   LLM_BATCH_SYSTEM_PROMPT,
+  isSuspiciouslyAmplifiedTranslation,
   sanitizeLlmOutput,
   normalizeLlmTranslationInput,
   computeBatchMaxTokens,
@@ -34,17 +35,44 @@ const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|aut
 const SAFE_MODEL_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127}$/;
 const LEGACY_OPENAI_TEMP_MODEL_RE = /^(?:gpt-3\.5|gpt-4(?:$|o$|o-|[-.])|chatgpt-4o)/i;
 const REASONING_OR_MODERN_OPENAI_MODEL_RE = /^(?:o[1-9](?:$|-|\.)|gpt-(?:[5-9]|\d{2,})(?:$|-|\.)|codex(?:$|-|\.))/i;
+const MODERN_OPENAI_GPT_MODEL_RE = /^gpt-(?:[5-9]|\d{2,})(?:$|-|\.)/i;
+const OPENAI_O_SERIES_MODEL_RE = /^o[1-9](?:$|-|\.)/i;
+const GEMINI_THINKING_MODEL_RE = /^gemini-(?:2\.5|[3-9]\.)/i;
+const GEMINI_PRO_MODEL_RE = /-pro(?:$|-)/i;
 const CLAUDE_MODEL_RE = /^claude(?:$|-|\.)/i;
 const TEMPERATURE_UNSUPPORTED_DETAIL_RE =
   /(?:deprecated|unsupported|not\s+supported|cannot\s+be\s+modified|only\s+the\s+default|must\s+be\s+1|not\s+allowed|invalid)/i;
-const REDACT_SECRET_RE = /\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{12,}|Bearer\s+[A-Za-z0-9._-]{8,})\b/g;
+const REASONING_PARAM_UNSUPPORTED_RE = /\b(?:reasoning_effort|thinkingConfig|thinking_budget|thinkingBudget)\b/i;
+const JSON_MODE_UNSUPPORTED_RE = /\b(?:response_format|responseMimeType|json_object)\b/i;
+const REDACT_SECRET_RE =
+  /\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._-]{8,}|x-(?:api|goog-api)-key\s*[:=]\s*[A-Za-z0-9._-]{6,})\b/gi;
+const MAX_PARAM_FALLBACK_CACHE = 64;
+
+function getNormalizedBaseModel(validated) {
+  return String((validated && validated.model) || '').trim().split('/').pop() || '';
+}
 
 function supportsOpenAiZeroTemperature(validated) {
-  const baseModel = String((validated && validated.model) || '').trim().split('/').pop() || '';
+  const baseModel = getNormalizedBaseModel(validated);
   if (validated && validated.preset === 'openai') {
     return LEGACY_OPENAI_TEMP_MODEL_RE.test(baseModel);
   }
   return !REASONING_OR_MODERN_OPENAI_MODEL_RE.test(baseModel) && !CLAUDE_MODEL_RE.test(baseModel);
+}
+
+function resolveOpenAiReasoningEffort(validated) {
+  if (!validated || validated.preset !== 'openai') return null;
+  const baseModel = getNormalizedBaseModel(validated);
+  if (MODERN_OPENAI_GPT_MODEL_RE.test(baseModel)) return 'minimal';
+  if (OPENAI_O_SERIES_MODEL_RE.test(baseModel)) return 'low';
+  return null;
+}
+
+function resolveGeminiThinkingBudget(validated) {
+  if (!validated || validated.protocol !== 'gemini') return null;
+  const baseModel = getNormalizedBaseModel(validated);
+  if (!GEMINI_THINKING_MODEL_RE.test(baseModel)) return null;
+  return GEMINI_PRO_MODEL_RE.test(baseModel) ? 128 : 0;
 }
 
 function needsThinkingTokenHeadroom(validated) {
@@ -61,6 +89,27 @@ function isTemperatureUnsupportedError(status, detail) {
 
 function requestBodyIncludesTemperature(bodyStr) {
   return typeof bodyStr === 'string' && /"temperature"\s*:/.test(bodyStr);
+}
+
+function detectUnsupportedRequestParam(status, detail, bodyStr) {
+  if (Number(status) !== 400 || typeof bodyStr !== 'string') return null;
+  if (isTemperatureUnsupportedError(status, detail) && requestBodyIncludesTemperature(bodyStr)) {
+    return 'omitTemperature';
+  }
+  const text = String(detail || '');
+  if (
+    REASONING_PARAM_UNSUPPORTED_RE.test(text) &&
+    (/"reasoning_effort"\s*:/.test(bodyStr) || /"thinkingConfig"\s*:/.test(bodyStr))
+  ) {
+    return 'omitReasoning';
+  }
+  if (
+    JSON_MODE_UNSUPPORTED_RE.test(text) &&
+    (/"response_format"\s*:/.test(bodyStr) || /"responseMimeType"\s*:/.test(bodyStr))
+  ) {
+    return 'omitJsonMode';
+  }
+  return null;
 }
 
 const CLOUD_API_PRESETS = Object.freeze({
@@ -235,7 +284,14 @@ function buildCloudApiUrl(validated) {
 function buildCloudApiRequest(
   validated,
   userPrompt,
-  { maxTokens = 1024, omitTemperature = false, systemPrompt = LLM_SYSTEM_PROMPT } = {}
+  {
+    maxTokens = 1024,
+    omitTemperature = false,
+    omitReasoning = false,
+    omitJsonMode = false,
+    jsonMode = false,
+    systemPrompt = LLM_SYSTEM_PROMPT,
+  } = {}
 ) {
   if (!validated || !validated.model) {
     throw new Error('ERR_CLOUD_API_MODEL_REQUIRED');
@@ -267,6 +323,15 @@ function buildCloudApiRequest(
     if (!omitTemperature) {
       generationConfig.temperature = 0;
     }
+    if (!omitReasoning) {
+      const thinkingBudget = resolveGeminiThinkingBudget(validated);
+      if (thinkingBudget !== null) {
+        generationConfig.thinkingConfig = { thinkingBudget };
+      }
+    }
+    if (jsonMode && !omitJsonMode) {
+      generationConfig.responseMimeType = 'application/json';
+    }
     bodyObj = {
       systemInstruction: {
         parts: [{ text: effectiveSystemPrompt }],
@@ -290,6 +355,15 @@ function buildCloudApiRequest(
     };
     if (allowZeroTemp) {
       bodyObj.temperature = 0;
+    }
+    if (!omitReasoning) {
+      const effort = resolveOpenAiReasoningEffort(validated);
+      if (effort) {
+        bodyObj.reasoning_effort = effort;
+      }
+    }
+    if (jsonMode && !omitJsonMode && validated.preset === 'openai') {
+      bodyObj.response_format = { type: 'json_object' };
     }
     if (validated.preset === 'openai') {
       bodyObj.max_completion_tokens = maxTokens;
@@ -587,6 +661,70 @@ async function fetchCloudApiModels({ config, fetchFn, signal = undefined } = {})
   }
 }
 
+async function executeCloudFetchWithFallback({
+  validated,
+  userPrompt,
+  fetchFn,
+  maxTokens,
+  systemPrompt = LLM_SYSTEM_PROMPT,
+  jsonMode = false,
+  timeoutMs,
+  signal,
+  initialFlags,
+  onUnsupportedFlag = null,
+}) {
+  let flags = {
+    omitTemperature: Boolean(initialFlags && initialFlags.omitTemperature),
+    omitReasoning: Boolean(initialFlags && initialFlags.omitReasoning),
+    omitJsonMode: Boolean(initialFlags && initialFlags.omitJsonMode),
+  };
+  const dispatch = async () => {
+    const req = buildCloudApiRequest(validated, userPrompt, {
+      maxTokens,
+      omitTemperature: flags.omitTemperature,
+      omitReasoning: flags.omitReasoning,
+      omitJsonMode: flags.omitJsonMode,
+      jsonMode,
+      systemPrompt,
+    });
+    const res = await fetchFn(req.url, {
+      method: req.method,
+      headers: req.headers,
+      secretHeaders: req.secretHeaders,
+      body: req.body,
+      timeoutMs,
+      credentials: 'omit',
+      redirect: 'error',
+      signal,
+    });
+    return { req, res };
+  };
+
+  let { req, res } = await dispatch();
+  for (let attempt = 0; attempt < 2 && (!res || !res.ok); attempt += 1) {
+    const status = res ? Number(res.status) || 0 : 0;
+    const detail = await extractCloudApiErrorDetail(res);
+    const unsupportedFlag = detectUnsupportedRequestParam(status, detail, req.body);
+    if (unsupportedFlag && !flags[unsupportedFlag]) {
+      flags = { ...flags, [unsupportedFlag]: true };
+      if (typeof onUnsupportedFlag === 'function') {
+        onUnsupportedFlag(unsupportedFlag);
+      }
+      const retried = await dispatch();
+      req = retried.req;
+      res = retried.res;
+      continue;
+    }
+    return { ok: false, status, detail, hasRes: Boolean(res), res: null };
+  }
+  if (!res || !res.ok) {
+    const status = res ? Number(res.status) || 0 : 0;
+    const detail = await extractCloudApiErrorDetail(res);
+    return { ok: false, status, detail, hasRes: Boolean(res), res: null };
+  }
+  return { ok: true, status: Number(res.status) || 200, detail: '', hasRes: true, res };
+}
+
 async function probeCloudApiConnection({ config, fetchFn, signal = undefined } = {}) {
   if (typeof fetchFn !== 'function') {
     return { ok: false, status: 0, sample: '', reason: 'ERR_FETCH_UNAVAILABLE' };
@@ -598,57 +736,29 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined } =
     return { ok: false, status: 0, sample: '', reason: formatCloudApiError(err) };
   }
   const probeMaxTokens = needsThinkingTokenHeadroom(validated) ? 512 : 64;
-  const sendProbe = async (omitTemperature) => {
-    const req = buildCloudApiRequest(validated, 'Translate to Korean:\nReady.', {
+  try {
+    const outcome = await executeCloudFetchWithFallback({
+      validated,
+      userPrompt: 'Translate to Korean:\nReady.',
+      fetchFn,
       maxTokens: probeMaxTokens,
-      omitTemperature,
-    });
-    const res = await fetchFn(req.url, {
-      method: req.method,
-      headers: req.headers,
-      secretHeaders: req.secretHeaders,
-      body: req.body,
       timeoutMs: Math.min(validated.timeoutMs, 15000),
-      credentials: 'omit',
-      redirect: 'error',
       signal,
     });
-    return { req, res };
-  };
-  try {
-    let { req, res } = await sendProbe(false);
-    if (!res || !res.ok) {
-      let status = res ? Number(res.status) || 0 : 0;
-      let detail = await extractCloudApiErrorDetail(res);
-      if (isTemperatureUnsupportedError(status, detail) && requestBodyIncludesTemperature(req.body)) {
-        const retried = await sendProbe(true);
-        req = retried.req;
-        res = retried.res;
-        if (!res || !res.ok) {
-          status = res ? Number(res.status) || 0 : 0;
-          detail = await extractCloudApiErrorDetail(res);
-          return {
-            ok: false,
-            status,
-            sample: '',
-            reason: formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail),
-          };
-        }
-      } else {
-        return {
-          ok: false,
-          status,
-          sample: '',
-          reason: formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail),
-        };
-      }
+    if (!outcome.ok) {
+      return {
+        ok: false,
+        status: outcome.status,
+        sample: '',
+        reason: formatCloudApiError(outcome.hasRes ? outcome.status : 'ERR_NO_RESPONSE', outcome.detail),
+      };
     }
-    const data = await res.json();
+    const data = await outcome.res.json();
     const text = sanitizeLlmOutput(extractCloudApiResponseText(validated.protocol, data));
     if (!text) {
-      return { ok: false, status: Number(res.status) || 200, sample: '', reason: '응답 본문에 번역 텍스트가 비어 있습니다.' };
+      return { ok: false, status: outcome.status, sample: '', reason: '응답 본문에 번역 텍스트가 비어 있습니다.' };
     }
-    return { ok: true, status: Number(res.status) || 200, sample: text.slice(0, 60), reason: null };
+    return { ok: true, status: outcome.status, sample: text.slice(0, 60), reason: null };
   } catch (err) {
     return { ok: false, status: 0, sample: '', reason: formatCloudApiError(err) };
   }
@@ -657,7 +767,7 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined } =
 function createCloudApiAdapter({
   cloudApiConfigPort,
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
-  maxConcurrency = 2,
+  maxConcurrency = 4,
   maxBatchItems = 8,
   maxBatchChars = 3000,
   batchWindowMs = 25,
@@ -670,50 +780,49 @@ function createCloudApiAdapter({
   if (typeof fetchFn !== 'function') {
     throw new TypeError('fetchFn is required for CloudApiAdapter');
   }
-  const tempOmitCache = new Set();
+  const paramFallbackCache = new Map();
 
-  async function requestCloudResponseText(validated, userPrompt, { maxTokens, systemPrompt, signal }) {
+  function rememberUnsupportedParam(modelCacheKey, flagName) {
+    const prev = paramFallbackCache.get(modelCacheKey) || {
+      omitTemperature: false,
+      omitReasoning: false,
+      omitJsonMode: false,
+    };
+    const next = { ...prev, [flagName]: true };
+    if (paramFallbackCache.has(modelCacheKey)) {
+      paramFallbackCache.delete(modelCacheKey);
+    } else if (paramFallbackCache.size >= MAX_PARAM_FALLBACK_CACHE) {
+      const oldestKey = paramFallbackCache.keys().next().value;
+      if (oldestKey !== undefined) paramFallbackCache.delete(oldestKey);
+    }
+    paramFallbackCache.set(modelCacheKey, next);
+  }
+
+  async function requestCloudResponseText(
+    validated,
+    userPrompt,
+    { maxTokens, systemPrompt, jsonMode = false, signal }
+  ) {
     if (signal && signal.aborted) return '';
     const modelCacheKey = `${validated.protocol}|${validated.baseUrl}|${validated.model}`;
     const linked = createLinkedAbort(signal, validated.timeoutMs, setTimer, clearTimer);
-    const dispatch = async (omitTemperature) => {
-      const req = buildCloudApiRequest(validated, userPrompt, {
-        maxTokens,
-        omitTemperature,
-        systemPrompt,
-      });
-      const res = await fetchFn(req.url, {
-        method: req.method,
-        headers: req.headers,
-        secretHeaders: req.secretHeaders,
-        body: req.body,
-        timeoutMs: validated.timeoutMs,
-        credentials: 'omit',
-        redirect: 'error',
-        signal: linked.signal,
-      });
-      return { req, res };
-    };
     try {
-      let { req, res } = await dispatch(tempOmitCache.has(modelCacheKey));
-      if (!res || !res.ok) {
-        let status = res ? Number(res.status) || 0 : 0;
-        let detail = await extractCloudApiErrorDetail(res);
-        if (isTemperatureUnsupportedError(status, detail) && requestBodyIncludesTemperature(req.body)) {
-          tempOmitCache.add(modelCacheKey);
-          const retried = await dispatch(true);
-          req = retried.req;
-          res = retried.res;
-          if (!res || !res.ok) {
-            status = res ? Number(res.status) || 0 : 0;
-            detail = await extractCloudApiErrorDetail(res);
-            throw new Error(formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail));
-          }
-        } else {
-          throw new Error(formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail));
-        }
+      const outcome = await executeCloudFetchWithFallback({
+        validated,
+        userPrompt,
+        fetchFn,
+        maxTokens,
+        systemPrompt,
+        jsonMode,
+        timeoutMs: validated.timeoutMs,
+        signal: linked.signal,
+        initialFlags: paramFallbackCache.get(modelCacheKey),
+        onUnsupportedFlag: (flagName) => rememberUnsupportedParam(modelCacheKey, flagName),
+      });
+      if (!outcome.ok) {
+        throw new Error(formatCloudApiError(outcome.hasRes ? outcome.status : 'ERR_NO_RESPONSE', outcome.detail));
       }
-      const data = await res.json();
+      const data = await outcome.res.json();
       return extractCloudApiResponseText(validated.protocol, data);
     } catch (err) {
       if (err && err.name === 'AbortError') throw err;
@@ -766,19 +875,32 @@ function createCloudApiAdapter({
 
       const missingToken = allPlaceholders.some((tok) => !candidate.includes(tok));
       const previewRestored = restoreIdentifiersInThoughtText(candidate, savedTokens);
-      if (!candidate || missingToken || isInvalidCachedOrTranslatedText(previewRestored, sourceCheckText)) {
+      if (
+        !candidate ||
+        missingToken ||
+        isSuspiciouslyAmplifiedTranslation(previewRestored, sourceCheckText) ||
+        isInvalidCachedOrTranslatedText(previewRestored, sourceCheckText)
+      ) {
         if (signal && signal.aborted) return '';
         const retry = await requestOnce(
           `Translate strictly to Korean (한글만 사용; 일본어·한자 절대 금지; ${allPlaceholders.join(', ')} 토큰 전부 포함):`
         );
         const retryRestored = restoreIdentifiersInThoughtText(retry, savedTokens);
-        if (retry && !isInvalidCachedOrTranslatedText(retryRestored, sourceCheckText)) {
+        if (
+          retry &&
+          !isSuspiciouslyAmplifiedTranslation(retryRestored, sourceCheckText) &&
+          !isInvalidCachedOrTranslatedText(retryRestored, sourceCheckText)
+        ) {
           candidate = retry;
         }
       }
 
       const finalRestored = restoreIdentifiersInThoughtText(candidate, savedTokens);
-      if (!candidate || isInvalidCachedOrTranslatedText(finalRestored, sourceCheckText)) {
+      if (
+        !candidate ||
+        isSuspiciouslyAmplifiedTranslation(finalRestored, sourceCheckText) ||
+        isInvalidCachedOrTranslatedText(finalRestored, sourceCheckText)
+      ) {
         return '';
       }
       return candidate;
@@ -796,6 +918,7 @@ function createCloudApiAdapter({
           return requestCloudResponseText(validated, userPrompt, {
             maxTokens: batchMaxTokens,
             systemPrompt: LLM_BATCH_SYSTEM_PROMPT,
+            jsonMode: true,
             signal,
           });
         },

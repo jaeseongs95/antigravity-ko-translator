@@ -27,9 +27,20 @@ const LLM_BATCH_SYSTEM_PROMPT =
 
 const THINK_BLOCK_RE = /<think>[\s\S]*?<\/think>/gi;
 const PLACEHOLDER_TOKEN_MATCH_RE = /⟦[CT]\d+⟧/g;
+const MAX_LLM_RESPONSE_CHARS = 262144;
+
+function isSuspiciouslyAmplifiedTranslation(candidate, sourceText) {
+  const cand = String(candidate || '');
+  if (!cand) return false;
+  const srcLen = String(sourceText || '').length;
+  const maxAllowed = Math.max(512, srcLen * 6 + 128);
+  return cand.length > maxAllowed;
+}
 
 function sanitizeLlmOutput(raw) {
-  let out = String(raw || '')
+  const str = String(raw || '');
+  if (str.length > MAX_LLM_RESPONSE_CHARS) return '';
+  let out = str
     .replace(THINK_BLOCK_RE, '')
     .replace(/^(?:Translate to Korean[^:\n]*:|한국어\s*번역\s*:|번역\s*:)\s*/i, '')
     .replace(/((?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】))が/g, '$1가')
@@ -83,7 +94,7 @@ function buildBatchTranslationUserPrompt(normalizedItems) {
     `Translate each item in the JSON array below into Korean (한국어).\n` +
     `Return ONLY a valid JSON object: {"translations": ["...", ...]} with EXACTLY ${list.length} strings in the EXACT same order.\n` +
     `Preserve every ⟦C#⟧ / ⟦T#⟧ placeholder token in its corresponding item.\n` +
-    `Input JSON:\n${JSON.stringify(list, null, 2)}`
+    `Input JSON:\n${JSON.stringify(list)}`
   );
 }
 
@@ -137,7 +148,9 @@ function findMatchingJsonEnd(text, startIdx) {
 const MAX_JSON_SCAN_ATTEMPTS = 8;
 
 function extractFirstJsonValue(rawText) {
-  const cleaned = stripThinkAndFence(rawText);
+  const str = String(rawText || '');
+  if (str.length > MAX_LLM_RESPONSE_CHARS) return null;
+  const cleaned = stripThinkAndFence(str);
   if (!cleaned) return null;
 
   try {
@@ -165,7 +178,7 @@ function parseBatchTranslationResponse(rawText, expectedCount) {
 
   const list = Array.isArray(parsed)
     ? parsed
-    : Array.isArray(parsed.translations)
+    : Object.prototype.hasOwnProperty.call(parsed, 'translations') && Array.isArray(parsed.translations)
       ? parsed.translations
       : null;
 
@@ -186,7 +199,12 @@ function validateBatchTranslationItems(rawItems, itemSpecs) {
     const sourceCheckText = typeof spec.sourceCheckText === 'string' ? spec.sourceCheckText : '';
     const missingToken = placeholders.some((tok) => !candidate.includes(tok));
     const restored = restoreIdentifiersInThoughtText(candidate, savedTokens);
-    if (!candidate || missingToken || isInvalidCachedOrTranslatedText(restored, sourceCheckText)) {
+    if (
+      !candidate ||
+      missingToken ||
+      isSuspiciouslyAmplifiedTranslation(restored, sourceCheckText) ||
+      isInvalidCachedOrTranslatedText(restored, sourceCheckText)
+    ) {
       out.push('');
     } else {
       out.push(candidate);
@@ -227,6 +245,8 @@ async function executeLlmBatchTranslation(texts, ctx, { translateSingle, sendBat
 module.exports = {
   LLM_SYSTEM_PROMPT,
   LLM_BATCH_SYSTEM_PROMPT,
+  MAX_LLM_RESPONSE_CHARS,
+  isSuspiciouslyAmplifiedTranslation,
   sanitizeLlmOutput,
   normalizeLlmTranslationInput,
   prepareBatchTranslationItems,

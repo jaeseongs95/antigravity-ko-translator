@@ -346,7 +346,7 @@ function createObserverScheduler({
     }
   }
 
-  function scheduleCoalescedScan(delayMs = 16) {
+  function scheduleCoalescedScan(delayMs = 120) {
     if (disposed || !running || !isEnabled()) return;
     if (!fastScanMicrotaskScheduled) {
       fastScanMicrotaskScheduled = true;
@@ -362,7 +362,7 @@ function createObserverScheduler({
         });
     }
     if (!fullScanTimer) {
-      const waitMs = Number.isFinite(delayMs) && delayMs >= 0 ? delayMs : 16;
+      const waitMs = Number.isFinite(delayMs) && delayMs >= 0 ? delayMs : 120;
       fullScanTimer = setTimer(() => {
         fullScanTimer = null;
         if (disposed || !running || !doc || !isEnabled()) return;
