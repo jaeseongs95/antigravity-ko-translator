@@ -8,11 +8,11 @@
 
 ## 상세 변경 내역
 
-### 신규 기능
-- **Extenra `v3.9.0` 동적 루프백 포트 할당 API 파사드**: 순수 `AddonContextV3` 및 호환 래퍼 컨텍스트 모두에서 `ctx.net.resolvePort`, `allocatePort`, `releasePort`, `listPorts`를 안전하게 감싸는 Fail-Closed `ports` 파사드를 추가했습니다(허용 옵션 화이트리스트 및 미지원·예외 시 안전 폴백).
-
 ### 보안 강화
 - **매니페스트 예약 설정 파일명 검증 동기화**: 로컬 매니페스트 검증기의 `settingsBridge` 예약 파일명 목록을 Extenra `v3.9.0`과 일치시켜 호스트 소유 포트 할당·환경설정 파일 충돌을 사전에 차단했습니다.
+
+### 신규 기능
+- **Extenra `v3.9.0` 동적 루프백 포트 할당 API 파사드**: 순수 `AddonContextV3` 및 호환 래퍼 컨텍스트 모두에서 `ctx.net.resolvePort`, `allocatePort`, `releasePort`, `listPorts`를 안전하게 감싸는 Fail-Closed `ports` 파사드를 추가했습니다(허용 옵션 화이트리스트 및 미지원·예외 시 안전 폴백).
 
 ### 개선 및 변경
 - **Extenra `v3.9.0` 계약·문서·CI 동기화**: 매니페스트 `minHostVersion`, CLI 진단, README, `SECURITY.md`/`SECURITY.ko.md`, 스킬 문서, 이중언어 기술 문서 및 GitHub Actions CI를 `Extenra >= 3.9.0` 기준으로 일괄 갱신했습니다.

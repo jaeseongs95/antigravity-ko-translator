@@ -638,16 +638,16 @@ test('cloud-api: fetchCloudApiModels, probeCloudApiConnection, and createCloudAp
     }
     assert.equal(body.temperature, undefined);
     if (callSeq === 2) {
-      // Missing token ⟦C0⟧ triggers quality retry
+      // Missing token ⟦C0⟧ / ⟦T0⟧ triggers quality retry
       return makeJsonResponse({ choices: [{ message: { content: '빌드 확인 중입니다.' } }] });
     }
-    return makeJsonResponse({ choices: [{ message: { content: '⟦C0⟧를 사용하여 확인합니다.' } }] });
+    return makeJsonResponse({ choices: [{ message: { content: '⟦C0⟧와 ⟦T0⟧를 사용하여 확인합니다.' } }] });
   };
   const translated = await adapter.translate('Checking (using ⟦C0⟧) per ⟦T0⟧', {
     cleanText: 'Checking (using ⟦C0⟧) per config.json',
     savedTokens: ['config.json'],
   });
-  assert.equal(translated, '⟦C0⟧를 사용하여 확인합니다.');
+  assert.equal(translated, '⟦C0⟧와 ⟦T0⟧를 사용하여 확인합니다.');
   assert.equal(callSeq, 3);
 
   // Quality retry still invalid -> returns ''
@@ -1428,7 +1428,7 @@ test('local-llm: sanitizeLlmOutput, buildChatUrl, adapter lifecycle, unload hint
   assert.equal(await adapter.translate('Check local', { signal: aborted.signal }), '');
 
   // Ollama loopback translate tracks lastActiveLoopbackOllama
-  assert.equal(await adapter.translate('Checking (using ⟦C0⟧) per ⟦T0⟧'), '로컬 올라마 번역입니다.');
+  assert.equal(await adapter.translate('Checking local ollama translation.'), '로컬 올라마 번역입니다.');
 
   // Switching config to remote openai triggers unload hint via subscribe
   cfg = {

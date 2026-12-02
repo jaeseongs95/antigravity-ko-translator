@@ -33,7 +33,7 @@ const {
   unregisterAddonManifest,
 } = require('./addon-registry');
 
-const PKG_VERSION = require('../package.json').version || '3.10.0';
+const PKG_VERSION = require('../package.json').version || '3.10.1';
 const MIN_REQUIRED_HOST_VERSION = '3.9.3';
 const HOST_INSTALL_HINT =
   'Install/upgrade Extenra (>= v3.9.3) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
