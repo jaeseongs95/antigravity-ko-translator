@@ -1,62 +1,62 @@
-# Manifest Reference (`addon-manifest.v3.json`)
+# 매니페스트 레퍼런스 (`addon-manifest.v3.json`)
 
-[한국어](manifest.ko.md) · [Documentation Index](../guide.md)
+[문서 목차](../guide.md)
 
-Exact contract specification for `addon-manifest.v3.json` and the validation rules enforced by `host/addon-registry.js` and Extenra (`>= 3.9.3`).
+`addon-manifest.v3.json`의 정확한 계약 명세와 `host/addon-registry.js` 및 Extenra(`>= 3.9.3`)가 강제하는 검증 코드입니다.
 
-## Identity and Compatibility Fields
+## 식별 및 호환성 필드
 
-| Field | Value | Description |
+| 필드 | 값 | 설명 |
 | --- | --- | --- |
-| `schemaVersion` | `3` | `AddonManifest.v3` schema version |
-| `apiVersion` | `3` | `AddonContextV3` runtime API version |
-| `pluginId` | `"ko-thought-translator"` | Unique plugin identifier |
-| `trustLevel` | `"trusted"` | Required for `settingsBridge`, `document-transform`, and loopback access |
-| `compatibility.hostProfile` | `"antigravity-desktop"` | Primary host profile |
-| `compatibility.hostProfiles` | `["antigravity-desktop", "antigravity-remote-web"]` | Supported Extenra host profiles |
-| `compatibility.surfaces` | `["desktop", "remote-web"]` | Supported runtime surfaces |
-| `compatibility.minHostVersion` | `"3.9.3"` | Minimum Extenra SemVer |
-| `capabilities` | `["renderer"]` | Renderer-only; `mainHook` is forbidden |
-| `entry.rendererScript` | `"dist/renderer.js"` | Single deterministic bundle path confined inside plugin directory |
-| `update` | `{ "github": "jaeseongs95/antigravity-ko-translator", "checksumAsset": "SHA256SUMS.txt", "channel": "stable" }` | Trusted GitHub Release source metadata for Extenra v3.9.3+ auto-updates |
-| `loadOrder` | `200` | Deterministic mount order |
+| `schemaVersion` | `3` | `AddonManifest.v3` 스키마 버전 |
+| `apiVersion` | `3` | `AddonContextV3` 런타임 API 버전 |
+| `pluginId` | `"ko-thought-translator"` | 고유 플러그인 식별자 |
+| `trustLevel` | `"trusted"` | `settingsBridge`, `document-transform`, 루프백 접근에 필요 |
+| `compatibility.hostProfile` | `"antigravity-desktop"` | 기본 호스트 프로필 |
+| `compatibility.hostProfiles` | `["antigravity-desktop", "antigravity-remote-web"]` | 지원 Extenra 호스트 프로필 목록 |
+| `compatibility.surfaces` | `["desktop", "remote-web"]` | 지원 런타임 표면 |
+| `compatibility.minHostVersion` | `"3.9.3"` | 최소 요구 Extenra SemVer |
+| `capabilities` | `["renderer"]` | 순수 렌더러 전용(`mainHook` 금지) |
+| `entry.rendererScript` | `"dist/renderer.js"` | 플러그인 디렉터리 내부로 격리된 결정적 단일 번들 경로 |
+| `update` | `{ "github": "jaeseongs95/antigravity-ko-translator", "checksumAsset": "SHA256SUMS.txt", "channel": "stable" }` | Extenra v3.9.3+ 신뢰 자동 업데이트용 GitHub Release 소스 메타데이터 |
+| `loadOrder` | `200` | 결정적 마운트 순서 |
 
-## Permissions Matrix
+## 권한 매트릭스
 
-| Permission Scope | Declared Value | Purpose |
+| 권한 영역 | 선언 값 | 용도 |
 | --- | --- | --- |
-| `permissions.ui` | `toasts`, `overlays`, `commands`, `statusItems`, `settingsPages`, `canvas`: `true`; `dialogs`: `false` | Status bar button, settings page, commands, and Shadow DOM modal |
-| `permissions.storage` | `{ "maxBytes": 65536, "namespace": "ko-thought-translator" }` | Isolated host storage for Remote Web settings |
-| `permissions.secrets` | `{ "maxKeys": 8, "maxBytes": 16384, "allowRead": false }` | Write-only secret vault for External Cloud API keys |
-| `permissions.services.consume` | `["host.statusbar"]` | Consumes shared host status bar service |
-| `permissions.net.httpsHosts` | `translate.googleapis.com`, `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, `openrouter.ai`, `api.deepseek.com`, `api.groq.com`, `api.x.ai`, `api.mistral.ai`, `api.together.xyz` | Pre-declared public HTTPS translation hosts (also emitted as Userscript `@connect`) |
-| `permissions.net.userApprovedHttps` | `true` | Allows user-approved custom HTTPS endpoints |
-| `permissions.net.localLoopback` | `[11434]` | Permits local LLM loopback requests on port `11434` only |
-| `permissions.dom.documentTransform` | `true` | Permits read-only DOM localization overlay |
+| `permissions.ui` | `toasts`, `overlays`, `commands`, `statusItems`, `settingsPages`, `canvas`: `true`; `dialogs`: `false` | 상태바 버튼, 설정 페이지, 커맨드, Shadow DOM 모달 |
+| `permissions.storage` | `{ "maxBytes": 65536, "namespace": "ko-thought-translator" }` | 원격 웹 설정용 격리 호스트 스토리지 |
+| `permissions.secrets` | `{ "maxKeys": 8, "maxBytes": 16384, "allowRead": false }` | 외부 Cloud API 키용 쓰기 전용 시크릿 금고 |
+| `permissions.services.consume` | `["host.statusbar"]` | 공용 호스트 상태바 서비스 소비 |
+| `permissions.net.httpsHosts` | `translate.googleapis.com`, `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, `openrouter.ai`, `api.deepseek.com`, `api.groq.com`, `api.x.ai`, `api.mistral.ai`, `api.together.xyz` | 사전 선언된 공개 HTTPS 번역 호스트(Userscript `@connect`로도 동일 방출) |
+| `permissions.net.userApprovedHttps` | `true` | 사용자 승인 커스텀 HTTPS 엔드포인트 허용 |
+| `permissions.net.localLoopback` | `[11434]` | 로컬 LLM용 루프백 `11434` 포트만 허용 |
+| `permissions.dom.documentTransform` | `true` | 읽기 전용 DOM 한글화 오버레이 허용 |
 
-## `settingsBridge`, `uiSlots`, and `isolation`
+## `settingsBridge`, `uiSlots`, `isolation`
 
-| Section | Contract |
+| 섹션 | 계약 |
 | --- | --- |
-| `settingsBridge` | `{ "fileName": "ko_translator_settings.json", "maxBytes": 65536 }` (reserved/DOS filenames rejected) |
+| `settingsBridge` | `{ "fileName": "ko_translator_settings.json", "maxBytes": 65536 }`(예약 파일명·DOS 장치명 거부) |
 | `uiSlots[0]` | `slot: "document-transform"`, `slotId: "ko-translator.native-app"`, `scope: "native-host-only"`, `shadow: false`, `exclusive: false` |
 | `uiSlots[1]` | `slot: "modal"`, `slotId: "ko-translator.quick-settings-modal"`, `scope: "addon-owned-slot"`, `shadow: true`, `exclusive: false` |
 | `isolation` | `noTranslate: false`, `i18nSelfManaged: true`, `respectsNoTranslate: true`, `storageNamespace: "ko-thought-translator"`, `ipcChannelPrefix: "ko-translator:"` |
 
-## Manifest Contract Validation Codes (`host/addon-registry.js`)
+## 매니페스트 계약 검증 코드 (`host/addon-registry.js`)
 
-| Reason Code | Condition |
+| 사유 코드 | 발생 조건 |
 | --- | --- |
-| `MANIFEST_NOT_FOUND` | Registered manifest file does not exist in `addons.d/` |
-| `ERR_INCOMPATIBLE_HOST_PROFILE` | Host profile is not listed in `hostProfiles` or is excluded via `excludeHostProfiles` |
-| `ERR_INVALID_HOST_PROFILES` | `compatibility.hostProfiles` is empty or malformed |
-| `ERR_HOST_VERSION_TOO_OLD` | Installed Extenra version is below `minHostVersion` (`3.9.3`) |
-| `ERR_INVALID_UPDATE_METADATA` | `update` metadata contains an invalid GitHub slug, unsafe asset filename, unknown property, or unsupported channel |
-| `ERR_ENTRY_ESCAPES_PLUGIN_DIR` | `entry.rendererScript` resolves outside the plugin directory |
-| `ERR_MAIN_HOOK_FORBIDDEN_IN_V2_PLUGIN` | Manifest declares `mainHook` capability or `mainHookScript` |
-| `ERR_RESTRICTED_SETTINGS_BRIDGE_FORBIDDEN` | `trustLevel: "restricted"` combined with `settingsBridge` |
-| `ERR_RESTRICTED_LOCAL_LOOPBACK_FORBIDDEN` | `trustLevel: "restricted"` combined with `permissions.net.localLoopback` |
-| `ERR_INVALID_SETTINGS_BRIDGE` | Reserved filename (e.g., `trust-policy.json`) or Windows DOS device name (`nul.json`, `con.json`, `com1.json`, `lpt9.json`) |
-| `ERR_DOCUMENT_TRANSFORM_CANNOT_USE_SHADOW` | `document-transform` slot declares `shadow: true` |
-| `ERR_DOCUMENT_TRANSFORM_SCOPE_REQUIRED` | `document-transform` slot does not declare `scope: "native-host-only"` |
-| `ERR_DOCUMENT_TRANSFORM_MUST_RESPECT_NO_TRANSLATE` | `document-transform` slot lacks `isolation.respectsNoTranslate: true` |
+| `MANIFEST_NOT_FOUND` | `addons.d/`에 등록된 매니페스트 파일이 존재하지 않음 |
+| `ERR_INCOMPATIBLE_HOST_PROFILE` | 호스트 프로필이 `hostProfiles`에 없거나 `excludeHostProfiles`로 제외됨 |
+| `ERR_INVALID_HOST_PROFILES` | `compatibility.hostProfiles`가 비어 있거나 형식이 잘못됨 |
+| `ERR_HOST_VERSION_TOO_OLD` | 설치된 Extenra 버전이 `minHostVersion`(`3.9.3`) 미만임 |
+| `ERR_INVALID_UPDATE_METADATA` | `update` 메타데이터에 잘못된 GitHub 저장소 슬러그, 안전하지 않은 파일명, 알 수 없는 키 또는 미지원 채널이 포함됨 |
+| `ERR_ENTRY_ESCAPES_PLUGIN_DIR` | `entry.rendererScript`가 플러그인 디렉터리 외부 경로를 가리킴 |
+| `ERR_MAIN_HOOK_FORBIDDEN_IN_V2_PLUGIN` | 매니페스트가 `mainHook` 기능 또는 `mainHookScript`를 선언함 |
+| `ERR_RESTRICTED_SETTINGS_BRIDGE_FORBIDDEN` | `trustLevel: "restricted"`와 `settingsBridge`를 함께 선언함 |
+| `ERR_RESTRICTED_LOCAL_LOOPBACK_FORBIDDEN` | `trustLevel: "restricted"`와 `permissions.net.localLoopback`을 함께 선언함 |
+| `ERR_INVALID_SETTINGS_BRIDGE` | 예약 파일명(예: `trust-policy.json`) 또는 Windows DOS 장치명(`nul.json`, `con.json`, `com1.json`, `lpt9.json`) 사용 |
+| `ERR_DOCUMENT_TRANSFORM_CANNOT_USE_SHADOW` | `document-transform` 슬롯에 `shadow: true`를 선언함 |
+| `ERR_DOCUMENT_TRANSFORM_SCOPE_REQUIRED` | `document-transform` 슬롯에 `scope: "native-host-only"`가 없음 |
+| `ERR_DOCUMENT_TRANSFORM_MUST_RESPECT_NO_TRANSLATE` | `document-transform` 슬롯에 `isolation.respectsNoTranslate: true`가 없음 |

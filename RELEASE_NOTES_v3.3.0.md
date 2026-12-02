@@ -1,27 +1,3 @@
-## English
-
-# v3.3.0 (2026-12-01)
-
-## Highlights
-Adopts the new Extenra v3.5.0 host APIs across networking, durable storage, DOM observation, visibility scheduling, and Quick Settings UI while maintaining full backward compatibility with Extenra v3.3.0+ hosts.
-
-## What's Changed
-
-### Added
-- **Extenra v3.5.0 Network Capability Integration**: Delegates outbound URL eligibility checks to `ctx.net.canFetch` (while preserving first-party secret host pinning and user-approved OpenAI-compatible HTTPS routing), forwards `AbortSignal` into `ctx.net.fetch`, converts resolved `ERR_NET_ABORTED` responses into `AbortError`, and uses response `.text()`/`.json()` helpers when available.
-- **Durable Host Storage & Optimistic Concurrency**: Stores the ephemeral translation cache in durable host-backed `ctx.storage` (with an in-memory map and quota-guarded async sync reserving at least 16 KB for settings) whenever available, and uses `ctx.storage.compareAndSet` with single conflict-retry merge in the V3 storage settings fallback bridge.
-- **Host-Managed DOM Observation, Anchors & Visibility Lifecycle**: Integrates `ctx.dom.getNoTranslateSelector`, `ctx.dom.observeMutations` (`debounceMs: 0`, `ignoreHostOwned: true`) with `pauseWhile`, `ctx.dom.queryAnchor` (`conversation-view` and `active-composer` fallbacks), `ctx.lifecycle.whenDomReady`, managed timers, and `ctx.lifecycle.onVisibilityChange` (pausing periodic scans only when the document is hidden, never on window blur).
-- **Event-Driven Quick Settings & Statusbar Integration**: Replaces the 500 ms `host.statusbar` polling timer with `ctx.services.onDidChange('host.statusbar', ...)`, links in-flight connection tests and model fetches to `ctx.lifecycle.signal`, subscribes Quick Settings cards to `ctx.secrets.onDidChange`, and supplies dynamic `getLabel`/`surfaces`/`update` metadata for status items and commands while keeping Korean UI defaults intact.
-
-### Changed
-- Pinned the sibling Extenra host SDK checkout in GitHub Actions CI to Extenra v3.5.0 (`0556a16e9eb031efae58d7f94f58ba9d14c11389`).
-
-**Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.12...v3.3.0
-
----
-
-## 한국어
-
 # v3.3.0 (2026-12-01)
 
 ## 핵심 변경사항

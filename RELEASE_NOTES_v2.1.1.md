@@ -1,32 +1,3 @@
-## English
-
-# v2.1.1 (2026-11-23)
-
-This maintenance and hardening patch adds explicit corrupted-settings recovery in the settings UI, strengthens settings-panel request authentication and CSP protection, and enforces stricter host version and provider validation. Users on `v2.1.0` are advised to upgrade.
-
-## Highlights
-- Added explicit one-click recovery for corrupted settings files while preserving fail-closed behavior for automated partial writes.
-- Strengthened local settings-panel authentication, Content Security Policy headers, and standalone fallback request handling.
-- Added SemVer minimum-host checks, stricter filename validation, and fail-closed provider validation on host snapshots.
-
-## What's Changed
-
-### Security
-- Enforced strict token authentication, per-response CSP script nonces, and unified request gating on the local settings panel.
-- Tightened manifest filename validation and host-version compatibility checks across desktop platforms.
-- Enforced fail-closed handling whenever a host settings snapshot omits or supplies an invalid provider identifier.
-
-### Changed
-- Added explicit corrupted-settings reset support for the settings UI alongside safer JSON parsing and bounded atomic file-lock retries.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux), Addon Host `>= 2.1.0`
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v2.1.0...v2.1.1`
-
----
-
-## 한국어
-
 # v2.1.1 (2026-11-23)
 
 손상된 설정 파일의 명시적 UI 복구 기능을 추가하고, 로컬 설정 패널 인증·CSP 보호 및 호스트 버전·프로바이더 검증을 강화한 패치 릴리즈입니다. `v2.1.0` 사용자에게 업그레이드를 권장합니다.

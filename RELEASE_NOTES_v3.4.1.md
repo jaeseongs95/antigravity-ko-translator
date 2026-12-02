@@ -1,29 +1,3 @@
-## English
-
-# v3.4.1 (2026-12-01)
-
-## Highlights
-Hardens request normalization, local file-locking, release archive packaging, and CI checkout hygiene, and aligns minimum Extenra host version documentation (`>= 3.7.0`) across all README, documentation, and release note files.
-
-## What's Changed
-
-### Security
-- Hardened outbound network request handling to enforce single-pass validated URL strings and strict header name/value validation across all request paths.
-- Hardened local exclusive lock handling and temporary file cleanup with direct link-safe metadata inspection and atomic sentinel creation.
-- Hardened release archive packaging to fail closed if any required package directory is missing, non-directory, or a symbolic link / junction.
-- Disabled persistent checkout credentials across non-push GitHub Actions CI checkout steps.
-
-### Documentation
-- Added explicit minimum host version upgrade guidance (`Extenra >= 3.7.0`) to `RELEASE_NOTES_v3.4.0.md` and aligned minimum Extenra version references across `README.md`, `README.ko.md`, and `docs/`.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.7.0` (`AddonManifest.v3`)
-- **Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.4.0...v3.4.1
-
----
-
-## 한국어
-
 # v3.4.1 (2026-12-01)
 
 ## 핵심 변경사항

@@ -1,39 +1,3 @@
-## English
-
-# v2.3.0 (2026-11-24)
-
-This release adds first-class Remote Web compatibility alongside Antigravity Desktop, including multi-profile manifest declarations, host settings-tab integration, and host-UI exclusion guards.
-
-## Highlights
-- Added multi-profile host compatibility supporting both `antigravity-desktop` and `antigravity-remote-web`.
-- Added clean first-boot initialization for Remote Web while preserving fail-closed protection for corrupted settings and missing Desktop settings.
-- Registered a Host Control Panel settings tab and actions (`open-quick-settings`, `toggle-engine`) for environments without a statusbar plugin.
-
-## Upgrading & Breaking Changes
-- **Compatibility**: Requires Addon Host `>= 2.3.0`. After updating plugin files, re-register the manifest, approve trust, and restart Antigravity Desktop or rebuild the Remote Web bundle.
-
-## What's Changed
-
-### Security
-- Added defense-in-depth exclusion of host-owned UI elements (`[data-addon-host-ignore]`) alongside host ignore callbacks so host drawers and controls are never localized.
-- Preserved strict fail-closed behavior for corrupted settings snapshots across all host profiles and missing snapshots on Desktop.
-
-### Added
-- Declared multi-profile support (`antigravity-desktop` and `antigravity-remote-web`) in the plugin manifest and registry validator.
-- Added safe default initialization for first-time Remote Web sessions when no persisted snapshot exists yet.
-- Registered a host settings tab (`ko-translator.quick-settings`) and host actions (`open-quick-settings`, `toggle-engine`) with full cleanup on disposal.
-
-### Changed
-- Synchronized version metadata across package, manifest, runtime, build banner, and CLI reporting.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, Addon Host `>= 2.3.0`
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v2.2.0...v2.3.0`
-
----
-
-## 한국어
-
 # v2.3.0 (2026-11-24)
 
 기존 Antigravity 데스크톱의 Fail-Closed 보안 원칙을 유지하면서 원격 웹(`antigravity-remote-web`)을 공식 지원하고, 호스트 설정 탭 및 호스트 UI 보호 장치를 추가한 릴리즈입니다.

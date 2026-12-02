@@ -1,92 +1,92 @@
-# Configuration Reference
+# 설정 레퍼런스
 
-[한국어](configuration.ko.md) · [Documentation Index](../guide.md)
+[문서 목차](../guide.md)
 
-Authoritative schema, defaults, provider aliases, constraints, and validation error codes for `~/.gemini/antigravity/ko_translator_settings.json` (Desktop) and Extenra `ctx.storage` (Remote Web).
+`~/.gemini/antigravity/ko_translator_settings.json`(데스크톱) 및 Extenra `ctx.storage`(원격 웹)의 정본 스키마, 기본값, 프로바이더 별칭, 제약 조건 및 검증 오류 코드입니다.
 
-## Top-Level Settings Schema
+## 최상위 설정 스키마
 
-| Key | Type | Default | Constraints | Description |
+| 키 | 자료형 | 기본값 | 제약 조건 | 설명 |
 | --- | --- | --- | --- | --- |
-| `schemaVersion` | integer | `1` | Must be `1` | Settings schema version |
-| `enabled` | boolean | `true` | Strict boolean | Master switch for all translation and UI localization |
-| `translateThinking` | boolean | `true` | Strict boolean | Enable Thinking block translation |
-| `showThinking` | boolean | `true` | Strict boolean | Keep Thinking blocks visible |
-| `translateStaticUi` | boolean | `true` | Strict boolean | Enable static workbench UI localization |
-| `provider` | string | `"google-translate"` | Built-in ID, alias, or `/^[a-z0-9][a-z0-9._:-]{0,63}$/` | Active translation provider |
-| `llmConfig` | object | See `llmConfig` below | Validated object | Local LLM adapter configuration |
-| `cloudApiConfig` | object | See `cloudApiConfig` below | Validated object; no secret fields | External Cloud API configuration |
-| `customProviders` | array | `[]` | Max `16` items; unique non-reserved IDs | Declarative custom HTTP providers |
+| `schemaVersion` | integer | `1` | 반드시 `1` | 설정 스키마 버전 |
+| `enabled` | boolean | `true` | 엄격 boolean | 전체 번역 및 UI 한글화 마스터 스위치 |
+| `translateThinking` | boolean | `true` | 엄격 boolean | Thinking 블록 번역 활성화 여부 |
+| `showThinking` | boolean | `true` | 엄격 boolean | Thinking 영역 표시 유지 여부 |
+| `translateStaticUi` | boolean | `true` | 엄격 boolean | 영문 고정 워크벤치 UI 한글화 활성화 여부 |
+| `provider` | string | `"google-translate"` | 내장 ID·별칭 또는 `/^[a-z0-9][a-z0-9._:-]{0,63}$/` | 활성 번역 프로바이더 |
+| `llmConfig` | object | 아래 `llmConfig` 참고 | 검증된 객체 | 로컬 LLM 어댑터 설정 |
+| `cloudApiConfig` | object | 아래 `cloudApiConfig` 참고 | 검증된 객체, 비밀 필드 금지 | 외부 Cloud API 설정 |
+| `customProviders` | array | `[]` | 최대 `16`개, 고유·비예약 ID | 선언적 사용자 정의 HTTP 프로바이더 목록 |
 
-## Built-in Provider IDs and Reserved Aliases
+## 내장 프로바이더 ID 및 예약 별칭
 
-Custom providers cannot register any canonical built-in ID or built-in alias below.
+사용자 정의 프로바이더는 아래 정식 내장 ID 및 별칭을 등록할 수 없습니다.
 
-| Canonical ID | Reserved Aliases |
+| 정식 ID | 예약 별칭 |
 | --- | --- |
 | `google-translate` | `google`, `gtx` |
 | `local-llm` | `local`, `llm`, `ollama` |
 | `cloud-api` | `cloud`, `api`, `openai`, `claude`, `anthropic`, `gemini` |
 
-## `llmConfig` Object
+## `llmConfig` 객체
 
-| Key | Type | Default | Constraints | Description |
+| 키 | 자료형 | 기본값 | 제약 조건 | 설명 |
 | --- | --- | --- | --- | --- |
-| `baseUrl` | string | `"http://127.0.0.1:11434"` | Loopback HTTP by default; HTTPS requires `allowRemoteHttps: true`; secret query parameters forbidden | Model server base URL |
-| `model` | string | `"gemma3:4b"` | Non-empty string, max `128` chars | Model identifier |
-| `apiFormat` | string | `"ollama"` | `"ollama"`, `"openai"` (`"openai-compat"` normalized to `"openai"`) | Request/response protocol |
-| `allowRemoteHttps` | boolean | `false` | Strict boolean | Permit non-loopback public HTTPS endpoint |
-| `timeoutMs` | integer | `15000` | `1000..120000` | Request timeout in milliseconds |
+| `baseUrl` | string | `"http://127.0.0.1:11434"` | 기본 루프백 HTTP; HTTPS는 `allowRemoteHttps: true` 필요; 비밀 쿼리 금지 | 모델 서버 기본 URL |
+| `model` | string | `"gemma3:4b"` | 비어 있지 않은 문자열, 최대 `128`자 | 모델 식별자 |
+| `apiFormat` | string | `"ollama"` | `"ollama"`, `"openai"`(`"openai-compat"`은 `"openai"`로 정규화) | 요청/응답 프로토콜 |
+| `allowRemoteHttps` | boolean | `false` | 엄격 boolean | 비루프백 공개 HTTPS 엔드포인트 허용 여부 |
+| `timeoutMs` | integer | `15000` | `1000..120000` | 요청 타임아웃(밀리초) |
 
-## `cloudApiConfig` Object
+## `cloudApiConfig` 객체
 
-API keys are never stored in `cloudApiConfig`; they are stored exclusively in Extenra `ctx.secrets` (`allowRead: false`) in provider-scoped vault slots.
+API 키는 `cloudApiConfig`에 저장되지 않으며, Extenra `ctx.secrets`(`allowRead: false`)의 제공자별 격리 금고 슬롯에만 보관됩니다.
 
-| Key | Type | Default | Constraints | Description |
+| 키 | 자료형 | 기본값 | 제약 조건 | 설명 |
 | --- | --- | --- | --- | --- |
-| `preset` | string | `"openai"` | `openai`, `anthropic`, `gemini`, `openai-compat` (aliases normalized) | Vendor protocol preset |
-| `baseUrl` | string | `"https://api.openai.com/v1"` | Public HTTPS non-loopback only; first-party presets pinned to official host | Endpoint base URL |
-| `model` | string | `""` | `/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127}$/` when non-empty | Selected model ID (populated via live `/models` or manual entry) |
-| `timeoutMs` | integer | `20000` | `1000..120000` | Request timeout in milliseconds |
+| `preset` | string | `"openai"` | `openai`, `anthropic`, `gemini`, `openai-compat`(별칭 정규화) | 벤더 프로토콜 프리셋 |
+| `baseUrl` | string | `"https://api.openai.com/v1"` | 공개 비루프백 HTTPS 전용; 1st-party 프리셋은 공식 호스트 고정 | 엔드포인트 기본 URL |
+| `model` | string | `""` | 비어 있지 않을 때 `/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127}$/` | 선택된 모델 ID(라이브 `/models` 조회 또는 직접 입력) |
+| `timeoutMs` | integer | `20000` | `1000..120000` | 요청 타임아웃(밀리초) |
 
-### Cloud API Presets
+### Cloud API 프리셋
 
-| Preset | Aliases | Default Base URL | Host Pinning | Auth Header |
+| 프리셋 | 별칭 | 기본 Base URL | 호스트 고정 | 인증 헤더 |
 | --- | --- | --- | --- | --- |
 | `openai` | `gpt` | `https://api.openai.com/v1` | `api.openai.com` | `Authorization: Bearer <secret>` |
 | `anthropic` | `claude` | `https://api.anthropic.com` | `api.anthropic.com` | `x-api-key: <secret>` |
 | `gemini` | `google`, `google-gemini` | `https://generativelanguage.googleapis.com` | `generativelanguage.googleapis.com` | `x-goog-api-key: <secret>` |
-| `openai-compat` | `compat`, `openrouter`, `deepseek`, `groq`, `custom` | `https://openrouter.ai/api/v1` | User-approved public HTTPS | `Authorization: Bearer <secret>` |
+| `openai-compat` | `compat`, `openrouter`, `deepseek`, `groq`, `custom` | `https://openrouter.ai/api/v1` | 사용자 승인 공개 HTTPS | `Authorization: Bearer <secret>` |
 
-## `customProviders[]` Item Schema
+## `customProviders[]` 항목 스키마
 
-| Key | Type | Required | Default | Constraints |
+| 키 | 자료형 | 필수 | 기본값 | 제약 조건 |
 | --- | --- | :---: | --- | --- |
-| `id` | string | Yes | — | Lowercase slug; cannot match built-in IDs or aliases; unique |
-| `label` | string | No | `id` | Control chars stripped; max `80` chars |
-| `endpointUrl` | string | Yes | — | Loopback HTTP or public HTTPS (`allowRemoteHttps: true`); no secret query params |
-| `method` | string | No | `"POST"` | Must be `"POST"` |
-| `headers` | object | No | `{}` | Valid RFC header names; credential, hop-by-hop, `Content-Type`, `Sec-*`, `Proxy-*` headers forbidden |
-| `bodyTemplate` | JSON value | Yes | — | Max nesting depth `16`; supports `{{text}}`, `{{sourceLang}}`, `{{targetLang}}` |
-| `responsePath` | string | Yes | — | Non-empty dot-separated path; `__proto__`, `prototype`, `constructor` forbidden |
-| `allowRemoteHttps` | boolean | No | `false` | Permit public HTTPS endpoint |
-| `maxConcurrency` | integer | No | `2` | Bounded positive integer |
-| `timeoutMs` | integer | No | `15000` | `1000..120000` |
+| `id` | string | 예 | — | 소문자 식별자; 내장 ID·별칭과 중복 불가; 배열 내 고유 |
+| `label` | string | 아니오 | `id` | 제어 문자 제거, 최대 `80`자 |
+| `endpointUrl` | string | 예 | — | 루프백 HTTP 또는 공개 HTTPS(`allowRemoteHttps: true`); 비밀 쿼리 금지 |
+| `method` | string | 아니오 | `"POST"` | 반드시 `"POST"` |
+| `headers` | object | 아니오 | `{}` | 유효한 RFC 헤더명; 인증·홉별·`Content-Type`·`Sec-*`·`Proxy-*` 헤더 금지 |
+| `bodyTemplate` | JSON 값 | 예 | — | 최대 중첩 깊이 `16`; `{{text}}`, `{{sourceLang}}`, `{{targetLang}}` 지원 |
+| `responsePath` | string | 예 | — | 비어 있지 않은 점(`.`) 구분 경로; `__proto__`, `prototype`, `constructor` 금지 |
+| `allowRemoteHttps` | boolean | 아니오 | `false` | 공개 HTTPS 엔드포인트 허용 여부 |
+| `maxConcurrency` | integer | 아니오 | `2` | 제한된 양의 정수 |
+| `timeoutMs` | integer | 아니오 | `15000` | `1000..120000` |
 
-## Validation and Store Error Codes
+## 검증 및 저장소 오류 코드
 
-| Code | Retryable | Meaning |
+| 코드 | 재시도 가능 | 의미 |
 | --- | :---: | --- |
-| `SETTINGS_LOCK_BUSY` | Yes | Exclusive lock on `ko_translator_settings.json` is held by another writer |
-| `SETTINGS_FILE_CORRUPTED` | No | Settings file failed JSON parsing or strict schema validation |
-| `ERR_UNSAFE_JSON_PROTO_KEY` | No | JSON input contains `__proto__`, `constructor`, or `prototype` |
-| `UNSUPPORTED_SETTINGS_SCHEMA_VERSION` | No | `schemaVersion` is not `1` |
-| `INVALID_BOOLEAN_SETTING` | No | One of the four boolean toggles received a non-boolean value |
-| `FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG` | No | Plaintext secret field (`apiKey`, `secret`, `token`, etc.) supplied in `cloudApiConfig` |
-| `FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS` | No | Credential header supplied inside `customProviders[].headers` |
-| `FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS` | No | Secret-like query parameter found in `customProviders[].endpointUrl` |
-| `FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL` | No | Secret-like query parameter found in `llmConfig.baseUrl` |
-| `ERR_CLOUD_API_HTTPS_REQUIRED` | No | Cloud API URL is not a public non-loopback `https://` endpoint |
-| `ERR_CLOUD_API_HOST_MISMATCH` | No | First-party Cloud API preset URL does not match its pinned official hostname |
-| `TOO_MANY_CUSTOM_PROVIDERS` | No | `customProviders` contains more than `16` items |
-| `DUPLICATE_CUSTOM_PROVIDER_ID` | No | Two `customProviders` entries share the same normalized `id` |
+| `SETTINGS_LOCK_BUSY` | 예 | 다른 프로세스가 `ko_translator_settings.json` 배타적 잠금을 보유 중임 |
+| `SETTINGS_FILE_CORRUPTED` | 아니오 | 설정 파일이 JSON 파싱 또는 엄격 스키마 검증에 실패함 |
+| `ERR_UNSAFE_JSON_PROTO_KEY` | 아니오 | JSON 입력에 `__proto__`, `constructor`, `prototype` 키가 포함됨 |
+| `UNSUPPORTED_SETTINGS_SCHEMA_VERSION` | 아니오 | `schemaVersion`이 `1`이 아님 |
+| `INVALID_BOOLEAN_SETTING` | 아니오 | 4개 불리언 토글 중 하나에 비불리언 값이 전달됨 |
+| `FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG` | 아니오 | `cloudApiConfig`에 평문 비밀 필드(`apiKey`, `secret`, `token` 등)가 포함됨 |
+| `FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS` | 아니오 | `customProviders[].headers`에 인증 헤더가 포함됨 |
+| `FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS` | 아니오 | `customProviders[].endpointUrl`에 비밀 형태 쿼리 파라미터가 포함됨 |
+| `FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL` | 아니오 | `llmConfig.baseUrl`에 비밀 형태 쿼리 파라미터가 포함됨 |
+| `ERR_CLOUD_API_HTTPS_REQUIRED` | 아니오 | Cloud API URL이 공개 비루프백 `https://` 엔드포인트가 아님 |
+| `ERR_CLOUD_API_HOST_MISMATCH` | 아니오 | 공식 1st-party Cloud API 프리셋 URL이 고정된 공식 호스트명과 불일치함 |
+| `TOO_MANY_CUSTOM_PROVIDERS` | 아니오 | `customProviders` 항목이 `16`개를 초과함 |
+| `DUPLICATE_CUSTOM_PROVIDER_ID` | 아니오 | 둘 이상의 `customProviders` 항목이 동일한 정규화 `id`를 사용함 |

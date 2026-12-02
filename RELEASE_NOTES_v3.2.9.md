@@ -1,32 +1,3 @@
-## English
-
-# v3.2.9 (2026-11-30)
-
-This release delivers an end-to-end performance, memory, network, and bundle-size optimization pass across Desktop and Remote Web while preserving full behavioral and host compatibility.
-
-## Highlights
-- Reduced the shipped renderer bundle size by **~44.7%** (`540 KB` → `~299 KB`) through deterministic minification for faster startup and script parsing.
-- Accelerated steady-state UI localization scans (**4.2×**), dictionary pattern matching (**2.8×–4.9×**), and plain-paragraph Thinking tokenization (**10.7×**).
-- Added reference-counted, cancellation-aware in-flight request deduplication and faster cache hydration to cut duplicate upstream translation calls.
-
-## What's Changed
-
-### Changed
-- Enabled deterministic bundle minification with preserved function names to shrink `dist/renderer.js` by ~44.7% with zero host AST policy violations.
-- Optimized static UI scanning with fast-path skipping for already-translated or unmatched nodes, per-pass parent exclusion memoization, and tighter DOM traversal pruning.
-- Reduced unnecessary DOM observer wakeups by removing unused style and visibility attribute filters, eliminating redundant trigger-button scans, and caching overlay stylesheet injection.
-- Added a zero-clone fast path for plain paragraphs without inline code or links during Thinking block tokenization, and moved unchanged-snapshot checks earlier in the translation pipeline.
-- Improved dictionary matching throughput using pure-Korean fast rejection, first-character/digit dispatch, O(1) tool-clause maps, precompiled patterns, and LRU cache promotion.
-- Upgraded the translation service with cancellation-aware shared in-flight request deduplication, an O(1) queue structure, LRU cache promotion, and faster cache hydration.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.8...v3.2.9`
-
----
-
-## 한국어
-
 # v3.2.9 (2026-11-30)
 
 기존 동작과 호스트 호환성을 그대로 유지하면서 데스크톱과 원격 웹 전 계층의 성능, 메모리 사용량, 네트워크 효율 및 번들 크기를 대폭 최적화한 릴리즈입니다.

@@ -1,32 +1,3 @@
-## English
-
-# v3.2.8 (2026-11-30)
-
-This maintenance release strengthens automated behavioral test verification across DOM observation, translation cancellation, lifecycle disposal, and cross-platform CI execution.
-
-## Highlights
-- Strengthened automated behavioral assertions for DOM mutation guards, in-flight translation cancellation, resource cleanup, and CSS selector matching.
-- Enforced strict fail-closed Headless Chromium end-to-end verification in CI environments so browser tests never skip silently.
-- Expanded CLI, runtime version-fallback, and documentation test matrix coverage across Ubuntu and Windows CI.
-
-## What's Changed
-
-### Changed
-- Strengthened unit and integration test suites to verify exact DOM scan counts, zero stale writes on translation abort, post-dispose immutability, real event-listener cleanup, and real DOM CSS selector matching.
-- Enforced fail-closed Headless Chromium end-to-end test execution in CI pipelines.
-- Added automated test coverage for the host installer CLI wrapper and runtime version-consistency fallbacks, and updated the test matrix documentation.
-
-### Fixed
-- Fixed async test environment isolation helpers so temporary home-directory overrides remain active until asynchronous callbacks complete.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.7...v3.2.8`
-
----
-
-## 한국어
-
 # v3.2.8 (2026-11-30)
 
 DOM 감시, 번역 중단 처리, 리소스 해제 및 크로스플랫폼 CI 실행 전반의 자동화 행위 검증 신뢰도를 높인 정비 릴리즈입니다.

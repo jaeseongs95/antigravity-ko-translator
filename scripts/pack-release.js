@@ -36,7 +36,6 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const RELEASE_ARCHIVE_PREFIX = 'antigravity-ko-translator';
 const STATIC_ROOT_FILES = Object.freeze([
   'LICENSE',
-  'README.ko.md',
   'README.md',
   'addon-manifest.v3.json',
   'package-lock.json',

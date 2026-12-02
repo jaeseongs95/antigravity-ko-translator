@@ -1,32 +1,3 @@
-## English
-
-# v3.8.0 (2026-12-02)
-
-## Highlights
-Eliminates structural streaming bottlenecks, reduces Cloud LLM API response latency, and strengthens runtime security bounds across the translation pipeline.
-
-## What's Changed
-
-### Performance
-- **Streaming-Safe Slot Preservation & Adaptive Debounce**: Unchanged finalized Thinking paragraphs now remain in-flight and render immediately upon completion even while subsequent paragraphs are actively streaming, eliminating repeated mid-stream cancellations and redundant API calls. Initial rendering uses a faster `50ms` debounce while active streaming coalesces at `150ms`.
-- **Higher Cloud API Parallelism & Bounded Parallel Fallback**: Increased External Cloud API default concurrency (`2` → `4`) for multi-batch conversations and parallelized batch fallback slots within bounded concurrency instead of serializing them one by one.
-- **Lower Cloud LLM Reasoning & Payload Overhead**: Added compact JSON batch inputs, structured JSON response mode for official OpenAI and Gemini batch requests, and minimal reasoning/thinking budgets for supported reasoning models, backed by an automatic bounded HTTP 400 parameter fallback cache for full forward compatibility.
-- **Reduced Main-Thread Scan & Cache Overhead**: Throttled full-document mutation scans to `120ms` while keeping fast-pass conversation scanning immediate, removed redundant regex re-validation over already-validated internal cache entries on flush, and reused a shared `TextEncoder` for durable storage quota trimming.
-
-### Security
-- **Bounded Response & Output Safeguards**: Enforced a strict maximum LLM response size cap, rejected abnormally amplified translation outputs before DOM rendering or cache persistence, guarded structured response parsing against inherited prototype properties, bounded internal parameter fallback caches, and expanded secret redaction patterns in sanitized error messages.
-
-### Testing
-- Added regression tests covering streaming-safe slot preservation, adaptive debounce, bounded parallel batch fallback, Cloud API reasoning/JSON-mode parameter fallbacks, coalesced DOM scan throttling, and response-size/amplification/redaction security guards.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.9.0` (`AddonManifest.v3`)
-- **Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.7.0...v3.8.0
-
----
-
-## 한국어
-
 # v3.8.0 (2026-12-02)
 
 ## 핵심 변경사항

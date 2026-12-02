@@ -1,75 +1,102 @@
-# CLI Reference
+# CLI 레퍼런스
 
-[한국어](cli.ko.md) · [Documentation Index](../guide.md)
+[문서 목차](../guide.md)
 
-Exact command contracts for npm scripts, the explicit host lifecycle CLI (`host/cli.js` via `scripts/ensure_ko_thought_patch.js`), and the reproducible Userscript builder (`scripts/build-userscript.js`).
+`package.json`의 npm 스크립트, 명시적 호스트 수명주기 CLI(`scripts/ensure_ko_thought_patch.js` → `host/cli.js`), 재현 가능한 Userscript 빌더(`scripts/build-userscript.js`), 결정적 릴리즈 패키저(`scripts/pack-release.js`)의 정확한 명령 계약입니다.
 
-## npm Scripts (`package.json`)
+## npm 스크립트 (`package.json`)
 
-| Script | Underlying Command | Mutates Files | Purpose |
+| 스크립트 | 실행 명령 | 파일 변경 | 역할 |
 | --- | --- | :---: | --- |
-| `npm run build` | `node ./scripts/build.js` | Yes | Build deterministic single renderer bundle `dist/renderer.js` |
-| `npm run build:check` | `node ./scripts/build.js --check` | No | Verify `dist/renderer.js` matches source byte-for-byte |
-| `npm run build:userscript` | `node ./scripts/build-userscript.js` | Yes | Build Userscript `.user.js` and `.meta.js` assets via sibling Extenra |
-| `npm run test:unit` | `node --test test/unit/*.test.js` | No | Execute all unit, SDK parity, policy, and Chromium E2E tests |
-| `npm run test:coverage` | `node --test --experimental-test-coverage ...` | Yes (`coverage/`) | Run all tests and emit LCOV report to `coverage/lcov.info` |
-| `npm test` | `node ./scripts/build.js --check && node --test test/unit/*.test.js` | No | Verify bundle determinism and execute the complete test suite |
-| `npm run status` | `node ./scripts/ensure_ko_thought_patch.js --status` | No | Print read-only JSON status report |
-| `npm run install:addon` | `node ./scripts/ensure_ko_thought_patch.js --install` | Yes | Register `addons.d/ko-thought-translator.json` and initialize missing settings |
-| `npm run uninstall:addon` | `node ./scripts/ensure_ko_thought_patch.js --uninstall` | Yes | Remove manifest registration and `ko_translator_settings.json` |
-| `npm run rollback` | `node ./scripts/ensure_ko_thought_patch.js --rollback` | Yes | Remove this plugin's manifest and settings while preserving Extenra host |
+| `npm run build` | `node ./scripts/build.js` | 예 | 결정적 단일 렌더러 번들 `dist/renderer.js` 빌드 |
+| `npm run build:check` | `node ./scripts/build.js --check` | 아니오 | `dist/renderer.js`가 소스와 바이트 단위로 일치하는지 검증 |
+| `npm run build:userscript` | `node ./scripts/build-userscript.js` | 예 | 인접 Extenra를 호출해 `.user.js` 및 `.meta.js` 생성 |
+| `npm run pack:release` | `node ./scripts/pack-release.js` | 예 | 결정적 `.tar.gz`, Userscript 및 `SHA256SUMS.txt` 릴리즈 자산 패키징 |
+| `npm run test:unit` | `node --test test/unit/*.test.js` | 아니오 | 전체 단위·SDK 패리티·정책·Chromium E2E 테스트 실행 |
+| `npm run test:coverage` | `node --test --experimental-test-coverage ...` | 예 (`coverage/`) | 전체 테스트 실행 및 `coverage/lcov.info` 생성 |
+| `npm test` | `node ./scripts/build.js --check && node --test test/unit/*.test.js` | 아니오 | 번들 결정성 검증 및 전체 테스트 스위트 실행 |
+| `npm run sonar` | `sonar-scanner-npm` | 예 (`.scannerwork/`) | 정적 분석 스캐너 실행 |
+| `npm run status` | `node ./scripts/ensure_ko_thought_patch.js --status` | 아니오 | 읽기 전용 JSON 상태 보고서 출력 |
+| `npm run install:addon` | `node ./scripts/ensure_ko_thought_patch.js --install` | 예 | `addons.d/ko-thought-translator.json` 등록 및 누락 설정 초기화 |
+| `npm run uninstall:addon` | `node ./scripts/ensure_ko_thought_patch.js --uninstall` | 예 | 매니페스트 등록 및 `ko_translator_settings.json` 제거 |
+| `npm run rollback` | `node ./scripts/ensure_ko_thought_patch.js --rollback` | 예 | Extenra 호스트를 보존한 채 이 플러그인의 매니페스트·설정 제거 |
 
-> `install:loader` and `uninstall:loader` remain as aliases of `install:addon` and `uninstall:addon`.
+> `install:loader`와 `uninstall:loader`는 각각 `install:addon`과 `uninstall:addon`의 별칭입니다.
 
-## Host Lifecycle CLI (`scripts/ensure_ko_thought_patch.js`)
+## 호스트 수명주기 CLI (`scripts/ensure_ko_thought_patch.js`)
 
-The CLI runs explicitly without background daemons and never modifies `app.asar`.
+백그라운드 데몬 없이 명시적으로 실행되며 `app.asar`를 절대 수정하지 않습니다.
 
-| Flag | Alias | Exit Code (OK / Error) | Behavior |
+| 플래그 | 별칭 | 종료 코드 (정상 / 오류) | 동작 |
 | --- | --- | :---: | --- |
-| `--status` | *(default when no args)* | `0` / `1` | Outputs JSON status report with zero file mutations |
-| `--install` | `--register` | `0` / `1` | Validates and writes `<appDir>/addons.d/ko-thought-translator.json`; creates `<appDir>/ko_translator_settings.json` only if absent |
-| `--uninstall` | `--unregister` | `0` / `1` | Deletes `<appDir>/addons.d/ko-thought-translator.json` and `<appDir>/ko_translator_settings.json` |
-| `--rollback` | — | `0` / `1` | Same plugin cleanup as `--uninstall`, returning `status: "MANIFEST_REMOVED_HOST_PRESERVED"` |
+| `--status` | *(인자 없을 때 기본값)* | `0` / `1` | 파일 변경 없이 JSON 상태 보고서 출력 |
+| `--install` | `--register` | `0` / `1` | `<appDir>/addons.d/ko-thought-translator.json` 검증·등록, `<appDir>/ko_translator_settings.json` 부재 시 초기화 |
+| `--uninstall` | `--unregister` | `0` / `1` | `<appDir>/addons.d/ko-thought-translator.json` 및 `<appDir>/ko_translator_settings.json` 삭제 |
+| `--rollback` | — | `0` / `1` | `--uninstall`과 동일하게 플러그인 정리 후 `status: "MANIFEST_REMOVED_HOST_PRESERVED"` 반환 |
 
-### `--status` JSON Output Fields
+### `--status` JSON 출력 필드
 
-| Field | Type | Meaning |
+| 필드 | 자료형 | 의미 |
 | --- | --- | --- |
-| `version` | string | Plugin SemVer from `package.json` |
-| `manifestSchema` | string | `"AddonManifest.v3"` (or `"AddonManifest.v2"` if an older file is registered) |
-| `patchMarker` | string | Host profile marker |
-| `pluginEnabled` | boolean | Read-only result from `~/.gemini/config/config.json` (`false` if explicitly disabled or corrupted) |
-| `manifestRegistered` | boolean | `true` when the registered manifest passes contract validation |
+| `version` | string | `package.json`의 플러그인 SemVer |
+| `manifestSchema` | string | `"AddonManifest.v3"`(구버전 등록 시 `"AddonManifest.v2"`) |
+| `patchMarker` | string | 호스트 프로필 마커 |
+| `pluginEnabled` | boolean | `~/.gemini/config/config.json` 읽기 전용 확인 결과(명시적 비활성 또는 손상 시 `false`) |
+| `manifestRegistered` | boolean | 등록된 매니페스트가 계약 검증을 통과했는지 여부 |
 | `manifestValidation` | object | `{ ok: boolean, reason?: string }` |
-| `addonHostInstalled` | boolean | Whether Extenra loader script is present |
-| `addonHostVersion` | string \| null | Detected Extenra host version |
-| `addonHostCompatible` | boolean | `true` when `addonHostVersion >= minHostVersion` (`3.9.3`) |
-| `settings` | object \| null | Parsed `ko_translator_settings.json` when valid |
-| `settingsCorrupted` | boolean | `true` if `ko_translator_settings.json` fails strict validation |
-| `settingsError` | string \| null | Validation error message when `settingsCorrupted` is `true` |
+| `addonHostInstalled` | boolean | Extenra 로더 스크립트 존재 여부 |
+| `addonHostVersion` | string \| null | 감지된 Extenra 호스트 버전 |
+| `addonHostCompatible` | boolean | `addonHostVersion >= minHostVersion`(`3.9.3`) 충족 여부 |
+| `asarLoaderInstalled` | boolean | `addonHostInstalled`와 동일한 호환성 별칭 |
+| `settings` | object \| null | 유효할 때 파싱된 `ko_translator_settings.json` |
+| `settingsCorrupted` | boolean | `ko_translator_settings.json` 엄격 검증 실패 여부 |
+| `settingsError` | string \| null | `settingsCorrupted`가 `true`일 때의 검증 오류 메시지 |
 
-## Userscript Builder (`scripts/build-userscript.js`)
+## Userscript 빌더 (`scripts/build-userscript.js`)
 
-Reads `permissions.net.httpsHosts` from `addon-manifest.v3.json` and invokes Extenra's `addon-host --build-addon-userscript` with `--grant-xhr`, all declared `--connect` hosts, and auto-update URLs.
+`addon-manifest.v3.json`의 `permissions.net.httpsHosts`를 읽어 Extenra의 `addon-host --build-addon-userscript`를 `--grant-xhr`, 모든 `--connect` 호스트, 자동 업데이트 URL과 함께 호출합니다.
 
-| Flag | Required | Default | Description |
+| 플래그 | 필수 | 기본값 | 설명 |
 | --- | :---: | --- | --- |
-| `--out-dir <path>` | No | `dist/userscript` | Output directory for `.user.js` and `.meta.js` |
-| `--manifest <path>` | No | `addon-manifest.v3.json` | Source `AddonManifest.v3` file |
-| `--update-base-url <url>` | No | `https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download` | Base URL used for `@updateURL` and `@downloadURL` |
-| `--extenra-bin <path>` | No | `../extenra/bin/addon-host.js` | Path to Extenra `addon-host.js` executable |
+| `--out-dir <path>` | 아니오 | `dist/userscript` | `.user.js` 및 `.meta.js` 출력 디렉터리 |
+| `--manifest <path>` | 아니오 | `addon-manifest.v3.json` | 원본 `AddonManifest.v3` 파일 경로 |
+| `--update-base-url <url>` | 아니오 | `https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download` | `@updateURL` 및 `@downloadURL` 기본 URL |
+| `--extenra-bin <path>` | 아니오 | `../extenra/bin/addon-host.js` | Extenra `addon-host.js` 실행 파일 경로 |
 
-### Userscript Builder Error Codes
+### Userscript 빌더 오류 코드
 
-| Code | Exit | Meaning |
+| 코드 | 종료 | 의미 |
 | --- | :---: | --- |
-| `ERR_MISSING_OUT_DIR` | `1` | `--out-dir` argument missing or empty |
-| `ERR_EMPTY_MANIFEST_HTTPS_HOSTS` | `1` | Manifest declares no `permissions.net.httpsHosts` entries |
-| `ERR_EXTENRA_BIN_NOT_FOUND` | `1` | Extenra `addon-host.js` binary was not found |
-| `ERR_USERSCRIPT_BUILD_FAILED` | `1` | Extenra builder returned failure or non-zero `astViolations` |
-| `ERR_INVALID_USERSCRIPT_HEADER` | `1` | Generated file lacks a valid `==UserScript==` header |
-| `ERR_USERSCRIPT_VERSION_MISMATCH` | `1` | `@version` does not match manifest `version` |
-| `ERR_MISSING_GRANT_GM_XHR` | `1` | `@grant GM_xmlhttpRequest` header is missing |
-| `ERR_MISSING_CONNECT_HOST` | `1` | One or more manifest `httpsHosts` entries are missing from `@connect` |
-| `ERR_MISSING_UPDATE_URL` / `ERR_MISSING_DOWNLOAD_URL` | `1` | Auto-update header URLs do not match `--update-base-url` |
+| `ERR_MISSING_OUT_DIR` | `1` | `--out-dir` 인자 누락 또는 빈 문자열 |
+| `ERR_EMPTY_MANIFEST_HTTPS_HOSTS` | `1` | 매니페스트의 `permissions.net.httpsHosts`가 비어 있음 |
+| `ERR_EXTENRA_BIN_NOT_FOUND` | `1` | Extenra `addon-host.js` 파일을 찾지 못함 |
+| `ERR_USERSCRIPT_BUILD_FAILED` | `1` | Extenra 빌더 실패 또는 `astViolations`가 0이 아님 |
+| `ERR_INVALID_USERSCRIPT_HEADER` | `1` | 생성 파일에 유효한 `==UserScript==` 헤더가 없음 |
+| `ERR_USERSCRIPT_VERSION_MISMATCH` | `1` | `@version`이 매니페스트 `version`과 불일치 |
+| `ERR_MISSING_GRANT_GM_XHR` | `1` | `@grant GM_xmlhttpRequest` 헤더 누락 |
+| `ERR_MISSING_CONNECT_HOST` | `1` | 매니페스트 `httpsHosts` 중 `@connect` 누락 발생 |
+| `ERR_MISSING_UPDATE_URL` / `ERR_MISSING_DOWNLOAD_URL` | `1` | 자동 업데이트 URL이 `--update-base-url`과 불일치 |
+
+## 릴리즈 패키저 (`scripts/pack-release.js`)
+
+Extenra `v3.9.3+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아카이브(`antigravity-ko-translator-v<version>.tar.gz`), Userscript(`.user.js`, `.meta.js`), 표준 소문자 `SHA256SUMS.txt`를 생성합니다.
+
+| 플래그 | 필수 | 기본값 | 설명 |
+| --- | :---: | --- | --- |
+| `--out-dir <path>` | 아니오 | `dist/release` | 릴리즈 자산 출력 디렉터리 |
+| `--skip-userscript` | 아니오 | *(미지정 시 포함)* | Userscript 자산 생성을 생략하고 `.tar.gz`와 `SHA256SUMS.txt`만 생성 |
+| `--skip-bundle-check` | 아니오 | *(미지정 시 검증)* | 패키징 전 `dist/renderer.js` 결정성 재검증 생략 |
+| `--update-base-url <url>` | 아니오 | `https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download` | Userscript `@updateURL` / `@downloadURL` 기본 URL |
+| `--extenra-bin <path>` | 아니오 | `../extenra/bin/addon-host.js` | Userscript 빌드에 사용할 Extenra `addon-host.js` 경로 |
+
+### 릴리즈 패키저 오류 코드
+
+| 코드 | 종료 | 의미 |
+| --- | :---: | --- |
+| `ERR_MISSING_OUT_DIR` | `1` | `--out-dir` 인자 누락 또는 빈 문자열 |
+| `ERR_RELEASE_VERSION_MISMATCH` | `1` | `package.json`과 `addon-manifest.v3.json`의 `version` 불일치 |
+| `ERR_RELEASE_PLUGIN_ID_MISMATCH` | `1` | 매니페스트 `pluginId`가 `ko-thought-translator`가 아님 |
+| `ERR_RELEASE_MANIFEST_INVALID` | `1` | 매니페스트 계약 검증 실패 |
+| `ERR_RELEASE_MISSING_DIR` / `ERR_RELEASE_NON_DIRECTORY` | `1` | 필수 패키징 디렉터리(`dist`, `host`, `scripts`, `skills`) 누락 또는 비디렉터리 |
+| `ERR_RELEASE_SYMLINK_FORBIDDEN` | `1` | 패키징 대상 파일 또는 디렉터리에 심볼릭 링크·정션 포함 |
+| `ERR_RELEASE_UNSAFE_ENTRY_PATH` / `ERR_TAR_PATH_TOO_LONG` | `1` | 아카이브 엔트리 경로가 안전 규격 또는 USTAR 길이 제한 위반 |

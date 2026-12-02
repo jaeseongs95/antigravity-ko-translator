@@ -1,33 +1,3 @@
-## English
-
-# v3.2.11 (2026-11-30)
-
-This security hardening release strengthens provider identifier reservation, host network boundary enforcement, credential header validation, and client-side settings sanitization. All users on versions prior to `v3.2.11` are advised to upgrade.
-
-## Highlights
-- Enforced strict identifier reservation across all built-in translation engines and their aliases so custom configurations can never override or remove built-in providers.
-- Hardened desktop loopback network policy enforcement and credential-header descriptor validation to fail closed under all unsupported configurations.
-- Added pre-persistence validation for custom provider settings in host-managed storage.
-
-## What's Changed
-
-### Security
-- Enforced unified identifier reservation across validation, host configuration storage, and runtime registration so custom provider definitions cannot collide with built-in providers or any built-in provider aliases.
-- Restricted local-loopback fallback routing strictly to the Remote Web surface so desktop installations honor host loopback restrictions fail-closed.
-- Strengthened outbound credential-header descriptor validation to reject malformed, incomplete, or unrecognized credential references fail-closed.
-- Added pre-storage validation of custom provider entries in browser/host storage bridges so invalid or disallowed definitions are filtered out before persistence or hydration.
-
-### Changed
-- Consolidated built-in provider identifiers and alias mappings into a single shared definition and expanded automated security regression coverage.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.2.10...v3.2.11`
-
----
-
-## 한국어
-
 # v3.2.11 (2026-11-30)
 
 내장 번역 프로바이더 식별자 예약 검증, 호스트 네트워크 경계 통제, 인증 헤더 검증, 호스트 스토리지 설정 사전 검증을 강화한 보안 하드닝 릴리즈입니다. `v3.2.11` 미만 버전을 사용 중인 모든 사용자에게 업그레이드를 권장합니다.

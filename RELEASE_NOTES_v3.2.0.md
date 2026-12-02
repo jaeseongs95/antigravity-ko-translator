@@ -1,34 +1,3 @@
-## English
-
-# v3.2.0 (2026-11-26)
-
-This release introduces live vendor model listing inside Quick Settings, adds compatibility with modern OpenAI reasoning models, and improves API error diagnostics.
-
-## Highlights
-- Added a dynamic model `<select>` box with live `[불러오기]` model fetching across OpenAI, Anthropic, Google Gemini, and OpenAI-compatible APIs (plus manual custom model input).
-- Added compatibility with modern OpenAI reasoning and Chat Completions models (`max_completion_tokens` and reasoning-safe token budgets).
-- Surfaced redacted API server error messages on HTTP failures and fixed button text wrapping in Quick Settings.
-
-## What's Changed
-
-### Security
-- Added automatic credential redaction (`[REDACTED]`) before displaying upstream API error messages in the Quick Settings diagnostics UI.
-
-### Added
-- Replaced the plain model text input in the Cloud API card with a model `<select>` dropdown, live `[불러오기]` fetching via Extenra `ctx.secrets`, automatic refresh when a key is saved, and a `직접 입력...` manual fallback.
-
-### Fixed
-- Fixed HTTP 400 errors on modern OpenAI Chat Completions and reasoning models (`gpt-5*`, `gpt-6-luna`, `o1`/`o3`/`o4`) by sending `max_completion_tokens`, omitting `temperature: 0` on reasoning-capable models, and raising completion token budgets.
-- Fixed Quick Settings action buttons (such as `키 삭제`) wrapping onto two lines.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.3.0` (`AddonManifest.v3`)
-- **Full Changelog**: `https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.1.0...v3.2.0`
-
----
-
-## 한국어
-
 # v3.2.0 (2026-11-26)
 
 빠른 설정 UI에 벤더 라이브 모델 목록 조회 기능을 추가하고, 최신 OpenAI 추론 모델 호환성과 API 오류 진단을 개선한 릴리즈입니다.

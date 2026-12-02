@@ -1,30 +1,3 @@
-## English
-
-# v3.7.0 (2026-12-02)
-
-## Highlights
-Adds **multi-item batch API translation** for **External Cloud API** (Anthropic Claude, OpenAI, Google Gemini, OpenAI-compatible) and **Local LLM** (Ollama / OpenAI-compatible), coalescing concurrent Thinking paragraphs, bullet lists, and dynamic UI widgets into a single structured JSON API request to dramatically cut API call count, RPM pressure, repeated system-prompt input tokens, and end-to-end latency.
-
-## What's Changed
-
-### Added
-- **Micro-Window Batch Coalescing & `translateTexts` Service API**: Automatically coalesces concurrent uncached translation requests within a bounded micro-window (`25ms`) into a single provider batch call (up to 8 items / 3,000 chars for External Cloud API, 6 items / 2,400 chars for Local LLM), while deduplicating identical concurrent texts, serving cache hits immediately, and routing single-item or oversized requests cleanly through the plain single-item path with zero JSON overhead.
-- **Structured Batch Translation for External Cloud API & Local LLM**: Implemented `translateBatch` across Anthropic Messages, OpenAI Chat Completions, Google Gemini `generateContent`, OpenAI-compatible endpoints, and Local Ollama/OpenAI chat endpoints with a dedicated batch system prompt, conservative output token budgeting (`<= 4096`), HTTP 400 temperature-parameter auto-retry parity, and linear-time balanced JSON response extraction.
-
-### Improved
-- **Resilient Partial Fallback & Cancellation Semantics**: Valid items in a batch are cached and rendered immediately even if an individual slot misses a placeholder token or fails output validation—only failed slots fall back to single-item translation. Transport/rate-limit errors (`HTTP 401/403/429/5xx`) fail fast without amplifying into `N` retry calls. Ref-counted per-item `AbortSignal` handling keeps a shared batch alive until every waiter cancels, and epoch fencing prevents stale in-flight batches from polluting cache.
-
-### Testing
-- Added comprehensive unit and end-to-end tests verifying multi-paragraph/list Thinking blocks dispatch a single Claude API request instead of `N`, batch protocol parsing & token preservation across all 4 cloud protocols and Local LLM, chunking bounds, deduplication, partial fallback, rate-limit non-amplification, ref-counted abort, and epoch fencing.
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.9.0` (`AddonManifest.v3`)
-- **Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.6.0...v3.7.0
-
----
-
-## 한국어
-
 # v3.7.0 (2026-12-02)
 
 ## 핵심 변경사항

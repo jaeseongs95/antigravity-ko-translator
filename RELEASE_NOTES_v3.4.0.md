@@ -1,32 +1,3 @@
-## English
-
-# v3.4.0 (2026-12-01)
-
-## Highlights
-Integrates Extenra v3.7.0 trusted-asset auto-updates (`AddonManifest.v3.update` metadata, deterministic `.tar.gz` + `SHA256SUMS.txt` release packaging, and a desktop-only `ctx.updates` bar in Quick Settings) with full integrity verification and Remote Web guards.
-
-## Upgrading & Breaking Changes
-- **Minimum Extenra Host Version Raised (`3.3.0` → `3.7.0`)**: Declaring `AddonManifest.v3.update` requires `Extenra >= 3.7.0`. Users running Extenra `3.3.0`–`3.6.0` must upgrade the host (`addon-host --upgrade`) before upgrading to `v3.4.0`.
-
-## What's Changed
-
-### Added
-- **Deterministic Release Archive & Checksum Packager (`npm run pack:release`)**: Added `scripts/pack-release.js` to produce deterministic POSIX USTAR `antigravity-ko-translator-v<version>.tar.gz` archives alongside `ko-thought-translator.user.js`, `ko-thought-translator.meta.js`, and a canonical lowercase `SHA256SUMS.txt` compatible with Extenra v3.7.0 strict trusted-asset verification.
-- **`AddonManifest.v3.update` Metadata & Registry Validation**: Declared `update` (`github: "jaeseongs95/antigravity-ko-translator"`, `checksumAsset: "SHA256SUMS.txt"`, `channel: "stable"`) in `addon-manifest.v3.json` and added contract validation for `update` metadata in `host/addon-registry.js`.
-- **Desktop `ctx.updates` Quick Settings Bar**: Added a compact update bar in `quick-settings-ui.js` backed by `host-capability-adapter.js`'s `ctx.updates` facade (`getStatus`, `check`, `requestUpdate`, `onStatusChange`) to check for and apply verified updates on Antigravity Desktop, display trust-approval requirements clearly, and stay hidden on Remote Web (`ERR_UPDATE_DESKTOP_ONLY`) or unsupported hosts.
-
-### Changed
-- Raised `compatibility.minHostVersion` in `addon-manifest.v3.json` and CLI host compatibility checks (`host/cli.js`) to `3.7.0` to match the `AddonManifest.v3.update` schema and `ctx.updates` contract.
-- Pinned the sibling Extenra host SDK checkout in GitHub Actions CI to Extenra v3.7.0 (`84c569c564498630d1e263a639edf7eaabbfc821`).
-
-## Compatibility & Full Changelog
-- **Supported Environments**: Antigravity 2.0 Desktop (Windows / macOS / Linux) & Remote Web, `Extenra >= 3.7.0` (`AddonManifest.v3`)
-- **Full Changelog**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/v3.3.0...v3.4.0
-
----
-
-## 한국어
-
 # v3.4.0 (2026-12-01)
 
 ## 핵심 변경사항

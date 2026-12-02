@@ -1,22 +1,22 @@
-# Operations and Troubleshooting Guide
+# 운영 및 장애 대응 가이드
 
-[한국어](operations.ko.md) · [Documentation Index](../guide.md)
+[문서 목차](../guide.md)
 
-This guide provides day-two operational procedures for upgrading, backing up settings, recovering corrupted settings, uninstalling or rolling back, and diagnosing runtime issues.
+이 가이드는 플러그인 업그레이드, 설정 백업·복구, 손상 설정 복구, 제거·롤백 및 런타임 장애 진단 절차를 안내합니다.
 
-## Prerequisites
-- Existing installation on Antigravity Desktop (`Extenra >= 3.9.3`) or Remote Web.
-- Terminal access to the plugin directory and `addon-host`.
+## 사전 요구사항
+- Antigravity 데스크톱(`Extenra >= 3.9.3`) 또는 원격 웹에 플러그인 설치 완료.
+- 플러그인 디렉터리 및 `addon-host` 실행 터미널 접근 권한.
 
-## Procedure 1: Upgrade to a New Version
+## 절차 1: 새 버전으로 업그레이드
 
-### Option A: Trusted In-App Update with Host Approval (Desktop, Extenra >= 3.9.3)
-1. Open the Quick Settings modal and click **업데이트 확인** in the update bar to check for newer releases.
-2. When a newer verified release (`antigravity-ko-translator-v<version>.tar.gz` + `SHA256SUMS.txt`) is available, open Extenra Settings (**Addon Manager**) and explicitly approve and apply the update (`trusted` plugins require explicit host approval in Extenra `>= 3.8.2`).
-3. Confirm the updated `dist/renderer.js` SHA-256 trust digest in Extenra Settings to activate the new version.
+### 방법 A: 호스트 명시 승인 기반 신뢰 업데이트 (데스크톱, Extenra >= 3.9.3)
+1. 빠른 설정 모달 하단 업데이트 바에서 **업데이트 확인**을 클릭해 새 릴리즈 여부를 확인합니다.
+2. 무결성이 검증된 새 릴리즈(`antigravity-ko-translator-v<version>.tar.gz` + `SHA256SUMS.txt`)가 감지되면 Extenra 설정 화면(**애드온 관리**)에서 업데이트를 명시적으로 승인·적용합니다(Extenra `>= 3.8.2`부터 `trusted` 플러그인 업데이트는 호스트 승인이 필수입니다).
+3. Extenra 설정 화면에서 새 `dist/renderer.js` SHA-256 해시 신뢰 승인을 확인해 활성화합니다.
 
-### Option B: Manual Upgrade from Source
-1. Pull the target release tag or commit and rebuild the deterministic bundle:
+### 방법 B: 소스에서 수동 업그레이드
+1. 대상 릴리즈 태그 또는 커밋을 체크아웃하고 결정적 번들을 다시 빌드합니다.
 
 ```bash
 git fetch --tags
@@ -26,83 +26,83 @@ npm run build
 npm test
 ```
 
-2. Mirror the updated files (no symlinks) into `~/.gemini/config/plugins/ko-thought-translator/` (see [Installation Guide](installation.md)).
-3. Re-register and re-approve the updated SHA-256 digest in Extenra:
+2. 심볼릭 링크 없이 갱신된 실제 파일을 `~/.gemini/config/plugins/ko-thought-translator/`에 미러링합니다([설치 가이드](installation.md) 참고).
+3. Extenra에서 매니페스트 재등록 및 새 SHA-256 해시 신뢰 승인을 실행합니다.
 
 ```bash
 addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manifest.v3.json
 addon-host trust approve ko-thought-translator
 ```
 
-4. If serving Remote Web from Extenra, rebuild `remote-dist` and run `addon-host --profile remote-web --doctor`.
-5. Restart Antigravity Desktop or refresh Remote Web.
+4. Extenra 원격 웹 번들도 운영하는 경우 `remote-dist`를 재빌드하고 `addon-host --profile remote-web --doctor`를 확인합니다.
+5. Antigravity 데스크톱을 재시작하거나 원격 웹을 새로고침합니다.
 
-## Procedure 2: Back Up and Restore Settings
+## 절차 2: 설정 백업 및 복구
 
-Desktop settings live in `~/.gemini/antigravity/ko_translator_settings.json`. API keys are stored separately inside Extenra's secrets vault and are not part of this file.
+데스크톱 설정 파일은 `~/.gemini/antigravity/ko_translator_settings.json`에 저장됩니다. API 키는 Extenra 시크릿 금고에 별도 보관되므로 이 파일에 포함되지 않습니다.
 
-1. Back up the JSON file before manual edits:
+1. 수동 편집 전 설정 파일을 백업합니다.
 
 ```bash
 cp ~/.gemini/antigravity/ko_translator_settings.json ~/.gemini/antigravity/ko_translator_settings.json.bak
 ```
 
-2. To restore, copy the backup back in place while Antigravity is closed, then validate with `npm run status`.
+2. 복구 시에는 Antigravity를 종료한 뒤 백업 파일을 원래 경로로 덮어쓰고 `npm run status`로 검증합니다.
 
-## Procedure 3: Recover Corrupted Settings
+## 절차 3: 손상된 설정 복구
 
-When `ko_translator_settings.json` fails JSON parsing or schema validation, the plugin fails closed (`enabled: false`, `provider: null`, zero external requests) instead of silently overwriting your file.
+`ko_translator_settings.json`이 JSON 구문 오류나 스키마 검증 실패를 일으키면, 플러그인은 파일을 임의로 덮어쓰지 않고 Fail-Closed(`enabled: false`, `provider: null`, 외부 요청 0건) 상태로 멈춥니다.
 
-1. Inspect the exact error:
+1. 정확한 오류 원인을 확인합니다.
 
 ```bash
 npm run status
 ```
 
-2. Choose one recovery path:
-   - **In-app recovery**: Open Quick Settings and click the corrupted-settings recovery button, which explicitly passes `allowCorruptedRecovery: true` to reset to safe defaults.
-   - **Manual fix**: Repair the invalid JSON field in `~/.gemini/antigravity/ko_translator_settings.json` (see [Configuration Reference](../reference/configuration.md)) and re-run `npm run status`.
+2. 다음 두 가지 복구 경로 중 하나를 선택합니다.
+   - **앱 내 원클릭 복구**: 빠른 설정 모달을 열고 손상 설정 복구 버튼을 클릭합니다(`allowCorruptedRecovery: true`로 안전 기본값 초기화).
+   - **수동 수정**: `~/.gemini/antigravity/ko_translator_settings.json`의 잘못된 필드를 수정한 뒤([설정 레퍼런스](../reference/configuration.md) 참고) `npm run status`를 다시 실행합니다.
 
-## Procedure 4: Clear Translation Cache
+## 절차 4: 번역 캐시 초기화
 
-1. Open the Quick Settings modal from the status bar button.
-2. Click **캐시 초기화** to purge cached Thinking translations from `localStorage`.
-3. Click **지금 다시 번역** to translate visible Thinking blocks with fresh requests.
+1. 상태바 버튼에서 빠른 설정 모달을 엽니다.
+2. **캐시 초기화**를 클릭해 `localStorage`에 저장된 Thinking 번역 캐시를 비웁니다.
+3. **지금 다시 번역**을 클릭해 화면의 Thinking 블록을 새로 번역합니다.
 
-## Procedure 5: Uninstall or Roll Back
+## 절차 5: 제거 및 롤백
 
-1. Remove this plugin's manifest registration and isolated settings file without touching Extenra or `app.asar`:
+1. Extenra나 `app.asar`에 손대지 않고 이 플러그인의 매니페스트 등록과 전용 설정 파일만 제거합니다.
 
 ```bash
 npm run uninstall:addon
 ```
 
-Or run rollback (equivalent manifest/settings removal with an explicit reminder that `app.asar` rollback belongs to Extenra):
+또는 롤백 명령을 실행합니다(동일하게 이 플러그인의 매니페스트·설정만 제거하며, `app.asar` 롤백은 Extenra에 위임됨을 안내).
 
 ```bash
 npm run rollback
 ```
 
-2. Remove `~/.gemini/config/plugins/ko-thought-translator/` if you no longer need the plugin files.
-3. To roll back Extenra's `app.asar` host patch itself, run `addon-host --rollback` in Extenra.
+2. 플러그인 파일 자체가 더 이상 필요 없으면 `~/.gemini/config/plugins/ko-thought-translator/` 디렉터리를 삭제합니다.
+3. Extenra의 `app.asar` 호스트 패치 자체를 원복하려면 Extenra에서 `addon-host --rollback`을 실행합니다.
 
-## Verification
+## 검증
 
-After upgrades or recovery, run:
+업그레이드 또는 복구 후 아래 명령을 실행합니다.
 
 ```bash
 npm run status
 addon-host --doctor
 ```
 
-Confirm `settingsCorrupted: false`, `manifestRegistered: true`, and `healthy: true`.
+출력에서 `settingsCorrupted: false`, `manifestRegistered: true`, `healthy: true`를 확인합니다.
 
-## Troubleshooting
+## 문제 해결
 
-| Symptom / Error Code | Cause | Resolution |
+| 증상 / 오류 코드 | 원인 | 해결 방법 |
 | --- | --- | --- |
-| `SETTINGS_LOCK_BUSY` | Another process holds the exclusive settings lock | Wait for concurrent writes to finish; stale locks expire after 15 seconds |
-| `SETTINGS_FILE_CORRUPTED` | Malformed JSON, unsupported `schemaVersion`, or invalid field type | Run `npm run status` to view details and recover via Quick Settings or manual JSON fix |
-| `ERR_UNSAFE_JSON_PROTO_KEY` | Settings file contains `__proto__`, `constructor`, or `prototype` keys | Remove the disallowed keys from `ko_translator_settings.json` |
-| Plugin stays disabled on Desktop after fresh install | `ko_translator_settings.json` is missing (Desktop fails closed) | Run `npm run install:addon` to initialize default settings |
-| Status bar shows `번역:꺼짐` | Master `enabled` switch is `false` or plugin disabled in `~/.gemini/config/config.json` | Enable in Quick Settings and check `pluginEnabled` in `npm run status` |
+| `SETTINGS_LOCK_BUSY` | 다른 프로세스가 설정 파일 배타적 잠금을 보유 중임 | 동시 쓰기 완료를 기다림(유휴 잠금은 15초 후 만료) |
+| `SETTINGS_FILE_CORRUPTED` | 손상된 JSON, 미지원 `schemaVersion` 또는 잘못된 필드 자료형 | `npm run status`로 상세 확인 후 빠른 설정 복구 또는 JSON 수동 수정 |
+| `ERR_UNSAFE_JSON_PROTO_KEY` | 설정 파일에 `__proto__`, `constructor`, `prototype` 키가 포함됨 | `ko_translator_settings.json`에서 해당 키 제거 |
+| 신규 데스크톱 설치 후 번역기가 비활성 유지 | `ko_translator_settings.json` 누락(데스크톱 Fail-Closed 동작) | `npm run install:addon` 실행으로 기본 설정 초기화 |
+| 상태바에 `번역:꺼짐` 표시 | 마스터 `enabled`가 `false`이거나 `~/.gemini/config/config.json`에서 비활성화됨 | 빠른 설정에서 활성화하고 `npm run status`의 `pluginEnabled` 확인 |
