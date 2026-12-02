@@ -41,6 +41,37 @@ function createAntigravityThinkingTranslator({
 } = {}) {
   const doc = targetDoc || (typeof document !== 'undefined' ? document : null);
   const noTranslateSelector = buildEffectiveNoTranslateSelector(extraExcludedSelector, doc);
+  const slotJobsByHost = new WeakMap();
+
+  function abortControllerSafely(ctrl) {
+    if (!ctrl || typeof ctrl.abort !== 'function') return;
+    try {
+      ctrl.abort();
+    } catch (_err) {}
+  }
+
+  function clearHostSlotJobs(el) {
+    const jobs = el ? slotJobsByHost.get(el) : null;
+    if (jobs) {
+      for (const job of jobs.values()) {
+        abortControllerSafely(job.ctrl);
+      }
+      jobs.clear();
+      slotJobsByHost.delete(el);
+    }
+  }
+
+  function computeStreamingDebounceMs(hadPrevWrapChildren) {
+    return hadPrevWrapChildren ? 150 : 50;
+  }
+
+  function areAllWrapSlotsTranslated(wrap, expectedCount) {
+    if (!wrap || !wrap.children || wrap.children.length !== expectedCount) return false;
+    for (let i = 0; i < wrap.children.length; i++) {
+      if (wrap.children[i].__agySlotTranslated !== true) return false;
+    }
+    return true;
+  }
 
   function translateStaticSync(raw) {
     return catalog && typeof catalog.translateSync === 'function' ? catalog.translateSync(raw) : null;
@@ -94,10 +125,9 @@ function createAntigravityThinkingTranslator({
 
   function resetThoughtHost(el) {
     if (!el) return;
+    clearHostSlotJobs(el);
     if (el.__agyAbortCtrl) {
-      try {
-        el.__agyAbortCtrl.abort();
-      } catch (_err) {}
+      abortControllerSafely(el.__agyAbortCtrl);
       delete el.__agyAbortCtrl;
     }
     if (el.__agyStreamDebounce) {
@@ -209,12 +239,6 @@ function createAntigravityThinkingTranslator({
     }
     delete cursorEdit.__agyNoEnglishSnapshot;
 
-    if (cursorEdit.__agyAbortCtrl) {
-      try {
-        cursorEdit.__agyAbortCtrl.abort();
-      } catch (_err) {}
-      delete cursorEdit.__agyAbortCtrl;
-    }
     if (cursorEdit.__agyStreamDebounce) {
       clearTimer(cursorEdit.__agyStreamDebounce);
       delete cursorEdit.__agyStreamDebounce;
@@ -228,42 +252,56 @@ function createAntigravityThinkingTranslator({
     }
 
     const prevWrapChildren = Array.from(wrap.children || []);
+    const debounceMs = computeStreamingDebounceMs(prevWrapChildren.length > 0);
 
     if (blockChildren.length > 0) {
+      const prevJobs = slotJobsByHost.get(cursorEdit) || null;
       const slots = blockChildren.map((ch, idx) => {
         const chSrc = String(ch.textContent || '').trim();
+        const slotKey = `${idx}\u0000${chSrc}`;
         const prevSlot = prevWrapChildren[idx];
         if (
           prevSlot &&
           prevSlot.getAttribute('data-agy-src') === chSrc &&
           /[가-힣]/.test(prevSlot.textContent || '')
         ) {
-          return { orig: ch, slot: prevSlot, alreadyDone: true, src: chSrc };
+          prevSlot.__agySlotTranslated = true;
+          return { orig: ch, slot: prevSlot, alreadyDone: true, alreadyInflight: false, src: chSrc, slotKey };
         }
         const syncNode = tryTranslateBlockElementSync(ch);
         if (syncNode) {
           syncNode.setAttribute('data-agy-src', chSrc);
+          syncNode.__agySlotTranslated = true;
           if (!prevSlot) {
             wrap.appendChild(syncNode);
           } else if (prevSlot !== syncNode) {
             wrap.replaceChild(syncNode, prevSlot);
           }
-          return { orig: ch, slot: syncNode, alreadyDone: true, src: chSrc };
+          return { orig: ch, slot: syncNode, alreadyDone: true, alreadyInflight: false, src: chSrc, slotKey };
+        }
+        const existingJob = prevJobs && prevJobs.get(slotKey);
+        if (existingJob && !existingJob.ctrl.signal.aborted && prevSlot && prevSlot.parentNode === wrap) {
+          existingJob.slot = prevSlot;
+          prevSlot.__agySlotTranslated = false;
+          return { orig: ch, slot: prevSlot, alreadyDone: false, alreadyInflight: true, src: chSrc, slotKey };
         }
         if (prevSlot && /[가-힣]/.test(prevSlot.textContent || '')) {
-          return { orig: ch, slot: prevSlot, alreadyDone: false, src: chSrc };
+          prevSlot.__agySlotTranslated = false;
+          return { orig: ch, slot: prevSlot, alreadyDone: false, alreadyInflight: false, src: chSrc, slotKey };
         }
         if (prevSlot && prevSlot.getAttribute('data-agy-src') === chSrc) {
-          return { orig: ch, slot: prevSlot, alreadyDone: false, src: chSrc };
+          prevSlot.__agySlotTranslated = false;
+          return { orig: ch, slot: prevSlot, alreadyDone: false, alreadyInflight: false, src: chSrc, slotKey };
         }
         const initialNode = ch.cloneNode(true);
         initialNode.setAttribute('data-agy-src', chSrc);
+        initialNode.__agySlotTranslated = false;
         if (!prevSlot) {
           wrap.appendChild(initialNode);
         } else {
           wrap.replaceChild(initialNode, prevSlot);
         }
-        return { orig: ch, slot: initialNode, alreadyDone: false, src: chSrc };
+        return { orig: ch, slot: initialNode, alreadyDone: false, alreadyInflight: false, src: chSrc, slotKey };
       });
 
       while (wrap.children.length > slots.length) {
@@ -272,10 +310,34 @@ function createAntigravityThinkingTranslator({
       cursorEdit.setAttribute('data-agy-ko-ready', '1');
       if (triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
 
-      const pendingSlots = slots.filter((s) => !s.alreadyDone);
+      const survivingKeys = new Set();
+      for (const s of slots) {
+        if (s.alreadyInflight) survivingKeys.add(s.slotKey);
+      }
+
+      if (survivingKeys.size === 0) {
+        if (cursorEdit.__agyAbortCtrl) {
+          abortControllerSafely(cursorEdit.__agyAbortCtrl);
+          delete cursorEdit.__agyAbortCtrl;
+        }
+        clearHostSlotJobs(cursorEdit);
+      } else if (prevJobs) {
+        for (const [key, job] of Array.from(prevJobs.entries())) {
+          if (!survivingKeys.has(key)) {
+            abortControllerSafely(job.ctrl);
+            prevJobs.delete(key);
+          }
+        }
+      }
+
+      const pendingSlots = slots.filter((s) => !s.alreadyDone && !s.alreadyInflight);
       if (pendingSlots.length === 0) {
-        cursorEdit.__agyLastSnapshot = rawSnapshot;
-        delete cursorEdit.__agyPendingSnapshot;
+        if (survivingKeys.size === 0) {
+          cursorEdit.__agyLastSnapshot = rawSnapshot;
+          delete cursorEdit.__agyPendingSnapshot;
+        } else {
+          cursorEdit.__agyPendingSnapshot = rawSnapshot;
+        }
         return;
       }
 
@@ -283,64 +345,112 @@ function createAntigravityThinkingTranslator({
       cursorEdit.__agyStreamDebounce = setTimer(async () => {
         delete cursorEdit.__agyStreamDebounce;
         if (isDisposed() || cursorEdit.__agyPendingSnapshot !== rawSnapshot) return;
-        const abortCtrl = new AbortController();
-        cursorEdit.__agyAbortCtrl = abortCtrl;
-        let allTranslated = true;
+
+        let jobs = slotJobsByHost.get(cursorEdit);
+        if (!jobs) {
+          jobs = new Map();
+          slotJobsByHost.set(cursorEdit, jobs);
+        }
+        let hostAbortCtrl = cursorEdit.__agyAbortCtrl;
+        if (!hostAbortCtrl || (hostAbortCtrl.signal && hostAbortCtrl.signal.aborted)) {
+          hostAbortCtrl = new AbortController();
+          const trackedJobs = jobs;
+          hostAbortCtrl.signal.addEventListener(
+            'abort',
+            () => {
+              for (const activeJob of trackedJobs.values()) {
+                abortControllerSafely(activeJob.ctrl);
+              }
+            },
+            { once: true }
+          );
+          cursorEdit.__agyAbortCtrl = hostAbortCtrl;
+        }
 
         try {
           await Promise.all(
-            pendingSlots.map(async ({ orig, slot, src }) => {
-              if (abortCtrl.signal.aborted || cursorEdit.__agyPendingSnapshot !== rawSnapshot) {
-                allTranslated = false;
+            pendingSlots.map(async ({ orig, slot, src, slotKey }) => {
+              if (hostAbortCtrl.signal.aborted || cursorEdit.__agyPendingSnapshot !== rawSnapshot) {
                 return;
               }
-              if (orig.tagName === 'UL' || orig.tagName === 'OL') {
-                const listClone = orig.cloneNode(false);
-                const items = Array.from(orig.querySelectorAll(':scope > li'));
-                const itemResults = await Promise.all(
-                  items.map((li) => translateBlockElement(li, abortCtrl.signal))
-                );
-                if (abortCtrl.signal.aborted || cursorEdit.__agyPendingSnapshot !== rawSnapshot) {
-                  allTranslated = false;
-                  return;
+              const slotCtrl = new AbortController();
+              const job = { ctrl: slotCtrl, slot, src };
+              jobs.set(slotKey, job);
+              try {
+                if (orig.tagName === 'UL' || orig.tagName === 'OL') {
+                  const listClone = orig.cloneNode(false);
+                  const items = Array.from(orig.querySelectorAll(':scope > li'));
+                  const itemResults = await Promise.all(
+                    items.map((li) => translateBlockElement(li, slotCtrl.signal))
+                  );
+                  if (isDisposed() || slotCtrl.signal.aborted || hostAbortCtrl.signal.aborted) {
+                    return;
+                  }
+                  let listTranslated = true;
+                  for (const res of itemResults) {
+                    if (!res.translated) listTranslated = false;
+                    listClone.appendChild(res.node);
+                  }
+                  listClone.setAttribute('data-agy-src', src);
+                  listClone.__agySlotTranslated = listTranslated;
+                  if (job.slot.parentNode === wrap) wrap.replaceChild(listClone, job.slot);
+                } else {
+                  const res = await translateBlockElement(orig, slotCtrl.signal);
+                  if (isDisposed() || slotCtrl.signal.aborted || hostAbortCtrl.signal.aborted) {
+                    return;
+                  }
+                  res.node.setAttribute('data-agy-src', src);
+                  res.node.__agySlotTranslated = Boolean(res.translated);
+                  if (job.slot.parentNode === wrap) wrap.replaceChild(res.node, job.slot);
                 }
-                for (const res of itemResults) {
-                  if (!res.translated) allTranslated = false;
-                  listClone.appendChild(res.node);
+              } finally {
+                if (jobs.get(slotKey) === job) {
+                  jobs.delete(slotKey);
                 }
-                listClone.setAttribute('data-agy-src', src);
-                if (slot.parentNode === wrap) wrap.replaceChild(listClone, slot);
-              } else {
-                const res = await translateBlockElement(orig, abortCtrl.signal);
-                if (abortCtrl.signal.aborted || cursorEdit.__agyPendingSnapshot !== rawSnapshot) {
-                  allTranslated = false;
-                  return;
-                }
-                if (!res.translated) allTranslated = false;
-                res.node.setAttribute('data-agy-src', src);
-                if (slot.parentNode === wrap) wrap.replaceChild(res.node, slot);
               }
             })
           );
 
-          if (!abortCtrl.signal.aborted && cursorEdit.__agyPendingSnapshot === rawSnapshot) {
+          if (
+            !isDisposed() &&
+            !hostAbortCtrl.signal.aborted &&
+            jobs.size === 0 &&
+            !cursorEdit.__agyStreamDebounce &&
+            cursorEdit.__agyPendingSnapshot
+          ) {
+            const completedSnap = cursorEdit.__agyPendingSnapshot;
             delete cursorEdit.__agyPendingSnapshot;
-            if (allTranslated) {
-              cursorEdit.__agyLastSnapshot = rawSnapshot;
+            if (areAllWrapSlotsTranslated(wrap, wrap.children.length) && wrap.children.length > 0) {
+              cursorEdit.__agyLastSnapshot = completedSnap;
             }
             cursorEdit.setAttribute('data-agy-ko-ready', '1');
+            if (triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
           }
-          if (triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
         } finally {
-          if (cursorEdit.__agyAbortCtrl === abortCtrl) {
-            delete cursorEdit.__agyAbortCtrl;
+          if (jobs.size === 0) {
+            if (slotJobsByHost.get(cursorEdit) === jobs) {
+              slotJobsByHost.delete(cursorEdit);
+            }
+            if (cursorEdit.__agyAbortCtrl === hostAbortCtrl) {
+              delete cursorEdit.__agyAbortCtrl;
+            }
           }
-          if (cursorEdit.__agyPendingSnapshot === rawSnapshot && cursorEdit.__agyLastSnapshot !== rawSnapshot) {
+          if (
+            (hostAbortCtrl.signal.aborted || jobs.size === 0) &&
+            cursorEdit.__agyPendingSnapshot === rawSnapshot &&
+            cursorEdit.__agyLastSnapshot !== rawSnapshot
+          ) {
             delete cursorEdit.__agyPendingSnapshot;
           }
         }
-      }, 150);
+      }, debounceMs);
     } else {
+      if (cursorEdit.__agyAbortCtrl) {
+        abortControllerSafely(cursorEdit.__agyAbortCtrl);
+        delete cursorEdit.__agyAbortCtrl;
+      }
+      clearHostSlotJobs(cursorEdit);
+
       const p = doc.createElement('p');
       p.textContent = rawSnapshot;
       const syncNode = tryTranslateBlockElementSync(p);
@@ -396,7 +506,7 @@ function createAntigravityThinkingTranslator({
             delete cursorEdit.__agyPendingSnapshot;
           }
         }
-      }, 150);
+      }, debounceMs);
     }
   }
 
@@ -529,10 +639,9 @@ function createAntigravityThinkingTranslator({
     }
     if (doc && typeof doc.querySelectorAll === 'function') {
       doc.querySelectorAll('.cursor-edit, [data-agy-ko-thought-host="1"]').forEach((el) => {
+        clearHostSlotJobs(el);
         if (el.__agyAbortCtrl) {
-          try {
-            el.__agyAbortCtrl.abort();
-          } catch (_err) {}
+          abortControllerSafely(el.__agyAbortCtrl);
           delete el.__agyAbortCtrl;
         }
         if (el.__agyStreamDebounce) {
@@ -544,7 +653,10 @@ function createAntigravityThinkingTranslator({
         delete el.__agyNoEnglishSnapshot;
         const wrap = el.querySelector && el.querySelector(':scope > .agy-ko-thought-wrap');
         if (wrap) {
-          Array.from(wrap.children || []).forEach((ch) => ch.removeAttribute('data-agy-src'));
+          Array.from(wrap.children || []).forEach((ch) => {
+            ch.removeAttribute('data-agy-src');
+            delete ch.__agySlotTranslated;
+          });
         }
       });
       doc.querySelectorAll('[data-testid="browser-subagent-thinking"] span').forEach((el) => {

@@ -30,7 +30,8 @@ function createTranslationService({
     throw new RangeError('defaultProviderId must be a valid provider id');
   }
 
-  const memCache = sharedMemCache instanceof Map ? sharedMemCache : new Map();
+  const isExternalMemCache = sharedMemCache instanceof Map;
+  const memCache = isExternalMemCache ? sharedMemCache : new Map();
   const inflightMap = new Map();
   const queue = [];
   let queueHead = 0;
@@ -147,11 +148,9 @@ function createTranslationService({
   function flushCache() {
     if (disposed || !storage || typeof storage.setItem !== 'function') return;
     enforceCacheBound();
-    const entries = Array.from(memCache.entries())
-      .filter(([k, v]) => !isInvalidCachedOrTranslatedText(v, k))
-      .slice(-maxCacheEntries);
     const serialized = Object.create(null);
-    for (const [k, v] of entries) {
+    for (const [k, v] of memCache.entries()) {
+      if (isExternalMemCache && isInvalidCachedOrTranslatedText(v, k)) continue;
       serialized[k] = v;
     }
     storage.setItem(cacheStorageKey, JSON.stringify(serialized));
@@ -649,9 +648,26 @@ function createTranslationService({
         }
       }
 
-      for (const item of fallbackItems) {
-        if (batchCtrl.signal.aborted || isRequestContextStale(reqEpoch, reqEffectiveId)) break;
-        await runSingleItemTranslation(item, provider, item.upstreamSignal);
+      if (fallbackItems.length > 0) {
+        const fallbackConc = Math.min(Math.max(1, Number(provider.maxConcurrency) || 2), 4, fallbackItems.length);
+        let nextIdx = 0;
+        const runFallbackWorker = async () => {
+          while (nextIdx < fallbackItems.length) {
+            if (batchCtrl.signal.aborted || isRequestContextStale(reqEpoch, reqEffectiveId)) return;
+            const item = fallbackItems[nextIdx];
+            nextIdx += 1;
+            await runSingleItemTranslation(item, provider, item.upstreamSignal);
+          }
+        };
+        if (fallbackConc <= 1) {
+          await runFallbackWorker();
+        } else {
+          const workers = [];
+          for (let w = 0; w < fallbackConc; w += 1) {
+            workers.push(runFallbackWorker());
+          }
+          await Promise.all(workers);
+        }
       }
     }, batchCtrl.signal)
       .catch((err) => {
