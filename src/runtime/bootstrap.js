@@ -84,7 +84,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.9.1',
+  version = '3.10.0',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -505,21 +505,49 @@ function createTranslatorRuntime({
     };
   }
 
-  function ensureStyleElement() {
+  const hostThemeFacade =
+    hostCapability && hostCapability.theme && typeof hostCapability.theme.getMode === 'function'
+      ? hostCapability.theme
+      : null;
+  const hostSecurityRedactor =
+    hostCapability && hostCapability.security && typeof hostCapability.security.redactText === 'function'
+      ? hostCapability.security.redactText
+      : null;
+  let activeThemeMode = hostThemeFacade ? (hostThemeFacade.getMode() === 'light' ? 'light' : 'dark') : 'dark';
+
+  function redactRuntimeError(raw) {
+    if (!raw) return null;
+    const str = String(raw);
+    if (!hostSecurityRedactor) return str;
+    try {
+      const redacted = hostSecurityRedactor(str);
+      return typeof redacted === 'string' ? redacted : str;
+    } catch (_err) {
+      return str;
+    }
+  }
+
+  function ensureStyleElement(forceRefresh = false) {
     if (disposed || !targetDoc || !hostAdapter.styleId) return;
-    if (cachedOverlayCss === null) {
-      cachedOverlayCss = typeof hostAdapter.buildOverlayCss === 'function' ? hostAdapter.buildOverlayCss() : '';
+    if (cachedOverlayCss === null || forceRefresh) {
+      cachedOverlayCss =
+        typeof hostAdapter.buildOverlayCss === 'function' ? hostAdapter.buildOverlayCss(activeThemeMode) : '';
     }
     if (!cachedOverlayCss) return;
     if (hostCapability && typeof hostCapability.injectStyle === 'function') {
-      if (!hostStyleInjected) {
+      if (!hostStyleInjected || forceRefresh) {
         hostCapability.injectStyle(hostAdapter.styleId, cachedOverlayCss);
         hostStyleInjected = true;
       }
       return;
     }
     const existing = targetDoc.getElementById && targetDoc.getElementById(hostAdapter.styleId);
-    if (existing) return;
+    if (existing) {
+      if (forceRefresh) {
+        existing.textContent = cachedOverlayCss;
+      }
+      return;
+    }
     const parent = targetDoc.head || targetDoc.documentElement;
     if (!parent || typeof targetDoc.createElement !== 'function') return;
     const styleEl = targetDoc.createElement('style');
@@ -702,6 +730,24 @@ function createTranslatorRuntime({
     started = true;
     disposables.register(() => triggerController.detachListeners());
 
+    if (hostThemeFacade && typeof hostThemeFacade.onDidChange === 'function') {
+      try {
+        const unsubTheme = hostThemeFacade.onDidChange((snap) => {
+          if (disposed) return;
+          const nextMode = snap && snap.mode === 'light' ? 'light' : 'dark';
+          if (nextMode !== activeThemeMode) {
+            activeThemeMode = nextMode;
+            if (runtimeActive) {
+              ensureStyleElement(true);
+            }
+          }
+        });
+        if (typeof unsubTheme === 'function') {
+          disposables.register(unsubTheme);
+        }
+      } catch (_err) {}
+    }
+
     if (state.enabled) {
       activateRuntime();
     }
@@ -859,7 +905,7 @@ function createTranslatorRuntime({
       provider: state.provider,
       availableProviders: providerRegistry.listProviderIds(),
       cacheSize: translationService.getCacheSize(),
-      lastError: scanError || customProviderError || translationError,
+      lastError: redactRuntimeError(scanError || customProviderError || translationError),
     };
   }
 
@@ -881,7 +927,7 @@ function createTranslatorRuntime({
       failClosed: failClosedFlag,
       settingsCorrupted: settingsCorruptedFlag,
       settingsMissing: settingsMissingFlag,
-      lastError: scanError || customProviderError || translationError,
+      lastError: redactRuntimeError(scanError || customProviderError || translationError),
       hasHostSettingsBridge,
       canSaveSettings: Boolean(
         !hasHostSettingsBridge || (hostCapability && typeof hostCapability.saveSettings === 'function')
