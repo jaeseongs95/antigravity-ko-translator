@@ -146,8 +146,18 @@ function createTranslationService({
   }
 
   function flushCache() {
-    if (disposed || !storage || typeof storage.setItem !== 'function') return;
+    if (disposed || !storage) return;
     enforceCacheBound();
+    if (typeof storage.setCacheEntries === 'function') {
+      const entries = [];
+      for (const [k, v] of memCache.entries()) {
+        if (isExternalMemCache && isInvalidCachedOrTranslatedText(v, k)) continue;
+        entries.push([k, v]);
+      }
+      storage.setCacheEntries(cacheStorageKey, entries);
+      return;
+    }
+    if (typeof storage.setItem !== 'function') return;
     const serialized = Object.create(null);
     for (const [k, v] of memCache.entries()) {
       if (isExternalMemCache && isInvalidCachedOrTranslatedText(v, k)) continue;
@@ -816,11 +826,7 @@ function createTranslationService({
         candidate = await invokeProviderWithFallback(activeProvider, clean, protectedText, savedTokens, upstreamSignal);
       } catch (err) {
         candidate = null;
-        if (typeof onTranslationError === 'function') {
-          try {
-            onTranslationError(err, activeProvider.id);
-          } catch (_ignored) {}
-        }
+        reportTranslationError(err, activeProvider.id);
       }
 
       if (upstreamSignal.aborted) return text;

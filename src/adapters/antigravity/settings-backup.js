@@ -13,7 +13,7 @@
 
 const { DEFAULT_PROVIDER_ID, BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('../translators/provider-constants');
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../translators/default-providers');
-const { validateCloudApiConfig } = require('../translators/cloud-api');
+const { resolveKnownCloudPresetId, validateCloudApiConfig } = require('../translators/cloud-api');
 const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../translators/endpoint-validator');
 const { validateCustomProviderSpec } = require('../translators/custom-provider');
 const { normalizeProviderId } = require('../../core/provider-registry');
@@ -23,6 +23,7 @@ const SETTINGS_BACKUP_FILENAME = 'ko-translator-settings-backup.json';
 const DANGEROUS_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const BUILTIN_PROVIDER_SET = new Set(BUILTIN_PROVIDER_IDS);
 const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const FORBIDDEN_CLOUD_SECRET_KEYS = new Set([
   'apikey',
   'api_key',
@@ -77,32 +78,54 @@ function parseSafeJsonStrict(rawText) {
   return parsed;
 }
 
+function assertNoForbiddenSecretKeys(obj, errorCode) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+  for (const key of Object.keys(obj)) {
+    if (FORBIDDEN_CLOUD_SECRET_KEYS.has(String(key).toLowerCase())) {
+      throw new Error(errorCode);
+    }
+  }
+}
+
 function validateImportedLlmConfig(rawLlm) {
   const src = rawLlm === undefined ? DEFAULT_LLM_CONFIG : rawLlm;
   if (!src || typeof src !== 'object' || Array.isArray(src)) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
   }
+  assertNoForbiddenSecretKeys(src, 'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG');
   const allowRemoteHttps = src.allowRemoteHttps === true;
   if (src.allowRemoteHttps !== undefined && typeof src.allowRemoteHttps !== 'boolean') {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
   }
-  const rawUrl = typeof src.baseUrl === 'string' ? src.baseUrl.trim() : DEFAULT_LLM_CONFIG.baseUrl;
+  if (src.baseUrl !== undefined && (typeof src.baseUrl !== 'string' || !src.baseUrl.trim() || CONTROL_CHAR_RE.test(src.baseUrl))) {
+    throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
+  }
+  const rawUrl = src.baseUrl === undefined ? DEFAULT_LLM_CONFIG.baseUrl : src.baseUrl.trim();
   if (SECRET_QUERY_RE.test(rawUrl)) {
     throw new Error('FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL');
   }
   const parsedUrl = validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps });
-  const rawFormat = typeof src.apiFormat === 'string' ? src.apiFormat.trim().toLowerCase() : 'ollama';
+  if (src.apiFormat !== undefined && typeof src.apiFormat !== 'string') {
+    throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
+  }
+  const rawFormat = src.apiFormat === undefined ? 'ollama' : src.apiFormat.trim().toLowerCase();
   let apiFormat = 'ollama';
   if (rawFormat === 'openai' || rawFormat === 'openai-compat') {
     apiFormat = 'openai';
   } else if (rawFormat !== 'ollama') {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
   }
-  const rawTimeout = src.timeoutMs === undefined ? DEFAULT_LLM_CONFIG.timeoutMs : Number(src.timeoutMs);
+  if (src.timeoutMs !== undefined && typeof src.timeoutMs !== 'number') {
+    throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
+  }
+  const rawTimeout = src.timeoutMs === undefined ? DEFAULT_LLM_CONFIG.timeoutMs : src.timeoutMs;
   if (!Number.isFinite(rawTimeout) || rawTimeout < 1000 || rawTimeout > 120000) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
   }
-  const rawModel = typeof src.model === 'string' ? src.model.trim() : DEFAULT_LLM_CONFIG.model;
+  if (src.model !== undefined && (typeof src.model !== 'string' || CONTROL_CHAR_RE.test(src.model))) {
+    throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
+  }
+  const rawModel = src.model === undefined ? DEFAULT_LLM_CONFIG.model : src.model.trim();
   if (!rawModel || rawModel.length > 128) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
   }
@@ -120,10 +143,23 @@ function validateImportedCloudApiConfig(rawCloud) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_CLOUD_CONFIG');
   }
-  for (const key of Object.keys(src)) {
-    if (FORBIDDEN_CLOUD_SECRET_KEYS.has(String(key).toLowerCase())) {
-      throw new Error('FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG');
+  assertNoForbiddenSecretKeys(src, 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG');
+  if (src.preset !== undefined) {
+    if (typeof src.preset !== 'string' || !resolveKnownCloudPresetId(src.preset)) {
+      throw new Error('ERR_SETTINGS_IMPORT_INVALID_CLOUD_CONFIG');
     }
+  }
+  if (src.baseUrl !== undefined && (typeof src.baseUrl !== 'string' || !src.baseUrl.trim() || CONTROL_CHAR_RE.test(src.baseUrl))) {
+    throw new Error('ERR_SETTINGS_IMPORT_INVALID_CLOUD_CONFIG');
+  }
+  if (src.model !== undefined && (typeof src.model !== 'string' || CONTROL_CHAR_RE.test(src.model))) {
+    throw new Error('ERR_SETTINGS_IMPORT_INVALID_CLOUD_CONFIG');
+  }
+  if (
+    src.timeoutMs !== undefined &&
+    (typeof src.timeoutMs !== 'number' || !Number.isFinite(src.timeoutMs) || src.timeoutMs < 1000 || src.timeoutMs > 120000)
+  ) {
+    throw new Error('ERR_SETTINGS_IMPORT_INVALID_CLOUD_CONFIG');
   }
   const validated = validateCloudApiConfig(src, { requireModel: false });
   return {
@@ -198,6 +234,7 @@ function parseAndValidateImportedSettingsJson(rawText) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_JSON');
   }
+  assertNoForbiddenSecretKeys(parsed, 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS');
   if (parsed.schemaVersion !== 1) {
     throw new Error('UNSUPPORTED_SETTINGS_SCHEMA_VERSION');
   }

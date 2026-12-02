@@ -16,6 +16,7 @@ const {
   stripTrailingSlashes,
   validateTranslationEndpointUrl,
 } = require('./endpoint-validator');
+const { redactSensitiveText } = require('../../core/secret-redactor');
 const { createLinkedAbort } = require('./google-translate');
 const {
   LLM_SYSTEM_PROMPT,
@@ -39,8 +40,6 @@ const TEMPERATURE_UNSUPPORTED_DETAIL_RE =
   /(?:deprecated|unsupported|not\s+supported|cannot\s+be\s+modified|only\s+the\s+default|must\s+be\s+1|not\s+allowed|invalid)/i;
 const REASONING_PARAM_UNSUPPORTED_RE = /\b(?:reasoning_effort|thinkingConfig|thinking_budget|thinkingBudget)\b/i;
 const JSON_MODE_UNSUPPORTED_RE = /\b(?:response_format|responseMimeType|json_object)\b/i;
-const REDACT_SECRET_RE =
-  /\b(?:sk-[A-Za-z0-9._/+:=-]{8,}|AIza[A-Za-z0-9._/+:=-]{12,}|gsk_[A-Za-z0-9._/+:=-]{8,}|xai-[A-Za-z0-9._/+:=-]{8,}|Bearer\s+[A-Za-z0-9._/+:=-]{8,}|x-(?:api|goog-api)-key\s*[:=]\s*[A-Za-z0-9._/+:=-]{6,})/gi;
 const MAX_PARAM_FALLBACK_CACHE = 64;
 
 function getNormalizedBaseModel(validated) {
@@ -195,13 +194,17 @@ const DEFAULT_CLOUD_API_CONFIG = Object.freeze({
   timeoutMs: 20000,
 });
 
-function normalizeCloudPresetId(rawPreset) {
-  if (typeof rawPreset !== 'string') return 'openai';
+function resolveKnownCloudPresetId(rawPreset) {
+  if (typeof rawPreset !== 'string') return null;
   const key = rawPreset.trim().toLowerCase();
   if (Object.prototype.hasOwnProperty.call(PRESET_ALIAS_MAP, key)) {
     return PRESET_ALIAS_MAP[key];
   }
-  return 'openai';
+  return null;
+}
+
+function normalizeCloudPresetId(rawPreset) {
+  return resolveKnownCloudPresetId(rawPreset) || 'openai';
 }
 
 function getCloudPreset(rawPreset) {
@@ -408,17 +411,6 @@ function extractCloudApiResponseText(protocol, data) {
   return '';
 }
 
-function redactSensitiveText(text, hostRedactFn = null) {
-  const base = String(text == null ? '' : text).replace(REDACT_SECRET_RE, '[REDACTED]');
-  if (!base || typeof hostRedactFn !== 'function') return base;
-  try {
-    const out = hostRedactFn(base);
-    return typeof out === 'string' ? out : base;
-  } catch (_err) {
-    return base;
-  }
-}
-
 async function extractCloudApiErrorDetail(res, hostRedactFn = null) {
   if (!res || typeof res.text !== 'function') return '';
   let rawText = '';
@@ -453,8 +445,10 @@ async function extractCloudApiErrorDetail(res, hostRedactFn = null) {
   return cleaned.length > 160 ? `${cleaned.slice(0, 157)}...` : cleaned;
 }
 
-function formatCloudApiError(errOrStatus, detail = '') {
-  const suffix = typeof detail === 'string' && detail.trim() ? `: ${detail.trim()}` : '';
+function formatCloudApiError(errOrStatus, detail = '', hostRedactFn = null) {
+  const safeDetail =
+    typeof detail === 'string' && detail.trim() ? redactSensitiveText(detail.trim(), hostRedactFn).trim() : '';
+  const suffix = safeDetail ? `: ${safeDetail}` : '';
   if (typeof errOrStatus === 'number') {
     if (errOrStatus === 401 || errOrStatus === 403) {
       return `API 인증 실패 (HTTP ${errOrStatus}) — API 키와 권한을 확인해 주세요${suffix}`;
@@ -480,7 +474,8 @@ function formatCloudApiError(errOrStatus, detail = '') {
   if (msg === 'ERR_NET_HOST_NOT_ALLOWED') {
     return '호스트 네트워크 허용 목록에 없는 도메인입니다. Remote Web의 Allowed HTTPS Hosts에서 도메인을 승인하거나 기본 프리셋을 사용해 주세요.';
   }
-  return msg || '외부 API 요청에 실패했습니다.';
+  const redactedMsg = redactSensitiveText(msg, hostRedactFn).trim();
+  return redactedMsg || '외부 API 요청에 실패했습니다.';
 }
 
 function buildCloudModelsUrl(validated) {
@@ -613,7 +608,7 @@ function parseCloudApiModelsResponse(protocol, data, { preset = null, nowMs = Da
   return filtered.slice(0, MAX_RETURNED_CLOUD_MODELS).map(({ id, label }) => ({ id, label }));
 }
 
-async function fetchCloudApiModels({ config, fetchFn, signal = undefined } = {}) {
+async function fetchCloudApiModels({ config, fetchFn, signal = undefined, hostRedactFn = null } = {}) {
   if (typeof fetchFn !== 'function') {
     return { ok: false, status: 0, models: [], reason: 'ERR_FETCH_UNAVAILABLE' };
   }
@@ -621,7 +616,7 @@ async function fetchCloudApiModels({ config, fetchFn, signal = undefined } = {})
   try {
     validated = validateCloudApiConfig(config, { requireModel: false });
   } catch (err) {
-    return { ok: false, status: 0, models: [], reason: formatCloudApiError(err) };
+    return { ok: false, status: 0, models: [], reason: formatCloudApiError(err, '', hostRedactFn) };
   }
   const url = buildCloudModelsUrl(validated);
   const headers = { Accept: 'application/json' };
@@ -644,12 +639,12 @@ async function fetchCloudApiModels({ config, fetchFn, signal = undefined } = {})
       signal,
     });
     if (!res || !res.ok) {
-      const detail = await extractCloudApiErrorDetail(res);
+      const detail = await extractCloudApiErrorDetail(res, hostRedactFn);
       return {
         ok: false,
         status: res ? Number(res.status) || 0 : 0,
         models: [],
-        reason: formatCloudApiError(res ? Number(res.status) || 0 : 'ERR_NO_RESPONSE', detail),
+        reason: formatCloudApiError(res ? Number(res.status) || 0 : 'ERR_NO_RESPONSE', detail, hostRedactFn),
       };
     }
     const data = await res.json();
@@ -664,7 +659,7 @@ async function fetchCloudApiModels({ config, fetchFn, signal = undefined } = {})
     }
     return { ok: true, status: Number(res.status) || 200, models, reason: null };
   } catch (err) {
-    return { ok: false, status: 0, models: [], reason: formatCloudApiError(err) };
+    return { ok: false, status: 0, models: [], reason: formatCloudApiError(err, '', hostRedactFn) };
   }
 }
 
@@ -679,6 +674,7 @@ async function executeCloudFetchWithFallback({
   signal,
   initialFlags,
   onUnsupportedFlag = null,
+  hostRedactFn = null,
 }) {
   let flags = {
     omitTemperature: Boolean(initialFlags && initialFlags.omitTemperature),
@@ -710,7 +706,7 @@ async function executeCloudFetchWithFallback({
   let { req, res } = await dispatch();
   for (let attempt = 0; attempt < 2 && (!res || !res.ok); attempt += 1) {
     const status = res ? Number(res.status) || 0 : 0;
-    const detail = await extractCloudApiErrorDetail(res);
+    const detail = await extractCloudApiErrorDetail(res, hostRedactFn);
     const unsupportedFlag = detectUnsupportedRequestParam(status, detail, req.body);
     if (unsupportedFlag && !flags[unsupportedFlag]) {
       flags = { ...flags, [unsupportedFlag]: true };
@@ -726,13 +722,13 @@ async function executeCloudFetchWithFallback({
   }
   if (!res || !res.ok) {
     const status = res ? Number(res.status) || 0 : 0;
-    const detail = await extractCloudApiErrorDetail(res);
+    const detail = await extractCloudApiErrorDetail(res, hostRedactFn);
     return { ok: false, status, detail, hasRes: Boolean(res), res: null };
   }
   return { ok: true, status: Number(res.status) || 200, detail: '', hasRes: true, res };
 }
 
-async function probeCloudApiConnection({ config, fetchFn, signal = undefined } = {}) {
+async function probeCloudApiConnection({ config, fetchFn, signal = undefined, hostRedactFn = null } = {}) {
   if (typeof fetchFn !== 'function') {
     return { ok: false, status: 0, sample: '', reason: 'ERR_FETCH_UNAVAILABLE' };
   }
@@ -740,7 +736,7 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined } =
   try {
     validated = validateCloudApiConfig(config, { requireModel: true });
   } catch (err) {
-    return { ok: false, status: 0, sample: '', reason: formatCloudApiError(err) };
+    return { ok: false, status: 0, sample: '', reason: formatCloudApiError(err, '', hostRedactFn) };
   }
   const probeMaxTokens = needsThinkingTokenHeadroom(validated) ? 512 : 64;
   try {
@@ -751,13 +747,14 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined } =
       maxTokens: probeMaxTokens,
       timeoutMs: Math.min(validated.timeoutMs, 15000),
       signal,
+      hostRedactFn,
     });
     if (!outcome.ok) {
       return {
         ok: false,
         status: outcome.status,
         sample: '',
-        reason: formatCloudApiError(outcome.hasRes ? outcome.status : 'ERR_NO_RESPONSE', outcome.detail),
+        reason: formatCloudApiError(outcome.hasRes ? outcome.status : 'ERR_NO_RESPONSE', outcome.detail, hostRedactFn),
       };
     }
     const data = await outcome.res.json();
@@ -767,7 +764,7 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined } =
     }
     return { ok: true, status: outcome.status, sample: text.slice(0, 60), reason: null };
   } catch (err) {
-    return { ok: false, status: 0, sample: '', reason: formatCloudApiError(err) };
+    return { ok: false, status: 0, sample: '', reason: formatCloudApiError(err, '', hostRedactFn) };
   }
 }
 
@@ -780,6 +777,7 @@ function createCloudApiAdapter({
   batchWindowMs = 25,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
+  hostRedactFn = null,
 } = {}) {
   if (!cloudApiConfigPort || typeof cloudApiConfigPort.getCloudApiConfig !== 'function') {
     throw new TypeError('cloudApiConfigPort implementing getCloudApiConfig() is required');
@@ -825,15 +823,18 @@ function createCloudApiAdapter({
         signal: linked.signal,
         initialFlags: paramFallbackCache.get(modelCacheKey),
         onUnsupportedFlag: (flagName) => rememberUnsupportedParam(modelCacheKey, flagName),
+        hostRedactFn,
       });
       if (!outcome.ok) {
-        throw new Error(formatCloudApiError(outcome.hasRes ? outcome.status : 'ERR_NO_RESPONSE', outcome.detail));
+        throw new Error(
+          formatCloudApiError(outcome.hasRes ? outcome.status : 'ERR_NO_RESPONSE', outcome.detail, hostRedactFn)
+        );
       }
       const data = await outcome.res.json();
       return extractCloudApiResponseText(validated.protocol, data);
     } catch (err) {
       if (err && err.name === 'AbortError') throw err;
-      throw new Error(formatCloudApiError(err));
+      throw new Error(formatCloudApiError(err, '', hostRedactFn));
     } finally {
       linked.cleanup();
     }
@@ -905,6 +906,7 @@ function createCloudApiAdapter({
 module.exports = {
   CLOUD_API_PRESETS,
   DEFAULT_CLOUD_API_CONFIG,
+  resolveKnownCloudPresetId,
   normalizeCloudPresetId,
   getCloudPreset,
   getCloudSecretKeyForPreset,

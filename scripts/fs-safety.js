@@ -131,14 +131,13 @@ function assertSafeOutputFilePath(safeDir, fileName) {
   if (
     typeof fileName !== 'string' ||
     !fileName ||
-    /[\\/\0:]/.test(fileName) ||
-    /[. ]$/.test(fileName) ||
+    /[\\/]/.test(fileName) ||
     fileName === '.' ||
-    fileName === '..' ||
-    WINDOWS_RESERVED_NAME_RE.test(fileName)
+    fileName === '..'
   ) {
     throw new Error(`ERR_RELEASE_UNSAFE_PATH:fileName:${fileName}`);
   }
+  assertSafePathSegments([fileName], 'fileName', false);
   const targetPath = path.join(safeDir, fileName);
   const st = lstatNoFollow(targetPath);
   if (st && st.isSymbolicLink()) {

@@ -826,7 +826,11 @@ function formatImportErrorMessage(reason) {
   if (code === 'ERR_SETTINGS_IMPORT_INVALID_JSON') return '올바른 JSON 형식의 설정 파일이 아닙니다.';
   if (code === 'ERR_UNSAFE_JSON_PROTO_KEY') return '허용되지 않는 JSON 키가 포함되어 가져오기가 차단되었습니다.';
   if (code === 'UNSUPPORTED_SETTINGS_SCHEMA_VERSION') return '지원하지 않는 설정 스키마 버전입니다(schemaVersion: 1만 지원).';
-  if (code === 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG') {
+  if (
+    code === 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG' ||
+    code === 'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG' ||
+    code === 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS'
+  ) {
     return '보안상 평문 API 키가 포함된 파일은 가져올 수 없습니다. API 키 필드를 제거해 주세요.';
   }
   if (code === 'FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL') {
@@ -1114,6 +1118,39 @@ function wireUpdatesBar({
     hostHintEl.hidden = true;
   }
 
+  const OFFICIAL_RELEASE_ORIGIN = 'https://github.com';
+  const OFFICIAL_RELEASE_PATH_PREFIX = '/jaeseongs95/antigravity-ko-translator/releases';
+  const RELEASE_URL_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+
+  function sanitizeOfficialReleaseUrl(rawUrl) {
+    const str = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!str || RELEASE_URL_CONTROL_RE.test(str) || str.includes('\\')) return null;
+    const schemeIdx = str.indexOf('://');
+    if (schemeIdx < 0) return null;
+    const rawAuthority = str.slice(schemeIdx + 3).split(/[/?#]/)[0];
+    if (!rawAuthority || rawAuthority.includes('@')) return null;
+    let parsed;
+    try {
+      parsed = new URL(str);
+    } catch (_err) {
+      return null;
+    }
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.username ||
+      parsed.password ||
+      parsed.port !== '' ||
+      parsed.origin !== OFFICIAL_RELEASE_ORIGIN
+    ) {
+      return null;
+    }
+    const pathname = parsed.pathname;
+    if (pathname !== OFFICIAL_RELEASE_PATH_PREFIX && !pathname.startsWith(`${OFFICIAL_RELEASE_PATH_PREFIX}/`)) {
+      return null;
+    }
+    return parsed.href;
+  }
+
   function applyStatus(info) {
     if (isCardClosed()) return;
     if (!info || info.supported === false || info.reason === 'ERR_UPDATE_DESKTOP_ONLY') {
@@ -1126,8 +1163,7 @@ function wireUpdatesBar({
     statusEl.textContent = view.text;
     statusEl.setAttribute('data-kind', view.kind);
     applyBtn.hidden = !view.showApply;
-    const rawRelUrl = typeof info.releaseUrl === 'string' ? info.releaseUrl.trim() : '';
-    activeReleaseUrl = /^https:\/\//i.test(rawRelUrl) ? rawRelUrl : null;
+    activeReleaseUrl = sanitizeOfficialReleaseUrl(info.releaseUrl);
     releaseBtn.hidden = !(activeReleaseUrl && externalNavFacade && externalNavFacade.available);
     renderHostHint(info.host || null);
   }
@@ -1756,16 +1792,17 @@ function createQuickSettingsUi({
     activeCardCleanups.push(() => {
       cardClosed = true;
     });
-    const tokenStyleEl = createSafeStyleElement('');
-    tokenStyleEl.setAttribute('data-ko-theme-tokens', '1');
+    let tokenStyleEl = null;
     const styleEl = createSafeStyleElement(MODAL_CSS);
-    mountRoot.appendChild(tokenStyleEl);
     mountRoot.appendChild(styleEl);
 
     const cfg = translator.getConfigSnapshot();
     const status = translator.getStatus();
     let selectedProvider = cfg.provider || 'google-translate';
     let saving = false;
+    let importing = false;
+    let recovering = false;
+    let clearingCache = false;
     const layoutMode = resolveLayoutMode(hostCapability, v3Ctx);
 
     const card = targetDoc.createElement('div');
@@ -1785,9 +1822,17 @@ function createQuickSettingsUi({
         } catch (_err) {}
       }
       const nextTokenCss = typeof tokenCss === 'string' ? tokenCss : themeFacade.getTokenCss();
-      if (nextTokenCss) {
-        tokenStyleEl.textContent = nextTokenCss;
+      const safeTokenCss = typeof nextTokenCss === 'string' ? nextTokenCss : '';
+      const nextTokenStyleEl = createSafeStyleElement(safeTokenCss);
+      nextTokenStyleEl.setAttribute('data-ko-theme-tokens', '1');
+      if (tokenStyleEl && tokenStyleEl.parentNode === mountRoot && typeof mountRoot.replaceChild === 'function') {
+        mountRoot.replaceChild(nextTokenStyleEl, tokenStyleEl);
+      } else if (typeof mountRoot.insertBefore === 'function' && styleEl && styleEl.parentNode === mountRoot) {
+        mountRoot.insertBefore(nextTokenStyleEl, styleEl);
+      } else {
+        mountRoot.appendChild(nextTokenStyleEl);
       }
+      tokenStyleEl = nextTokenStyleEl;
     }
     applyThemeToCard(themeFacade.getMode(), themeFacade.getTokenCss());
     if (themeFacade.available) {
@@ -2443,6 +2488,7 @@ function createQuickSettingsUi({
           },
           fetchFn: effectiveFetch,
           signal: reqCtrl.signal,
+          hostRedactFn: securityFacade.available ? securityFacade.redactText : null,
         });
         if (seq !== modelFetchSeq || presetSelect.value !== activePresetId) return false;
         if (res.ok && Array.isArray(res.models) && res.models.length > 0) {
@@ -2774,11 +2820,21 @@ function createQuickSettingsUi({
       return { saved: true, ok: true };
     }
 
+    function syncActionButtonsDisabled() {
+      saveBtn.disabled = saving;
+      recoverBtn.disabled = saving || recovering;
+      if (importBtn) {
+        importBtn.disabled = saving || importing;
+      }
+      if (clearCacheBtn) {
+        clearCacheBtn.disabled = clearingCache;
+      }
+    }
+
     async function handleSave({ resetToDefaults = false } = {}) {
       if (saving) return;
       saving = true;
-      saveBtn.disabled = true;
-      recoverBtn.disabled = true;
+      syncActionButtonsDisabled();
       try {
         let patch;
         if (resetToDefaults) {
@@ -2843,8 +2899,7 @@ function createQuickSettingsUi({
         if (!cardClosed) onClose();
       } finally {
         saving = false;
-        saveBtn.disabled = false;
-        recoverBtn.disabled = false;
+        syncActionButtonsDisabled();
       }
     }
 
@@ -2938,6 +2993,7 @@ function createQuickSettingsUi({
             config: nextCloud,
             fetchFn: effectiveFetch,
             signal: reqCtrl.signal,
+            hostRedactFn: securityFacade.available ? securityFacade.redactText : null,
           });
           if (probe.ok) {
             cloudTestResultEl.textContent = probe.sample
@@ -2981,8 +3037,9 @@ function createQuickSettingsUi({
     }
 
     async function handleImportSettings() {
-      if (!filesFacade.available || saving) return;
-      importBtn.disabled = true;
+      if (!filesFacade.available || saving || importing) return;
+      importing = true;
+      syncActionButtonsDisabled();
       try {
         const imported = await filesFacade.importText({
           accept: '.json,application/json',
@@ -3027,8 +3084,12 @@ function createQuickSettingsUi({
             return;
           }
         }
+        if (saving) {
+          setFeedback('다른 설정 저장 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.', 'info');
+          return;
+        }
         saving = true;
-        saveBtn.disabled = true;
+        syncActionButtonsDisabled();
         try {
           const saveRes = await translator.saveSettings(validated);
           if (!saveRes || saveRes.ok !== true) {
@@ -3041,33 +3102,42 @@ function createQuickSettingsUi({
           const okMsg = '가져온 설정을 적용했습니다.';
           setFeedback(okMsg, 'ok');
           uiFeedback.showToast({ message: okMsg, variant: 'success', durationMs: 2600 });
-          onClose();
+          if (!cardClosed) onClose();
         } finally {
           saving = false;
-          saveBtn.disabled = false;
+          syncActionButtonsDisabled();
         }
       } finally {
-        importBtn.disabled = false;
+        importing = false;
+        syncActionButtonsDisabled();
       }
     }
 
     async function handleRecoverWithConfirm() {
-      if (saving) return;
-      if (uiFeedback.hasConfirm) {
-        const approved = await uiFeedback.confirm({
-          title: '손상된 설정 복구',
-          message: '손상된 설정 파일을 안전한 기본값(구글 번역)으로 초기화할까요?',
-          variant: 'warning',
-          confirmLabel: '기본값으로 복구',
-          cancelLabel: '취소',
-        });
-        if (disposed || cardClosed) return;
-        if (!approved) {
-          setFeedback('설정 복구를 취소했습니다.', 'info');
-          return;
+      if (saving || recovering) return;
+      recovering = true;
+      syncActionButtonsDisabled();
+      try {
+        if (uiFeedback.hasConfirm) {
+          const approved = await uiFeedback.confirm({
+            title: '손상된 설정 복구',
+            message: '손상된 설정 파일을 안전한 기본값(구글 번역)으로 초기화할까요?',
+            variant: 'warning',
+            confirmLabel: '기본값으로 복구',
+            cancelLabel: '취소',
+          });
+          if (disposed || cardClosed) return;
+          if (!approved) {
+            setFeedback('설정 복구를 취소했습니다.', 'info');
+            return;
+          }
         }
+        if (saving) return;
+        await handleSave({ resetToDefaults: true });
+      } finally {
+        recovering = false;
+        syncActionButtonsDisabled();
       }
-      await handleSave({ resetToDefaults: true });
     }
 
     function runClearCacheNow() {
@@ -3078,16 +3148,21 @@ function createQuickSettingsUi({
     }
 
     function handleClearCacheClick() {
+      if (clearingCache) return;
       const currentCacheSize = Number(translator.getStatus().cacheSize) || 0;
       if (uiFeedback.hasConfirm && currentCacheSize > 0) {
-        void uiFeedback
-          .confirm({
-            title: '번역 캐시 초기화',
-            message: `저장된 번역 캐시 ${currentCacheSize}건을 모두 삭제하고 다시 번역할까요?`,
-            variant: 'warning',
-            confirmLabel: '초기화',
-            cancelLabel: '취소',
-          })
+        clearingCache = true;
+        syncActionButtonsDisabled();
+        void Promise.resolve()
+          .then(() =>
+            uiFeedback.confirm({
+              title: '번역 캐시 초기화',
+              message: `저장된 번역 캐시 ${currentCacheSize}건을 모두 삭제하고 다시 번역할까요?`,
+              variant: 'warning',
+              confirmLabel: '초기화',
+              cancelLabel: '취소',
+            })
+          )
           .then((approved) => {
             if (disposed || cardClosed) return;
             if (!approved) {
@@ -3095,6 +3170,10 @@ function createQuickSettingsUi({
               return;
             }
             runClearCacheNow();
+          })
+          .finally(() => {
+            clearingCache = false;
+            syncActionButtonsDisabled();
           });
         return;
       }
