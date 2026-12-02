@@ -21,7 +21,14 @@ const {
   validateTranslationEndpointUrl,
 } = require('./endpoint-validator');
 const { createLinkedAbort } = require('./google-translate');
-const { LLM_SYSTEM_PROMPT, sanitizeLlmOutput } = require('./local-llm');
+const {
+  LLM_SYSTEM_PROMPT,
+  LLM_BATCH_SYSTEM_PROMPT,
+  sanitizeLlmOutput,
+  normalizeLlmTranslationInput,
+  computeBatchMaxTokens,
+  executeLlmBatchTranslation,
+} = require('./llm-batch-protocol');
 
 const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
 const SAFE_MODEL_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127}$/;
@@ -225,7 +232,11 @@ function buildCloudApiUrl(validated) {
   return `${cleanBase}/v1/chat/completions`;
 }
 
-function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024, omitTemperature = false } = {}) {
+function buildCloudApiRequest(
+  validated,
+  userPrompt,
+  { maxTokens = 1024, omitTemperature = false, systemPrompt = LLM_SYSTEM_PROMPT } = {}
+) {
   if (!validated || !validated.model) {
     throw new Error('ERR_CLOUD_API_MODEL_REQUIRED');
   }
@@ -236,6 +247,7 @@ function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024, omitTem
       ? { secretKey: validated.secretKey, prefix: validated.headerPrefix }
       : { secretKey: validated.secretKey },
   };
+  const effectiveSystemPrompt = typeof systemPrompt === 'string' && systemPrompt ? systemPrompt : LLM_SYSTEM_PROMPT;
 
   let bodyObj;
   if (validated.protocol === 'anthropic') {
@@ -245,7 +257,7 @@ function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024, omitTem
     bodyObj = {
       model: validated.model,
       max_tokens: maxTokens,
-      system: LLM_SYSTEM_PROMPT,
+      system: effectiveSystemPrompt,
       messages: [{ role: 'user', content: userPrompt }],
     };
   } else if (validated.protocol === 'gemini') {
@@ -257,7 +269,7 @@ function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024, omitTem
     }
     bodyObj = {
       systemInstruction: {
-        parts: [{ text: LLM_SYSTEM_PROMPT }],
+        parts: [{ text: effectiveSystemPrompt }],
       },
       contents: [
         {
@@ -272,7 +284,7 @@ function buildCloudApiRequest(validated, userPrompt, { maxTokens = 1024, omitTem
     bodyObj = {
       model: validated.model,
       messages: [
-        { role: 'system', content: LLM_SYSTEM_PROMPT },
+        { role: 'system', content: effectiveSystemPrompt },
         { role: 'user', content: userPrompt },
       ],
     };
@@ -646,6 +658,9 @@ function createCloudApiAdapter({
   cloudApiConfigPort,
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
   maxConcurrency = 2,
+  maxBatchItems = 8,
+  maxBatchChars = 3000,
+  batchWindowMs = 25,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
 } = {}) {
@@ -656,6 +671,57 @@ function createCloudApiAdapter({
     throw new TypeError('fetchFn is required for CloudApiAdapter');
   }
   const tempOmitCache = new Set();
+
+  async function requestCloudResponseText(validated, userPrompt, { maxTokens, systemPrompt, signal }) {
+    if (signal && signal.aborted) return '';
+    const modelCacheKey = `${validated.protocol}|${validated.baseUrl}|${validated.model}`;
+    const linked = createLinkedAbort(signal, validated.timeoutMs, setTimer, clearTimer);
+    const dispatch = async (omitTemperature) => {
+      const req = buildCloudApiRequest(validated, userPrompt, {
+        maxTokens,
+        omitTemperature,
+        systemPrompt,
+      });
+      const res = await fetchFn(req.url, {
+        method: req.method,
+        headers: req.headers,
+        secretHeaders: req.secretHeaders,
+        body: req.body,
+        timeoutMs: validated.timeoutMs,
+        credentials: 'omit',
+        redirect: 'error',
+        signal: linked.signal,
+      });
+      return { req, res };
+    };
+    try {
+      let { req, res } = await dispatch(tempOmitCache.has(modelCacheKey));
+      if (!res || !res.ok) {
+        let status = res ? Number(res.status) || 0 : 0;
+        let detail = await extractCloudApiErrorDetail(res);
+        if (isTemperatureUnsupportedError(status, detail) && requestBodyIncludesTemperature(req.body)) {
+          tempOmitCache.add(modelCacheKey);
+          const retried = await dispatch(true);
+          req = retried.req;
+          res = retried.res;
+          if (!res || !res.ok) {
+            status = res ? Number(res.status) || 0 : 0;
+            detail = await extractCloudApiErrorDetail(res);
+            throw new Error(formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail));
+          }
+        } else {
+          throw new Error(formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail));
+        }
+      }
+      const data = await res.json();
+      return extractCloudApiResponseText(validated.protocol, data);
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+      throw new Error(formatCloudApiError(err));
+    } finally {
+      linked.cleanup();
+    }
+  }
 
   return {
     id: 'cloud-api',
@@ -670,68 +736,26 @@ function createCloudApiAdapter({
     description: 'API 키 연결 외부 LLM 번역 · Extenra 암호화 시크릿 저장소 사용',
     supportsRemote: true,
     maxConcurrency,
+    maxBatchItems,
+    maxBatchChars,
+    batchWindowMs,
     async translate(text, ctx = {}) {
       const signal = ctx && ctx.signal ? ctx.signal : undefined;
       if (signal && signal.aborted) return '';
 
       const validated = validateCloudApiConfig(cloudApiConfigPort.getCloudApiConfig(), { requireModel: true });
 
-      const normalizedInput = String(text || '')
-        .replace(/\(\s*using\s+(⟦[CT]\d+⟧)\s*\)/gi, 'using $1')
-        .replace(/\bper\s+(⟦[CT]\d+⟧)/gi, 'according to $1');
-      const allPlaceholders = normalizedInput.match(/⟦[CT]\d+⟧/g) || [];
+      const { normalizedInput, allPlaceholders } = normalizeLlmTranslationInput(text);
       const tokenHint = allPlaceholders.length > 0 ? ` (필수 포함 토큰: ${allPlaceholders.join(', ')})` : '';
-
       const translateMaxTokens = needsThinkingTokenHeadroom(validated) ? 2048 : 1024;
-      const modelCacheKey = `${validated.protocol}|${validated.baseUrl}|${validated.model}`;
+
       const requestOnce = async (prefixPrompt) => {
-        if (signal && signal.aborted) return '';
-        const linked = createLinkedAbort(signal, validated.timeoutMs, setTimer, clearTimer);
-        const dispatch = async (omitTemperature) => {
-          const req = buildCloudApiRequest(validated, `${prefixPrompt}\n${normalizedInput}`, {
-            maxTokens: translateMaxTokens,
-            omitTemperature,
-          });
-          const res = await fetchFn(req.url, {
-            method: req.method,
-            headers: req.headers,
-            secretHeaders: req.secretHeaders,
-            body: req.body,
-            timeoutMs: validated.timeoutMs,
-            credentials: 'omit',
-            redirect: 'error',
-            signal: linked.signal,
-          });
-          return { req, res };
-        };
-        try {
-          let { req, res } = await dispatch(tempOmitCache.has(modelCacheKey));
-          if (!res || !res.ok) {
-            let status = res ? Number(res.status) || 0 : 0;
-            let detail = await extractCloudApiErrorDetail(res);
-            if (isTemperatureUnsupportedError(status, detail) && requestBodyIncludesTemperature(req.body)) {
-              tempOmitCache.add(modelCacheKey);
-              const retried = await dispatch(true);
-              req = retried.req;
-              res = retried.res;
-              if (!res || !res.ok) {
-                status = res ? Number(res.status) || 0 : 0;
-                detail = await extractCloudApiErrorDetail(res);
-                throw new Error(formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail));
-              }
-            } else {
-              throw new Error(formatCloudApiError(res ? status : 'ERR_NO_RESPONSE', detail));
-            }
-          }
-          const data = await res.json();
-          const rawOut = extractCloudApiResponseText(validated.protocol, data);
-          return sanitizeLlmOutput(rawOut);
-        } catch (err) {
-          if (err && err.name === 'AbortError') throw err;
-          throw new Error(formatCloudApiError(err));
-        } finally {
-          linked.cleanup();
-        }
+        const rawOut = await requestCloudResponseText(validated, `${prefixPrompt}\n${normalizedInput}`, {
+          maxTokens: translateMaxTokens,
+          systemPrompt: LLM_SYSTEM_PROMPT,
+          signal,
+        });
+        return sanitizeLlmOutput(rawOut);
       };
 
       const sourceCheckText = typeof ctx.cleanText === 'string' && ctx.cleanText ? ctx.cleanText : String(text || '');
@@ -758,6 +782,24 @@ function createCloudApiAdapter({
         return '';
       }
       return candidate;
+    },
+    async translateBatch(texts, ctx = {}) {
+      return executeLlmBatchTranslation(texts, ctx, {
+        translateSingle: (singleText, singleCtx) => this.translate(singleText, singleCtx),
+        sendBatch: async ({ userPrompt, totalChars, itemCount, signal }) => {
+          const validated = validateCloudApiConfig(cloudApiConfigPort.getCloudApiConfig(), { requireModel: true });
+          const batchMaxTokens = computeBatchMaxTokens({
+            totalChars,
+            itemCount,
+            needsThinkingHeadroom: needsThinkingTokenHeadroom(validated),
+          });
+          return requestCloudResponseText(validated, userPrompt, {
+            maxTokens: batchMaxTokens,
+            systemPrompt: LLM_BATCH_SYSTEM_PROMPT,
+            signal,
+          });
+        },
+      });
     },
   };
 }

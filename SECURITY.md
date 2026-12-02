@@ -6,13 +6,13 @@
 
 ## Supported Versions
 
-Security updates are provided for the latest minor release line (`3.6.x`). Users on earlier versions should upgrade to the latest release in [GitHub Releases](https://github.com/jaeseongs95/antigravity-ko-translator/releases).
+Security updates are provided for the latest minor release line (`3.7.x`). Users on earlier versions should upgrade to the latest release in [GitHub Releases](https://github.com/jaeseongs95/antigravity-ko-translator/releases).
 
 | Version | Supported | Notes |
 | --- | :---: | --- |
-| `3.6.x` | Yes | Active `AddonManifest.v3` release line (`Extenra >= 3.9.0`) |
-| `3.5.x` | No | Upgrade to the latest `3.6.x` release |
-| `3.0.x – 3.4.x` | No | Upgrade to the latest `3.6.x` release |
+| `3.7.x` | Yes | Active `AddonManifest.v3` release line (`Extenra >= 3.9.0`) |
+| `3.6.x` | No | Upgrade to the latest `3.7.x` release |
+| `3.0.x – 3.5.x` | No | Upgrade to the latest `3.7.x` release |
 | `< 3.0.0` | No | End of life; legacy manifest lines are unsupported |
 
 ## Reporting a Vulnerability
@@ -42,7 +42,7 @@ We follow a patch-first coordinated vulnerability disclosure workflow:
 
 - **In scope**: `antigravity-ko-translator` source code (`src/`, `host/`, `scripts/`), `addon-manifest.v3.json`, built `dist/renderer.js`, and official release Userscript assets (`ko-thought-translator.user.js` / `.meta.js`) on supported versions.
 - **Out of scope**:
-  - Unsupported versions (`< 3.6.0`) or user-modified builds
+  - Unsupported versions (`< 3.7.0`) or user-modified builds
   - Vulnerabilities residing strictly in the Extenra host runtime (report directly to [jaeseongs95/extenra](https://github.com/jaeseongs95/extenra/security/advisories/new))
   - Third-party translation API services, local LLM servers, or browser Userscript managers outside this repository's control
 

@@ -40,6 +40,11 @@ function createTranslationService({
   let epoch = 0;
   let disposed = false;
   let saveCacheTimer = null;
+  let pendingBatch = [];
+  let pendingBatchChars = 0;
+  let pendingBatchTimer = null;
+  let pendingBatchEpoch = null;
+  let pendingBatchProviderId = null;
   let desiredProviderId = normalizedDefaultId;
   let pendingSavedCustomProviderId = null;
 
@@ -206,6 +211,7 @@ function createTranslationService({
 
   function bumpEpoch() {
     epoch += 1;
+    clearPendingBatch();
     if (saveCacheTimer) {
       clearTimer(saveCacheTimer);
       saveCacheTimer = null;
@@ -363,6 +369,7 @@ function createTranslationService({
   }
 
   function abortAllPending(reason = 'ABORTED') {
+    clearPendingBatch();
     while (queueHead < queue.length) {
       const item = queue[queueHead];
       queue[queueHead] = undefined;
@@ -433,6 +440,89 @@ function createTranslationService({
     });
   }
 
+  function settleBatchItem(item, value) {
+    if (item.settled) return;
+    item.settled = true;
+    if (inflightMap.get(item.cacheKey) === item.entry) {
+      inflightMap.delete(item.cacheKey);
+    }
+    item.resolveEntry(value);
+  }
+
+  function resetPendingBatchBuffer() {
+    if (pendingBatchTimer) {
+      clearTimer(pendingBatchTimer);
+      pendingBatchTimer = null;
+    }
+    const items = pendingBatch;
+    const reqEpoch = pendingBatchEpoch;
+    const reqEffectiveId = pendingBatchProviderId;
+    pendingBatch = [];
+    pendingBatchChars = 0;
+    pendingBatchEpoch = null;
+    pendingBatchProviderId = null;
+    return { items, reqEpoch, reqEffectiveId };
+  }
+
+  function clearPendingBatch() {
+    const { items } = resetPendingBatchBuffer();
+    for (const item of items) {
+      settleBatchItem(item, item.text);
+    }
+  }
+
+  function isRequestContextStale(reqEpoch, reqEffectiveId) {
+    return disposed || epoch !== reqEpoch || getEffectiveProviderId() !== reqEffectiveId;
+  }
+
+  function filterLiveBatchItems(items) {
+    const live = [];
+    for (const it of items) {
+      if (it.upstreamSignal.aborted || isRequestContextStale(it.reqEpoch, it.reqEffectiveId)) {
+        settleBatchItem(it, it.text);
+        continue;
+      }
+      const cached = getCachedSync(it.clean);
+      if (cached !== null) {
+        settleBatchItem(it, cached);
+        continue;
+      }
+      live.push(it);
+    }
+    return live;
+  }
+
+  function reportTranslationError(err, providerId) {
+    if (
+      !err ||
+      err.message === 'ABORTED' ||
+      err.message === 'DISPOSED' ||
+      err.name === 'AbortError' ||
+      typeof onTranslationError !== 'function'
+    ) {
+      return;
+    }
+    try {
+      onTranslationError(err, providerId);
+    } catch (_ignored) {}
+  }
+
+  function cacheAndSettleIfValid(item, candidate) {
+    if (item.upstreamSignal.aborted) {
+      settleBatchItem(item, item.text);
+      return true;
+    }
+    if (candidate && candidate !== item.clean && !isInvalidCachedOrTranslatedText(candidate, item.clean)) {
+      if (!isRequestContextStale(item.reqEpoch, item.reqEffectiveId)) {
+        memCache.set(item.cacheKey, candidate);
+        scheduleSaveCache(item.reqEpoch);
+      }
+      settleBatchItem(item, candidate);
+      return true;
+    }
+    return false;
+  }
+
   async function invokeProviderWithFallback(provider, cleanText, protectedText, savedTokens, signal) {
     const ctx = {
       signal: signal || undefined,
@@ -445,6 +535,151 @@ function createTranslationService({
     const rawOut = await provider.translate(protectedText, ctx);
     if (!rawOut || typeof rawOut !== 'string') return null;
     return restoreIdentifiersInThoughtText(rawOut, savedTokens);
+  }
+
+  async function runSingleItemTranslation(item, provider, signal) {
+    if (!provider || signal.aborted || item.upstreamSignal.aborted || isRequestContextStale(item.reqEpoch, item.reqEffectiveId)) {
+      settleBatchItem(item, item.text);
+      return;
+    }
+    const recheck = getCachedSync(item.clean);
+    if (recheck !== null) {
+      settleBatchItem(item, recheck);
+      return;
+    }
+    const { protectedText, savedTokens } = protectIdentifiersInThoughtText(item.clean);
+    let candidate = null;
+    try {
+      candidate = await invokeProviderWithFallback(provider, item.clean, protectedText, savedTokens, signal);
+    } catch (err) {
+      candidate = null;
+      reportTranslationError(err, provider.id);
+    }
+    if (!cacheAndSettleIfValid(item, candidate)) {
+      settleBatchItem(item, item.text);
+    }
+  }
+
+  function enqueueSingleBatchItem(item) {
+    enqueue(async () => {
+      await runSingleItemTranslation(item, resolveEffectiveProvider(), item.upstreamSignal);
+    }, item.upstreamSignal)
+      .catch((err) => {
+        reportTranslationError(err, item.reqEffectiveId);
+      })
+      .finally(() => {
+        settleBatchItem(item, item.text);
+      });
+  }
+
+  function enqueueBatchGroup(items, reqEpoch, reqEffectiveId) {
+    const batchCtrl = new AbortController();
+    const cleanups = [];
+    const checkAllAborted = () => {
+      if (!batchCtrl.signal.aborted && items.every((it) => it.upstreamSignal.aborted)) {
+        batchCtrl.abort();
+      }
+    };
+    for (const it of items) {
+      if (typeof it.upstreamSignal.addEventListener === 'function') {
+        it.upstreamSignal.addEventListener('abort', checkAllAborted, { once: true });
+        cleanups.push(() => it.upstreamSignal.removeEventListener('abort', checkAllAborted));
+      }
+    }
+    checkAllAborted();
+
+    enqueue(async () => {
+      if (batchCtrl.signal.aborted || isRequestContextStale(reqEpoch, reqEffectiveId)) return;
+      const provider = resolveEffectiveProvider();
+      if (!provider) return;
+
+      const active = filterLiveBatchItems(items);
+      if (active.length === 0) return;
+      if (active.length === 1) {
+        await runSingleItemTranslation(active[0], provider, active[0].upstreamSignal);
+        return;
+      }
+
+      const prepared = active.map((item) => {
+        const { protectedText, savedTokens } = protectIdentifiersInThoughtText(item.clean);
+        return { item, protectedText, savedTokens };
+      });
+
+      let rawResults = null;
+      if (typeof provider.translateBatch === 'function') {
+        try {
+          rawResults = await provider.translateBatch(
+            prepared.map((p) => p.protectedText),
+            {
+              signal: batchCtrl.signal,
+              sourceLang: 'en',
+              targetLang: 'ko',
+              items: prepared.map((p) => ({
+                cleanText: p.item.clean,
+                protectedText: p.protectedText,
+                savedTokens: p.savedTokens,
+              })),
+            }
+          );
+        } catch (err) {
+          // Transport / HTTP / 429 / auth errors fail fast without amplifying into N single retries.
+          reportTranslationError(err, provider.id);
+          return;
+        }
+      }
+
+      if (disposed || batchCtrl.signal.aborted) return;
+
+      const fallbackItems = [];
+      if (Array.isArray(rawResults) && rawResults.length === prepared.length) {
+        for (let i = 0; i < prepared.length; i++) {
+          const { item, savedTokens } = prepared[i];
+          const rawOut = rawResults[i];
+          const candidate =
+            typeof rawOut === 'string' && rawOut ? restoreIdentifiersInThoughtText(rawOut, savedTokens) : null;
+          if (!cacheAndSettleIfValid(item, candidate)) {
+            fallbackItems.push(item);
+          }
+        }
+      } else {
+        for (const p of prepared) {
+          if (!p.item.upstreamSignal.aborted) {
+            fallbackItems.push(p.item);
+          }
+        }
+      }
+
+      for (const item of fallbackItems) {
+        if (batchCtrl.signal.aborted || isRequestContextStale(reqEpoch, reqEffectiveId)) break;
+        await runSingleItemTranslation(item, provider, item.upstreamSignal);
+      }
+    }, batchCtrl.signal)
+      .catch((err) => {
+        reportTranslationError(err, reqEffectiveId);
+      })
+      .finally(() => {
+        for (const off of cleanups) {
+          try {
+            off();
+          } catch (_err) {}
+        }
+        for (const it of items) {
+          settleBatchItem(it, it.text);
+        }
+      });
+  }
+
+  function flushPendingBatch() {
+    const { items, reqEpoch, reqEffectiveId } = resetPendingBatchBuffer();
+    if (items.length === 0) return;
+
+    const liveItems = filterLiveBatchItems(items);
+    if (liveItems.length === 0) return;
+    if (liveItems.length === 1) {
+      enqueueSingleBatchItem(liveItems[0]);
+      return;
+    }
+    enqueueBatchGroup(liveItems, reqEpoch, reqEffectiveId);
   }
 
   async function translateText(text, options = {}) {
@@ -468,6 +703,75 @@ function createTranslationService({
       return attachToSharedInflight(existingInflight, signal, text);
     }
 
+    const provider = resolveEffectiveProvider();
+    const canBatch = Boolean(
+      provider &&
+        typeof provider.translateBatch === 'function' &&
+        Number(provider.maxBatchItems) > 1 &&
+        clean.length < Number(provider.maxBatchChars || 3000)
+    );
+
+    if (canBatch) {
+      const maxItems = Number(provider.maxBatchItems) || 8;
+      const maxChars = Number(provider.maxBatchChars) || 3000;
+      const windowMs = Number(provider.batchWindowMs);
+      const effectiveWindowMs = Number.isFinite(windowMs) && windowMs >= 0 ? windowMs : 25;
+
+      if (
+        pendingBatch.length > 0 &&
+        (pendingBatchEpoch !== reqEpoch ||
+          pendingBatchProviderId !== reqEffectiveId ||
+          pendingBatch.length >= maxItems ||
+          pendingBatchChars + clean.length > maxChars)
+      ) {
+        flushPendingBatch();
+      }
+
+      const upstreamCtrl = new AbortController();
+      let resolveEntry;
+      const promise = new Promise((resolve) => {
+        resolveEntry = resolve;
+      });
+      const entry = {
+        epoch: reqEpoch,
+        ctrl: upstreamCtrl,
+        waiters: 0,
+        unabortable: false,
+        promise,
+      };
+      const batchItem = {
+        text,
+        clean,
+        cacheKey,
+        reqEpoch,
+        reqEffectiveId,
+        entry,
+        upstreamCtrl,
+        upstreamSignal: upstreamCtrl.signal,
+        resolveEntry,
+        settled: false,
+      };
+
+      inflightMap.set(cacheKey, entry);
+      if (pendingBatch.length === 0) {
+        pendingBatchEpoch = reqEpoch;
+        pendingBatchProviderId = reqEffectiveId;
+      }
+      pendingBatch.push(batchItem);
+      pendingBatchChars += clean.length;
+
+      if (pendingBatch.length >= maxItems || pendingBatchChars >= maxChars) {
+        flushPendingBatch();
+      } else if (!pendingBatchTimer) {
+        pendingBatchTimer = setTimer(() => {
+          pendingBatchTimer = null;
+          flushPendingBatch();
+        }, effectiveWindowMs);
+      }
+
+      return attachToSharedInflight(entry, signal, text);
+    }
+
     const upstreamCtrl = new AbortController();
     const upstreamSignal = upstreamCtrl.signal;
     const entry = {
@@ -486,18 +790,18 @@ function createTranslationService({
       const recheck = getCachedSync(clean);
       if (recheck !== null) return recheck;
 
-      const provider = resolveEffectiveProvider();
-      if (!provider) return text;
+      const activeProvider = resolveEffectiveProvider();
+      if (!activeProvider) return text;
 
       const { protectedText, savedTokens } = protectIdentifiersInThoughtText(clean);
       let candidate = null;
       try {
-        candidate = await invokeProviderWithFallback(provider, clean, protectedText, savedTokens, upstreamSignal);
+        candidate = await invokeProviderWithFallback(activeProvider, clean, protectedText, savedTokens, upstreamSignal);
       } catch (err) {
         candidate = null;
         if (typeof onTranslationError === 'function') {
           try {
-            onTranslationError(err, provider.id);
+            onTranslationError(err, activeProvider.id);
           } catch (_ignored) {}
         }
       }
@@ -513,16 +817,7 @@ function createTranslationService({
       return text;
     }, upstreamSignal)
       .catch((err) => {
-        if (
-          err &&
-          err.message !== 'ABORTED' &&
-          err.message !== 'DISPOSED' &&
-          typeof onTranslationError === 'function'
-        ) {
-          try {
-            onTranslationError(err, reqEffectiveId);
-          } catch (_ignored) {}
-        }
+        reportTranslationError(err, reqEffectiveId);
         return text;
       })
       .finally(() => {
@@ -533,6 +828,11 @@ function createTranslationService({
 
     inflightMap.set(cacheKey, entry);
     return attachToSharedInflight(entry, signal, text);
+  }
+
+  async function translateTexts(texts, options = {}) {
+    if (!Array.isArray(texts) || texts.length === 0) return [];
+    return Promise.all(texts.map((item) => translateText(item, options)));
   }
 
   function subscribe(listener) {
@@ -573,6 +873,7 @@ function createTranslationService({
     setProvider,
     syncDesiredProviderFromExternal,
     translateText,
+    translateTexts,
     getCachedSync,
     hydrateCache,
     flushCache,
