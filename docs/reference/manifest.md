@@ -25,7 +25,7 @@
 
 | 권한 영역 | 선언 값 | 용도 |
 | --- | --- | --- |
-| `permissions.ui` | `toasts`, `overlays`, `commands`, `statusItems`, `settingsPages`, `canvas`: `true`; `dialogs`: `false` | 상태바 버튼, 설정 페이지, 커맨드, Shadow DOM 모달 |
+| `permissions.ui` | `toasts`, `dialogs`, `overlays`, `commands`, `statusItems`, `settingsPages`, `canvas`: `true` | 상태바 버튼, 설정 페이지, 커맨드, 토스트·확인 다이얼로그, Shadow DOM 모달 |
 | `permissions.storage` | `{ "maxBytes": 65536, "namespace": "ko-thought-translator" }` | 원격 웹 설정용 격리 호스트 스토리지 |
 | `permissions.secrets` | `{ "maxKeys": 8, "maxBytes": 16384, "allowRead": false }` | 외부 Cloud API 키용 쓰기 전용 시크릿 금고 |
 | `permissions.services.consume` | `["host.statusbar"]` | 공용 호스트 상태바 서비스 소비 |

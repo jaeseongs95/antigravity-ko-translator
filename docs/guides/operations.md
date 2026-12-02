@@ -39,6 +39,12 @@ addon-host trust approve ko-thought-translator
 
 ## 절차 2: 설정 백업 및 복구
 
+### 방법 A: 빠른 설정 모달에서 내보내기·가져오기 (Extenra `ctx.files`)
+1. 하단 상태바 버튼을 클릭해 빠른 설정 모달을 엽니다.
+2. **설정 내보내기**를 클릭해 `ko-translator-settings-backup.json` 파일로 저장합니다(보안상 API 키는 내보내기에 포함되지 않습니다).
+3. 백업 파일을 복원하려면 **설정 가져오기**를 클릭해 JSON 파일을 선택합니다. 플러그인은 스키마·평문 비밀키 부재·엔드포인트 정책을 검증한 뒤 호스트 확인 다이얼로그(`ctx.ui.confirm`) 승인을 거쳐 설정을 적용합니다.
+
+### 방법 B: 데스크톱 파일 직접 백업 및 복구
 데스크톱 설정 파일은 `~/.gemini/antigravity/ko_translator_settings.json`에 저장됩니다. API 키는 Extenra 시크릿 금고에 별도 보관되므로 이 파일에 포함되지 않습니다.
 
 1. 수동 편집 전 설정 파일을 백업합니다.
