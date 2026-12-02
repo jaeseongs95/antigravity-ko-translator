@@ -10,6 +10,7 @@ const { validateAddonManifestContract, loadSourceAddonManifest } = require('../.
 const { createHostCapabilityAdapter } = require('../../src/adapters/antigravity/host-capability-adapter');
 const { buildUserscript } = require('../../scripts/build-userscript');
 const { assertSafeLocalPath } = require('../../scripts/fs-safety');
+const { WORKBENCH_UI_ENTRIES } = require('../../src/adapters/antigravity/dictionaries/workbench-ui');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
@@ -17,10 +18,14 @@ const SIBLING_EXTENRA_ROOT = path.resolve(REPO_ROOT, '..', 'extenra');
 const EXTENRA_AG_ADDON_PATH = path.join(SIBLING_EXTENRA_ROOT, 'packages', 'sdk', 'bin', 'ag-addon.js');
 const EXTENRA_TEST_HOST_PATH = path.join(SIBLING_EXTENRA_ROOT, 'packages', 'sdk', 'src', 'test-host.js');
 const EXTENRA_VALIDATOR_PATH = path.join(SIBLING_EXTENRA_ROOT, 'src', 'core', 'manifest-validator.js');
+const EXTENRA_IGNORE_GUARD_PATH = path.join(SIBLING_EXTENRA_ROOT, 'src', 'runtime', 'renderer', 'ignore-guard.js');
+const EXTENRA_PROFILE_PATH = path.join(SIBLING_EXTENRA_ROOT, 'src', 'profiles', 'antigravity.js');
 const HAS_SIBLING_EXTENRA_V390 =
   fs.existsSync(EXTENRA_AG_ADDON_PATH) &&
   fs.existsSync(EXTENRA_TEST_HOST_PATH) &&
-  fs.existsSync(EXTENRA_VALIDATOR_PATH);
+  fs.existsSync(EXTENRA_VALIDATOR_PATH) &&
+  fs.existsSync(EXTENRA_IGNORE_GUARD_PATH) &&
+  fs.existsSync(EXTENRA_PROFILE_PATH);
 
 function makeMinimalV3Ctx(overrides = {}) {
   return {
@@ -53,7 +58,7 @@ test('host/addon-registry rejects Extenra v3.9.0 reserved settingsBridge filenam
     const res = validateAddonManifestContract(
       { ...base, settingsBridge: { fileName, maxBytes: 16384 } },
       null,
-      { hostVersion: '3.9.2', checkFilesExist: false }
+      { hostVersion: '3.9.3', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `must reject reserved settingsBridge fileName: ${fileName}`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE');
@@ -134,32 +139,58 @@ test('host-capability-adapter exposes Extenra v3.9.0 ports facade safely across 
   assert.deepEqual(calls[1], ['allocate', 'local-llm', { forceRotate: true }]);
 });
 
+test('workbench-ui dictionary localizes conversation history loading indicator strings', () => {
+  const dict = new Map(WORKBENCH_UI_ENTRIES);
+  assert.equal(dict.get('Loading older messages...'), '이전 메시지 불러오는 중...');
+  assert.equal(dict.get('Loading older messages…'), '이전 메시지 불러오는 중...');
+});
+
 test(
-  'Real Extenra v3.9.2 E2E: manifest validation, @extenra/sdk scanUnsafeSinksAst (0 violations), fs-safety parity, and createTestHost dynamic port allocation parity',
-  { skip: HAS_SIBLING_EXTENRA_V390 || process.env.CI === 'true' ? false : 'Sibling Extenra v3.9.2 repo not present locally' },
+  'Real Extenra v3.9.3 E2E: manifest validation, @extenra/sdk scanUnsafeSinksAst (0 violations), conversation-view isolation guard, fs-safety parity, and createTestHost dynamic port allocation parity',
+  { skip: HAS_SIBLING_EXTENRA_V390 || process.env.CI === 'true' ? false : 'Sibling Extenra v3.9.3 repo not present locally' },
   async () => {
     const { scanUnsafeSinksAst } = require(EXTENRA_AG_ADDON_PATH);
     const { createTestHost } = require(EXTENRA_TEST_HOST_PATH);
     const { validateAddonManifest } = require(EXTENRA_VALIDATOR_PATH);
+    const { isInsideSelectorList, matchesDomSelector } = require(EXTENRA_IGNORE_GUARD_PATH);
+    const { ANTIGRAVITY_HOST_PROFILE } = require(EXTENRA_PROFILE_PATH);
 
-    // 1. Live manifest passes Extenra v3.9.2 manifest validator with hostVersion 3.9.2 and rejects 3.9.1
+    // 1. Live manifest passes Extenra v3.9.3 manifest validator with hostVersion 3.9.3 and rejects 3.9.2
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
     const tooOldRes = validateAddonManifest(manifest, {
-      hostVersion: '3.9.1',
-      hostProfileId: 'antigravity-desktop',
-      checkFilesExist: false,
-    });
-    assert.equal(tooOldRes.ok, false, 'Extenra v3.9.1 must fail minHostVersion 3.9.2 check');
-    assert.equal(tooOldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
-
-    const valRes = validateAddonManifest(manifest, {
       hostVersion: '3.9.2',
       hostProfileId: 'antigravity-desktop',
       checkFilesExist: false,
     });
-    assert.equal(valRes.ok, true, `Extenra v3.9.2 manifest validation failed: ${JSON.stringify(valRes)}`);
+    assert.equal(tooOldRes.ok, false, 'Extenra v3.9.2 must fail minHostVersion 3.9.3 check');
+    assert.equal(tooOldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
 
-    // 1b. Extenra v3.9.2 fs-safety parity: UNC, mixed-slash UNC, drive-relative, and reserved device names fail closed
+    const valRes = validateAddonManifest(manifest, {
+      hostVersion: '3.9.3',
+      hostProfileId: 'antigravity-desktop',
+      checkFilesExist: false,
+    });
+    assert.equal(valRes.ok, true, `Extenra v3.9.3 manifest validation failed: ${JSON.stringify(valRes)}`);
+
+    // 1a. Extenra v3.9.3 conversation-view exclusion guard (suffix selector $= and ancestor isolation)
+    const convSelectors = ANTIGRAVITY_HOST_PROFILE.uiAnchors && ANTIGRAVITY_HOST_PROFILE.uiAnchors['conversation-view'];
+    assert.ok(Array.isArray(convSelectors) && convSelectors.length > 0, 'Extenra v3.9.3 profile must expose uiAnchors[conversation-view]');
+    const convContainer = {
+      nodeType: 1,
+      tagName: 'DIV',
+      getAttribute: (name) => (name === 'data-testid' ? 'agent-tab-conversation' : null),
+      parentElement: null,
+    };
+    const loadingMsgNode = {
+      nodeType: 1,
+      tagName: 'SPAN',
+      getAttribute: () => null,
+      parentElement: convContainer,
+    };
+    assert.equal(matchesDomSelector(convContainer, '[data-testid$="-tab-conversation"]'), true);
+    assert.equal(isInsideSelectorList(loadingMsgNode, convSelectors), true);
+
+    // 1b. Extenra v3.9.3 fs-safety parity: UNC, mixed-slash UNC, drive-relative, and reserved device names fail closed
     assert.throws(
       () => assertSafeLocalPath('\\\\server\\share\\file.js', { label: 'v392-unc' }),
       /ERR_RELEASE_UNSAFE_PATH:v392-unc:unc_or_device/
@@ -177,24 +208,24 @@ test(
       /ERR_RELEASE_UNSAFE_PATH:v392-reserved:/
     );
 
-    // 2. Extenra v3.9.2 AST static analysis reports 0 violations on dist/renderer.js and built userscript
+    // 2. Extenra v3.9.3 AST static analysis reports 0 violations on dist/renderer.js and built userscript
     const distCode = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
     const distAst = scanUnsafeSinksAst(distCode, 'dist/renderer.js');
-    assert.equal(distAst.ok, true, `Extenra v3.9.2 AST violations in dist/renderer.js: ${JSON.stringify(distAst.violations)}`);
+    assert.equal(distAst.ok, true, `Extenra v3.9.3 AST violations in dist/renderer.js: ${JSON.stringify(distAst.violations)}`);
     assert.deepEqual(distAst.violations, []);
 
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v392-e2e-'));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v393-e2e-'));
     try {
       const built = buildUserscript({ outDir: tmpDir });
       const userCode = fs.readFileSync(built.userscriptPath, 'utf8');
       const userAst = scanUnsafeSinksAst(userCode, 'ko-thought-translator.user.js');
-      assert.equal(userAst.ok, true, `Extenra v3.9.2 AST violations in userscript: ${JSON.stringify(userAst.violations)}`);
+      assert.equal(userAst.ok, true, `Extenra v3.9.3 AST violations in userscript: ${JSON.stringify(userAst.violations)}`);
       assert.deepEqual(userAst.violations, []);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 
-    // 3. Real Extenra v3.9.2 createTestHost({ initialPortAllocations }) parity across Desktop & Remote Web
+    // 3. Real Extenra v3.9.3 createTestHost({ initialPortAllocations }) parity across Desktop & Remote Web
     const namedTargetManifest = {
       ...manifest,
       permissions: {
@@ -208,7 +239,7 @@ test(
 
     const desktopHost = createTestHost({
       surface: 'desktop',
-      hostVersion: '3.9.2',
+      hostVersion: '3.9.3',
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49321 },
       },
@@ -223,7 +254,7 @@ test(
       assert.equal(resolved.ok, true);
       assert.equal(resolved.port, 49321);
       assert.equal(resolved.origin, 'http://127.0.0.1:49321');
-      assert.equal(Object.isFrozen(resolved), true, 'Extenra v3.9.2 port results must be frozen');
+      assert.equal(Object.isFrozen(resolved), true, 'Extenra v3.9.3 port results must be frozen');
       assert.equal(Object.prototype.hasOwnProperty.call(resolved, 'leaseToken'), false, 'leaseToken must never be exposed to renderer');
 
       const listed = await desktopAdapted.ports.listPorts();
@@ -245,7 +276,7 @@ test(
 
     const remoteHost = createTestHost({
       surface: 'remote-web',
-      hostVersion: '3.9.2',
+      hostVersion: '3.9.3',
       remoteBridgeConnected: true,
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49322 },

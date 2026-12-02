@@ -10,7 +10,7 @@ Security updates are provided for the latest minor release line (`3.9.x`). Users
 
 | Version | Supported | Notes |
 | --- | :---: | --- |
-| `3.9.x` | Yes | Active `AddonManifest.v3` release line (`Extenra >= 3.9.2`) |
+| `3.9.x` | Yes | Active `AddonManifest.v3` release line (`Extenra >= 3.9.3`) |
 | `3.8.x` | No | Upgrade to the latest `3.9.x` release |
 | `3.0.x – 3.7.x` | No | Upgrade to the latest `3.9.x` release |
 | `< 3.0.0` | No | End of life; legacy manifest lines are unsupported |
