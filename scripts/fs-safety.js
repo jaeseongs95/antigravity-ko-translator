@@ -62,8 +62,8 @@ function assertSafeLocalPath(rawPath, { label = 'path', resolveFn = path.resolve
 
   const resolved = resolveFn(rawPath);
   const parsed = path.parse(resolved);
-  // Defense-in-depth: also reject UNC roots after path.resolve() (e.g. when process.cwd() is a Windows UNC share).
-  if (/^[\\/]{2}/.test(parsed.root)) {
+  // Defense-in-depth: also reject UNC paths/roots after path.resolve() across Windows and POSIX.
+  if (/^[\\/]{2}/.test(resolved) || /^[\\/]{2}/.test(parsed.root)) {
     throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:unc_root`);
   }
 
