@@ -85,9 +85,35 @@ function createProviderRegistry({ aliasMap = null } = {}) {
           return Number.isFinite(raw) && raw > 0 ? Math.min(8, Math.max(1, Math.trunc(raw))) : 2;
         },
       },
+      maxBatchItems: {
+        enumerable: true,
+        get() {
+          if (typeof provider.translateBatch !== 'function') return 1;
+          const raw = Number(provider.maxBatchItems);
+          return Number.isFinite(raw) && raw > 0 ? Math.min(20, Math.max(1, Math.trunc(raw))) : 8;
+        },
+      },
+      maxBatchChars: {
+        enumerable: true,
+        get() {
+          const raw = Number(provider.maxBatchChars);
+          return Number.isFinite(raw) && raw > 0 ? Math.min(12000, Math.max(256, Math.trunc(raw))) : 3000;
+        },
+      },
+      batchWindowMs: {
+        enumerable: true,
+        get() {
+          const raw = Number(provider.batchWindowMs);
+          return Number.isFinite(raw) && raw >= 0 ? Math.min(250, Math.max(0, Math.trunc(raw))) : 25;
+        },
+      },
       translate: {
         enumerable: true,
         value: (...args) => provider.translate(...args),
+      },
+      translateBatch: {
+        enumerable: true,
+        value: typeof provider.translateBatch === 'function' ? (...args) => provider.translateBatch(...args) : null,
       },
       onDeactivate: {
         enumerable: true,
