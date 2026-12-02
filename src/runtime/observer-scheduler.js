@@ -448,42 +448,28 @@ function createObserverScheduler({
       return;
     }
     for (const m of mutations) {
-      if (isEditableNode(m && m.target)) {
-        continue;
-      }
-      if (
-        m.type === 'childList' &&
-        ((m.addedNodes && m.addedNodes.length > 0) || (m.removedNodes && m.removedNodes.length > 0))
-      ) {
-        const tEl = m.target && m.target.nodeType === 1 ? m.target : m.target && m.target.parentElement;
-        if (tEl && (isIgnoredSubtree(tEl) || isTriggerLabelElement(tEl))) {
+      if (!m || !m.target) continue;
+      if (m.type === 'attributes') {
+        const isCascadeId = Boolean(sel.cascadeIdAttr && m.attributeName === sel.cascadeIdAttr);
+        const isAriaExpanded = m.attributeName === 'aria-expanded';
+        const isOrigLabelClass = Boolean(
+          m.attributeName === 'class' &&
+            sel.origLabelAttr &&
+            typeof m.target.getAttribute === 'function' &&
+            m.target.getAttribute(sel.origLabelAttr) === '1'
+        );
+        if (!isCascadeId && !isAriaExpanded && !isOrigLabelClass) {
           continue;
         }
-        scheduleCoalescedScan();
-        return;
-      }
-      if (m.type === 'characterData' && m.target) {
-        const parent = m.target.parentElement;
-        if (
-          parent &&
-          !isTriggerLabelElement(parent) &&
-          !isIgnoredSubtree(parent) &&
-          m.target[sel.appliedTextProp] !== String(m.target.nodeValue || '').trim()
-        ) {
-          scheduleCoalescedScan();
-          return;
-        }
-      }
-      if (m.type === 'attributes' && m.target && typeof m.target.closest === 'function') {
-        if (isIgnoredSubtree(m.target)) {
+        if (typeof m.target.closest !== 'function' || isEditableNode(m.target) || isIgnoredSubtree(m.target)) {
           continue;
         }
-        if (sel.cascadeIdAttr && m.attributeName === sel.cascadeIdAttr) {
+        if (isCascadeId) {
           guardSessionSwitchTransitions();
           scheduleCoalescedScan();
           return;
         }
-        if (m.attributeName === 'aria-expanded') {
+        if (isAriaExpanded) {
           if (
             m.target[sel.programmaticClickProp] ||
             (sel.autoExpandedAttr &&
@@ -496,11 +482,30 @@ function createObserverScheduler({
           scheduleCoalescedScan();
           return;
         }
+        scheduleCoalescedScan();
+        return;
+      }
+      if (isEditableNode(m.target)) {
+        continue;
+      }
+      if (
+        m.type === 'childList' &&
+        ((m.addedNodes && m.addedNodes.length > 0) || (m.removedNodes && m.removedNodes.length > 0))
+      ) {
+        const tEl = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+        if (tEl && (isIgnoredSubtree(tEl) || isTriggerLabelElement(tEl))) {
+          continue;
+        }
+        scheduleCoalescedScan();
+        return;
+      }
+      if (m.type === 'characterData') {
+        const parent = m.target.parentElement;
         if (
-          m.attributeName === 'class' &&
-          sel.origLabelAttr &&
-          typeof m.target.getAttribute === 'function' &&
-          m.target.getAttribute(sel.origLabelAttr) === '1'
+          parent &&
+          !isTriggerLabelElement(parent) &&
+          !isIgnoredSubtree(parent) &&
+          m.target[sel.appliedTextProp] !== String(m.target.nodeValue || '').trim()
         ) {
           scheduleCoalescedScan();
           return;

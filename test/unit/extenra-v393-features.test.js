@@ -557,7 +557,9 @@ test('ctx.theme real-time synchronization updates Thinking overlay CSS and Quick
     mock.setThemeMode('light');
     assert.match(mock.injectedStyles.get('agy-ko-thought-localizer-style'), /color-scheme:\s*light/);
     assert.equal(card.getAttribute('data-theme'), 'light');
-    assert.match(tokenStyle.textContent, /#ffffff/);
+    const updatedTokenStyle = root.querySelector('style[data-ko-theme-tokens="1"]');
+    assert.ok(updatedTokenStyle, 'token style element must remain mounted after replaceChild');
+    assert.match(updatedTokenStyle.textContent, /#ffffff/);
 
     // Close modal -> card theme listener unsubscribed
     ui.closeModal();
@@ -798,14 +800,17 @@ test('corrupted settings recovery respects ctx.ui.confirm approval and cancellat
   }
 });
 
-test('Real Extenra v3.9.3 SDK createTestHost verifies theme, files, toast/confirm, and security.redactText parity', async () => {
-  const extenraRoot = resolveExtenraRoot();
-  if (!extenraRoot) {
-    assert.fail('Sibling extenra repository is required to run real Extenra SDK parity tests');
-  }
+test(
+  'Real Extenra v3.9.3 SDK createTestHost verifies theme, files, toast/confirm, and security.redactText parity',
+  { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
+  async () => {
+    const extenraRoot = resolveExtenraRoot();
+    if (!extenraRoot) {
+      assert.fail('Sibling extenra repository is required to run real Extenra SDK parity tests in CI');
+    }
   const sdk = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
   const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v3.json'), 'utf8'));
-  assert.equal(manifest.version, '3.10.1');
+  assert.equal(manifest.version, '3.10.2');
   assert.equal(manifest.permissions.ui.dialogs, true);
 
   const host = sdk.createTestHost({
