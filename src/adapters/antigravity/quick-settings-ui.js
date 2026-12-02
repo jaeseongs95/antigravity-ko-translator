@@ -2776,57 +2776,58 @@ function createQuickSettingsUi({
 
     async function handleSave({ resetToDefaults = false } = {}) {
       if (saving) return;
-      let patch;
-      if (resetToDefaults) {
-        patch = {
-          enabled: true,
-          translateThinking: true,
-          showThinking: true,
-          translateStaticUi: true,
-          provider: 'google-translate',
-          llmConfig: { ...DEFAULT_LLM_CONFIG },
-          cloudApiConfig: { ...DEFAULT_CLOUD_API_CONFIG },
-        };
-      } else {
-        let nextLlmConfig;
-        try {
-          nextLlmConfig = readValidatedLlmInput();
-        } catch (err) {
-          setFeedback(err && err.message ? err.message : '로컬 LLM 설정이 올바르지 않습니다.', 'err');
-          return;
-        }
-        let nextCloudConfig = { ...DEFAULT_CLOUD_API_CONFIG, ...(cfg.cloudApiConfig || {}) };
-        if (selectedProvider === 'cloud-api') {
-          try {
-            nextCloudConfig = readValidatedCloudInput();
-          } catch (err) {
-            setFeedback(err && err.message ? err.message : '외부 API 설정이 올바르지 않습니다.', 'err');
-            return;
-          }
-          const secretRes = await persistPendingCloudSecretIfEntered();
-          if (!secretRes.ok) {
-            setFeedback(formatErrorMessage(secretRes.reason), 'err');
-            return;
-          }
-        }
-        const derivedToggles = deriveToggleSaveState({
-          translateStaticUi: staticUiChk.checked,
-          translateThinking: thinkingChk.checked,
-          showThinking: showThinkingChk.checked,
-        });
-        patch = {
-          ...derivedToggles,
-          provider: selectedProvider,
-          llmConfig: nextLlmConfig,
-          cloudApiConfig: nextCloudConfig,
-        };
-      }
-
       saving = true;
       saveBtn.disabled = true;
       recoverBtn.disabled = true;
-      setFeedback('설정을 저장하는 중...', 'info');
       try {
+        let patch;
+        if (resetToDefaults) {
+          patch = {
+            enabled: true,
+            translateThinking: true,
+            showThinking: true,
+            translateStaticUi: true,
+            provider: 'google-translate',
+            llmConfig: { ...DEFAULT_LLM_CONFIG },
+            cloudApiConfig: { ...DEFAULT_CLOUD_API_CONFIG },
+          };
+        } else {
+          let nextLlmConfig;
+          try {
+            nextLlmConfig = readValidatedLlmInput();
+          } catch (err) {
+            setFeedback(err && err.message ? err.message : '로컬 LLM 설정이 올바르지 않습니다.', 'err');
+            return;
+          }
+          let nextCloudConfig = { ...DEFAULT_CLOUD_API_CONFIG, ...(cfg.cloudApiConfig || {}) };
+          if (selectedProvider === 'cloud-api') {
+            try {
+              nextCloudConfig = readValidatedCloudInput();
+            } catch (err) {
+              setFeedback(err && err.message ? err.message : '외부 API 설정이 올바르지 않습니다.', 'err');
+              return;
+            }
+            setFeedback('API 키를 안전하게 저장하는 중...', 'info');
+            const secretRes = await persistPendingCloudSecretIfEntered();
+            if (!secretRes.ok) {
+              setFeedback(formatErrorMessage(secretRes.reason), 'err');
+              return;
+            }
+          }
+          const derivedToggles = deriveToggleSaveState({
+            translateStaticUi: staticUiChk.checked,
+            translateThinking: thinkingChk.checked,
+            showThinking: showThinkingChk.checked,
+          });
+          patch = {
+            ...derivedToggles,
+            provider: selectedProvider,
+            llmConfig: nextLlmConfig,
+            cloudApiConfig: nextCloudConfig,
+          };
+        }
+
+        setFeedback('설정을 저장하는 중...', 'info');
         const res = await translator.saveSettings(patch);
         if (!res || res.ok !== true) {
           setFeedback(formatErrorMessage(res && res.reason), 'err');
@@ -2839,7 +2840,7 @@ function createQuickSettingsUi({
           variant: 'success',
           durationMs: 2400,
         });
-        onClose();
+        if (!cardClosed) onClose();
       } finally {
         saving = false;
         saveBtn.disabled = false;

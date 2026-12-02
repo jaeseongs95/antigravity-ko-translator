@@ -135,7 +135,7 @@ function resolveConfinedScript(relScript, pluginDir, pluginsRootDir, { checkFile
 
 function isSafeUpdateAssetName(raw) {
   if (typeof raw !== 'string') return false;
-  if (!UPDATE_ASSET_NAME_RE.test(raw) || raw === '.' || raw === '..' || raw.includes('..')) {
+  if (!UPDATE_ASSET_NAME_RE.test(raw) || raw === '.' || raw === '..' || raw.includes('..') || /[. ]$/.test(raw)) {
     return false;
   }
   return !WINDOWS_DOS_DEVICE_RE.test(raw.toLowerCase());

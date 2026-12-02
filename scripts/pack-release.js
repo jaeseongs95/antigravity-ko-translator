@@ -50,11 +50,15 @@ function sha256Hex(buffer) {
 
 function assertSafeRelativeEntryPath(relPath) {
   const clean = String(relPath || '').replaceAll('\\', '/');
-  if (!clean || clean.startsWith('/') || /^[A-Za-z]:/.test(clean) || clean.includes('\0')) {
+  if (!clean || clean.startsWith('/') || /^[A-Za-z]:/.test(clean) || /[\u0000-\u001f\u007f]/.test(clean)) {
     throw new Error(`ERR_RELEASE_UNSAFE_ENTRY_PATH:${clean}`);
   }
   const segs = clean.split('/');
-  if (segs.some((s) => !s || s === '.' || s === '..' || WINDOWS_RESERVED_NAME_RE.test(s))) {
+  if (
+    segs.some(
+      (s) => !s || s === '.' || s === '..' || WINDOWS_RESERVED_NAME_RE.test(s) || s.includes(':') || /[. ]$/.test(s)
+    )
+  ) {
     throw new Error(`ERR_RELEASE_UNSAFE_ENTRY_PATH:${clean}`);
   }
   return clean;
@@ -329,6 +333,7 @@ module.exports = {
   STATIC_ROOT_FILES,
   STATIC_DIRS,
   sha256Hex,
+  assertSafeRelativeEntryPath,
   buildDeterministicTarGz,
   collectReleaseEntries,
   formatSha256Sums,
