@@ -82,11 +82,13 @@ API 키는 `cloudApiConfig`에 저장되지 않으며, Extenra `ctx.secrets`(`al
 | `ERR_UNSAFE_JSON_PROTO_KEY` | 아니오 | JSON 입력에 `__proto__`, `constructor`, `prototype` 키가 포함됨 |
 | `UNSUPPORTED_SETTINGS_SCHEMA_VERSION` | 아니오 | `schemaVersion`이 `1`이 아님 |
 | `INVALID_BOOLEAN_SETTING` | 아니오 | 4개 불리언 토글 중 하나에 비불리언 값이 전달됨 |
+| `FORBIDDEN_SECRET_FIELD_IN_SETTINGS` | 아니오 | 설정 백업 최상위 객체에 평문 비밀 필드(`apiKey`, `secret`, `token` 등)가 포함됨 |
+| `FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG` | 아니오 | `llmConfig`에 평문 비밀 필드(`apiKey`, `secret`, `token` 등)가 포함됨 |
 | `FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG` | 아니오 | `cloudApiConfig`에 평문 비밀 필드(`apiKey`, `secret`, `token` 등)가 포함됨 |
 | `FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS` | 아니오 | `customProviders[].headers`에 인증 헤더가 포함됨 |
 | `FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS` | 아니오 | `customProviders[].endpointUrl`에 비밀 형태 쿼리 파라미터가 포함됨 |
 | `FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL` | 아니오 | `llmConfig.baseUrl`에 비밀 형태 쿼리 파라미터가 포함됨 |
 | `ERR_CLOUD_API_HTTPS_REQUIRED` | 아니오 | Cloud API URL이 공개 비루프백 `https://` 엔드포인트가 아님 |
-| `ERR_CLOUD_API_HOST_MISMATCH` | 아니오 | 공식 1st-party Cloud API 프리셋 URL이 고정된 공식 호스트명과 불일치함 |
+| `ERR_CLOUD_API_PRESET_HOST_MISMATCH` | 아니오 | 공식 1st-party Cloud API 프리셋 URL이 고정된 공식 호스트명과 불일치함 |
 | `TOO_MANY_CUSTOM_PROVIDERS` | 아니오 | `customProviders` 항목이 `16`개를 초과함 |
 | `DUPLICATE_CUSTOM_PROVIDER_ID` | 아니오 | 둘 이상의 `customProviders` 항목이 동일한 정규화 `id`를 사용함 |

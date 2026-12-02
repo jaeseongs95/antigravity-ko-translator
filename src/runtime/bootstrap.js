@@ -18,6 +18,7 @@
 const { createDisposableRegistry } = require('../core/disposable-registry');
 const { createProviderRegistry } = require('../core/provider-registry');
 const { createTranslationService } = require('../core/translation-service');
+const { redactSensitiveText } = require('../core/secret-redactor');
 const { createObserverScheduler } = require('./observer-scheduler');
 
 function resolveBooleanOption(overrideVal, fallback) {
@@ -84,7 +85,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.10.1',
+  version = '3.10.2',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -316,9 +317,19 @@ function createTranslatorRuntime({
     },
   };
 
+  const hostSecurityRedactor =
+    hostCapability && hostCapability.security && typeof hostCapability.security.redactText === 'function'
+      ? hostCapability.security.redactText
+      : null;
+
   const builtinProviders =
     typeof providerBundle.createBuiltinProviders === 'function'
-      ? providerBundle.createBuiltinProviders({ fetchFn: effectiveFetch, llmConfigPort, cloudApiConfigPort })
+      ? providerBundle.createBuiltinProviders({
+          fetchFn: effectiveFetch,
+          llmConfigPort,
+          cloudApiConfigPort,
+          hostRedactFn: hostSecurityRedactor,
+        })
       : [];
   for (const provider of builtinProviders) {
     const registered = providerRegistry.registerProvider(provider);
@@ -509,22 +520,11 @@ function createTranslatorRuntime({
     hostCapability && hostCapability.theme && typeof hostCapability.theme.getMode === 'function'
       ? hostCapability.theme
       : null;
-  const hostSecurityRedactor =
-    hostCapability && hostCapability.security && typeof hostCapability.security.redactText === 'function'
-      ? hostCapability.security.redactText
-      : null;
   let activeThemeMode = hostThemeFacade ? (hostThemeFacade.getMode() === 'light' ? 'light' : 'dark') : 'dark';
 
   function redactRuntimeError(raw) {
     if (!raw) return null;
-    const str = String(raw);
-    if (!hostSecurityRedactor) return str;
-    try {
-      const redacted = hostSecurityRedactor(str);
-      return typeof redacted === 'string' ? redacted : str;
-    } catch (_err) {
-      return str;
-    }
+    return redactSensitiveText(String(raw), hostSecurityRedactor);
   }
 
   function ensureStyleElement(forceRefresh = false) {

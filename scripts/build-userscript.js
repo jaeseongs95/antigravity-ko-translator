@@ -75,8 +75,22 @@ function assertSafeConnectHost(rawHost) {
 }
 
 function assertSafeUpdateBaseUrl(rawUrl) {
-  if (typeof rawUrl !== 'string' || !rawUrl || CONTROL_OR_WHITESPACE_RE.test(rawUrl) || rawUrl.startsWith('-')) {
+  if (
+    typeof rawUrl !== 'string' ||
+    !rawUrl ||
+    CONTROL_OR_WHITESPACE_RE.test(rawUrl) ||
+    rawUrl.startsWith('-') ||
+    rawUrl.includes('\\')
+  ) {
     throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${String(rawUrl)}`);
+  }
+  const schemeIdx = rawUrl.indexOf('://');
+  if (schemeIdx < 0) {
+    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
+  }
+  const rawAuthority = rawUrl.slice(schemeIdx + 3).split(/[/?#]/)[0];
+  if (!rawAuthority || rawAuthority.includes('@')) {
+    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
   }
   let parsed;
   try {
@@ -101,7 +115,7 @@ function assertSafeUpdateBaseUrl(rawUrl) {
   } catch (_err) {
     throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
   }
-  return stripTrailingSlashes(rawUrl);
+  return `${parsed.origin}${stripTrailingSlashes(parsed.pathname)}`;
 }
 
 function buildUserscriptArgs({
@@ -283,6 +297,8 @@ module.exports = {
   DEFAULT_MANIFEST_PATH,
   DEFAULT_UPDATE_BASE_URL,
   resolveExtenraBinPath,
+  assertSafeConnectHost,
+  assertSafeUpdateBaseUrl,
   buildUserscriptArgs,
   verifyUserscriptMetadata,
   buildUserscript,

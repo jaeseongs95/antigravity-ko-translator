@@ -55,6 +55,42 @@ function isDurableHostStorage(hostStorage) {
   }
 }
 
+function serializeCacheEntriesToBudget(entries, budgetBytes) {
+  if (!Number.isFinite(budgetBytes) || budgetBytes < MIN_CACHE_BUDGET_BYTES) {
+    return null;
+  }
+  if (!Array.isArray(entries)) {
+    return null;
+  }
+  if (entries.length === 0) return '{}';
+
+  // Keep the most recent entries (tail of insertion-ordered list) that fit within budgetBytes,
+  // stopping immediately once the budget is saturated so thousands of older keys are never scanned.
+  const keptPairs = [];
+  let runningBytes = 2; // "{}"
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    const pair = entries[i];
+    if (!Array.isArray(pair) || pair.length < 2) continue;
+    const k = pair[0];
+    const v = pair[1];
+    if (typeof k !== 'string' || typeof v !== 'string') continue;
+    const pairJson = `${JSON.stringify(k)}:${JSON.stringify(v)}`;
+    const entryBytes = utf8ByteLength(pairJson) + (keptPairs.length > 0 ? 1 : 0);
+    if (runningBytes + entryBytes > budgetBytes) {
+      if (keptPairs.length > 0) {
+        break;
+      }
+      continue;
+    }
+    runningBytes += entryBytes;
+    keptPairs.push(pairJson);
+  }
+  if (keptPairs.length === 0) return null;
+  keptPairs.reverse();
+  const out = `{${keptPairs.join(',')}}`;
+  return utf8ByteLength(out) <= budgetBytes ? out : null;
+}
+
 function trimCacheJsonToBudget(rawJson, budgetBytes) {
   if (!Number.isFinite(budgetBytes) || budgetBytes < MIN_CACHE_BUDGET_BYTES) {
     return null;
@@ -72,31 +108,7 @@ function trimCacheJsonToBudget(rawJson, budgetBytes) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return null;
   }
-  const keys = Object.keys(parsed);
-  if (keys.length === 0) return '{}';
-
-  // Keep the most recent entries (tail of insertion-ordered object) that fit within budgetBytes.
-  const kept = [];
-  let runningBytes = 2; // "{}"
-  for (let i = keys.length - 1; i >= 0; i -= 1) {
-    const k = keys[i];
-    const v = parsed[k];
-    if (typeof v !== 'string') continue;
-    const entryBytes = utf8ByteLength(JSON.stringify(k)) + 1 + utf8ByteLength(JSON.stringify(v)) + (kept.length > 0 ? 1 : 0);
-    if (runningBytes + entryBytes > budgetBytes) {
-      continue;
-    }
-    runningBytes += entryBytes;
-    kept.push([k, v]);
-  }
-  if (kept.length === 0) return null;
-  kept.reverse();
-  const trimmedObj = Object.create(null);
-  for (let i = 0; i < kept.length; i += 1) {
-    trimmedObj[kept[i][0]] = kept[i][1];
-  }
-  const out = JSON.stringify(trimmedObj);
-  return utf8ByteLength(out) <= budgetBytes ? out : null;
+  return serializeCacheEntriesToBudget(Object.entries(parsed), budgetBytes);
 }
 
 function createSafeLocalStorage(targetWin) {
@@ -131,6 +143,7 @@ function createStoragePort({
   const useDurableHostStorage = isDurableHostStorage(hostStorage);
   const ls = useDurableHostStorage ? null : createSafeLocalStorage(targetWin);
   const memMap = new Map();
+  let pendingCacheEntries = null;
   let disposed = false;
   let writeSeq = 0;
   let lastPersistedCacheBytes = 0;
@@ -139,7 +152,7 @@ function createStoragePort({
     return key === STORAGE_KEYS.cache;
   }
 
-  async function syncCacheToHostStorage(rawValue, seq) {
+  async function syncCacheToHostStorage(rawOrEntries, seq) {
     if (!useDurableHostStorage || disposed || seq !== writeSeq) return;
     try {
       let budgetBytes = DEFAULT_STORAGE_MAX_BYTES - SETTINGS_RESERVE_BYTES;
@@ -153,12 +166,18 @@ function createStoragePort({
       }
       // Account for JSON-stringification overhead of storing the string value inside the storage bucket.
       const envelopeBudget = Math.max(0, budgetBytes - 256);
-      const bounded = trimCacheJsonToBudget(rawValue, envelopeBudget);
+      const bounded = Array.isArray(rawOrEntries)
+        ? serializeCacheEntriesToBudget(rawOrEntries, envelopeBudget)
+        : trimCacheJsonToBudget(rawOrEntries, envelopeBudget);
       if (disposed || seq !== writeSeq) return;
       if (bounded === null) {
         return;
       }
       await hostStorage.set(STORAGE_KEYS.cache, bounded);
+      if (seq === writeSeq) {
+        memMap.set(STORAGE_KEYS.cache, bounded);
+        pendingCacheEntries = null;
+      }
       lastPersistedCacheBytes = utf8ByteLength(JSON.stringify(bounded)) + utf8ByteLength(STORAGE_KEYS.cache) + 16;
     } catch (_err) {}
   }
@@ -199,6 +218,16 @@ function createStoragePort({
   function getItem(key) {
     if (!isAllowedCacheKey(key)) return null;
     if (useDurableHostStorage) {
+      if (pendingCacheEntries !== null) {
+        const obj = Object.create(null);
+        for (let i = 0; i < pendingCacheEntries.length; i += 1) {
+          obj[pendingCacheEntries[i][0]] = pendingCacheEntries[i][1];
+        }
+        const serialized = JSON.stringify(obj);
+        memMap.set(key, serialized);
+        pendingCacheEntries = null;
+        return serialized;
+      }
       return memMap.has(key) ? memMap.get(key) : null;
     }
     try {
@@ -212,6 +241,7 @@ function createStoragePort({
     if (!isAllowedCacheKey(key)) return false;
     const str = String(value);
     if (useDurableHostStorage) {
+      pendingCacheEntries = null;
       memMap.set(key, str);
       const seq = ++writeSeq;
       void syncCacheToHostStorage(str, seq);
@@ -225,9 +255,34 @@ function createStoragePort({
     }
   }
 
+  function setCacheEntries(key, entries) {
+    if (!isAllowedCacheKey(key)) return false;
+    const list = Array.isArray(entries) ? entries : Array.from(entries || []);
+    if (useDurableHostStorage) {
+      pendingCacheEntries = list;
+      const seq = ++writeSeq;
+      void syncCacheToHostStorage(list, seq);
+      return true;
+    }
+    const obj = Object.create(null);
+    for (let i = 0; i < list.length; i += 1) {
+      const pair = list[i];
+      if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string') {
+        obj[pair[0]] = pair[1];
+      }
+    }
+    try {
+      ls.setItem(key, JSON.stringify(obj));
+      return true;
+    } catch (_err) {
+      return false;
+    }
+  }
+
   function removeItem(key) {
     if (!isAllowedCacheKey(key)) return false;
     if (useDurableHostStorage) {
+      pendingCacheEntries = null;
       memMap.delete(key);
       writeSeq += 1;
       lastPersistedCacheBytes = 0;
@@ -270,6 +325,7 @@ function createStoragePort({
 
   function dispose() {
     disposed = true;
+    pendingCacheEntries = null;
     writeSeq += 1;
   }
 
@@ -278,6 +334,7 @@ function createStoragePort({
     isDurableHostBacked: useDurableHostStorage,
     getItem,
     setItem,
+    setCacheEntries,
     removeItem,
     getJson,
     setJson,
@@ -290,6 +347,7 @@ module.exports = {
   STORAGE_KEYS,
   SETTINGS_RESERVE_BYTES,
   isDurableHostStorage,
+  serializeCacheEntriesToBudget,
   trimCacheJsonToBudget,
   createSafeLocalStorage,
   createStoragePort,
