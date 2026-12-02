@@ -4,7 +4,7 @@
  * Explicit, Zero-Daemon Addon CLI for `ko-thought-translator` (AddonManifest.v3).
  *
  * Zero `app.asar` mutation: `app.asar` install/rollback belongs solely to
- * Extenra (`>= v3.7.0`). This CLI manages ONLY this plugin's
+ * Extenra (`>= v3.8.3`). This CLI manages ONLY this plugin's
  * manifest registration in `<appDir>/addons.d/ko-thought-translator.json` and isolated settings.
  *
  * Commands:
@@ -33,10 +33,10 @@ const {
   unregisterAddonManifest,
 } = require('./addon-registry');
 
-const PKG_VERSION = require('../package.json').version || '3.4.3';
-const MIN_REQUIRED_HOST_VERSION = '3.7.0';
+const PKG_VERSION = require('../package.json').version || '3.5.0';
+const MIN_REQUIRED_HOST_VERSION = '3.8.3';
 const HOST_INSTALL_HINT =
-  'Install/upgrade Extenra (>= v3.7.0) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
+  'Install/upgrade Extenra (>= v3.8.3) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
 const TRUST_APPROVE_HINT =
   'Run `addon-host trust approve ko-thought-translator` after installing/updating real copied files in `~/.gemini/config/plugins/ko-thought-translator/`.';
 

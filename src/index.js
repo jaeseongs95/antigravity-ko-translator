@@ -30,7 +30,7 @@ const {
 const { createDefaultProviderBundle } = require('./adapters/translators/default-providers');
 const { createUserscriptFetch } = require('./adapters/translators/gm-fetch');
 
-const PLUGIN_VERSION = '3.4.3';
+const PLUGIN_VERSION = '3.5.0';
 
 function createKoTranslator(options = {}) {
   const adaptedHostCap = createHostCapabilityAdapter(options.hostCapability || null);
@@ -58,8 +58,9 @@ function mountIfBrowser(globalScope, hostCapabilityArg = null) {
     hostCapabilityArg && typeof hostCapabilityArg === 'object' ? hostCapabilityArg : null
   );
   const isHostManaged = Boolean(resolvedHostCap);
+  const allowRemoteSubframe = Boolean(isHostManaged && resolvedHostCap.surface === 'remote-web');
 
-  // Never run inside non-top frames (e.g. Sidecar AUX_PANE iframes) unless explicitly mounted by caller.
+  // Never run inside non-top frames (e.g. Sidecar AUX_PANE iframes) unless explicitly mounted by caller or remote-web host-managed subframe.
   if (win.__AGY_KO_TRANSLATOR_AUTO_MOUNT__ === false) {
     if (!isHostManaged) {
       win.__agyCreateKoTranslator = createKoTranslator;
@@ -68,14 +69,16 @@ function mountIfBrowser(globalScope, hostCapabilityArg = null) {
   }
 
   try {
-    if (win.top && win.top !== win) {
+    if (win.top && win.top !== win && !allowRemoteSubframe) {
       if (!isHostManaged) {
         win.__agyCreateKoTranslator = createKoTranslator;
       }
       return null;
     }
   } catch (_err) {
-    return null;
+    if (!allowRemoteSubframe) {
+      return null;
+    }
   }
 
   // In standalone (non-host) mode, cleanly dispose any previous instance on hot reload.

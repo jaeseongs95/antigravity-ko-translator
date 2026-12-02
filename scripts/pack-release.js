@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Deterministic Release Packager for `antigravity-ko-translator` (Extenra v3.7.0 Trusted Auto-Update).
+ * Deterministic Release Packager for `antigravity-ko-translator` (Extenra v3.8.3+ Trusted Auto-Update).
  *
  * Produces all GitHub Release assets ready for Extenra strict trusted-asset verification:
  *   1. `antigravity-ko-translator-v<version>.tar.gz` — deterministic POSIX USTAR archive
@@ -124,6 +124,13 @@ function buildDeterministicTarGz(entries) {
   return gz;
 }
 
+function normalizePackagedFileContent(buf) {
+  if (!Buffer.isBuffer(buf) || buf.includes(0)) return buf;
+  const text = buf.toString('utf8');
+  if (!text.includes('\r\n')) return buf;
+  return Buffer.from(text.replace(/\r\n/g, '\n'), 'utf8');
+}
+
 function collectDirectoryEntries(baseRoot, relDir, rootPrefix, out) {
   const startDir = path.join(baseRoot, relDir);
   const startStat = lstatNoFollow(startDir);
@@ -151,7 +158,7 @@ function collectDirectoryEntries(baseRoot, relDir, rootPrefix, out) {
         const rel = assertSafeRelativeEntryPath(path.relative(baseRoot, full));
         out.push({
           name: `${rootPrefix}/${rel}`,
-          content: fs.readFileSync(full),
+          content: normalizePackagedFileContent(fs.readFileSync(full)),
         });
       }
     }
@@ -165,7 +172,7 @@ function collectReleaseEntries(repoRoot, rootPrefix) {
     const rel = assertSafeRelativeEntryPath(fileName);
     entries.push({
       name: `${rootPrefix}/${rel}`,
-      content: readRegularFileNoSymlink(path.join(repoRoot, fileName)),
+      content: normalizePackagedFileContent(readRegularFileNoSymlink(path.join(repoRoot, fileName))),
     });
   }
   const distDir = path.join(repoRoot, 'dist');
@@ -181,7 +188,7 @@ function collectReleaseEntries(repoRoot, rootPrefix) {
   }
   entries.push({
     name: `${rootPrefix}/dist/renderer.js`,
-    content: readRegularFileNoSymlink(path.join(distDir, 'renderer.js')),
+    content: normalizePackagedFileContent(readRegularFileNoSymlink(path.join(distDir, 'renderer.js'))),
   });
   for (const relDir of STATIC_DIRS) {
     collectDirectoryEntries(repoRoot, relDir, rootPrefix, entries);

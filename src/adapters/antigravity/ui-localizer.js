@@ -4,7 +4,7 @@ const { isAlreadyKoreanOrNonEnglish } = require('../../core/text-tokenizer');
 
 // D-0042 & Rev5-F7: 100% standard CSS selectors ONLY (ZERO non-standard attribute-name wildcards like [data-line-*]).
 const BASE_EXCLUDED_SELECTOR =
-  'style, script, code, pre, kbd, samp, var, svg, math, [contenteditable="true"], ' +
+  'style, script, code, pre, kbd, samp, var, svg, math, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], ' +
   '.monaco-editor, .xterm, .cm-editor, .cm-content, .cm-line, .shiki, .code-block, .code-line, .line-content, .token, ' +
   '[class*="language-"], ' +
   '[data-line-number], [data-line], [data-line-start], [data-line-end], [data-start-line], [data-end-line], ' +
@@ -245,6 +245,7 @@ function createAntigravityUiLocalizer({
   function isExcludedFromStaticUiLocalization(el, forAttributes = false, rootBoundary = null) {
     if (!el || typeof el.closest !== 'function') return true;
     if (isIgnoredByHost(el)) return true;
+    if (el.isContentEditable === true) return true;
     const selector = forAttributes ? effectiveBaseExcludedSelector : effectiveTextExcludedSelector;
     if (el.closest(selector)) {
       return true;
@@ -257,9 +258,11 @@ function createAntigravityUiLocalizer({
 
   function localizeAttributesInRoot(rootNode) {
     if (!rootNode || typeof rootNode.querySelectorAll !== 'function') return;
+    const activeDoc = (rootNode && rootNode.ownerDocument) || doc;
     const els = rootNode.querySelectorAll('input[placeholder], textarea[placeholder], [title], [aria-label]');
     const attrs = ['placeholder', 'title', 'aria-label'];
     for (const el of els) {
+      if ((activeDoc && el === activeDoc.activeElement) || el.isContentEditable === true) continue;
       const appliedMap = el.__agyAppliedAttrs || null;
       let pendingPairs = null;
       for (let i = 0; i < 3; i++) {
@@ -380,6 +383,7 @@ function createAntigravityUiLocalizer({
     if (
       rootNode.nodeType === 1 &&
       (isIgnoredByHost(rootNode) ||
+        rootNode.isContentEditable === true ||
         (typeof rootNode.getAttribute === 'function' &&
           (rootNode.getAttribute('data-agy-no-translate') === 'true' ||
             rootNode.getAttribute('translate') === 'no' ||
@@ -414,7 +418,7 @@ function createAntigravityUiLocalizer({
               if (ALWAYS_PRUNED_TAG_NAMES.has(node.tagName)) {
                 return 2;
               }
-              if (isIgnoredByHost(node)) {
+              if (isIgnoredByHost(node) || node.isContentEditable === true) {
                 return 2;
               }
               const attrs = node.attributes;
