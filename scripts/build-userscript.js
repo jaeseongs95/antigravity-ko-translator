@@ -9,6 +9,7 @@
  * and `--update-base-url` so published Userscript assets never lose CSP/CORS transport or auto-updates.
  */
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const {
@@ -19,6 +20,7 @@ const {
   assertSafeOutputFilePath,
   readRegularFileNoSymlink,
   readRegularFileInsideDir,
+  writeRegularFileNoSymlink,
 } = require('./fs-safety');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -155,36 +157,52 @@ function buildUserscript({
     throw new Error(`ERR_EXTENRA_BIN_NOT_FOUND:${binPath}`);
   }
 
-  const { args, manifest } = buildUserscriptArgs({ manifestPath, outDir, updateBaseUrl });
+  const { manifest } = buildUserscriptArgs({ manifestPath, outDir, updateBaseUrl });
   const safeOutDir = ensureSafeDirectorySync(outDir, { label: 'outDir' });
-  assertSafeOutputFilePath(safeOutDir, `${manifest.pluginId}.meta.js`);
-  assertSafeOutputFilePath(safeOutDir, `${manifest.pluginId}.user.js`);
+  const metaFileName = `${manifest.pluginId}.meta.js`;
+  const userFileName = `${manifest.pluginId}.user.js`;
+  assertSafeOutputFilePath(safeOutDir, metaFileName);
+  assertSafeOutputFilePath(safeOutDir, userFileName);
 
-  const stdout = execFileSync(process.execPath, [binPath, ...args], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const result = JSON.parse(stdout.trim());
-  if (!result || result.ok !== true || result.astViolations !== 0) {
-    throw new Error(`ERR_USERSCRIPT_BUILD_FAILED:${stdout}`);
+  // Build inside a fresh isolated staging subdirectory so external tooling can never overwrite pre-existing hardlinks/symlinks in outDir.
+  const stageDir = fs.mkdtempSync(path.join(safeOutDir, '.userscript-stage-'));
+  try {
+    const { args } = buildUserscriptArgs({ manifestPath, outDir: stageDir, updateBaseUrl, manifestObj: manifest });
+    const stdout = execFileSync(process.execPath, [binPath, ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const result = JSON.parse(stdout.trim());
+    if (!result || result.ok !== true || result.astViolations !== 0) {
+      throw new Error(`ERR_USERSCRIPT_BUILD_FAILED:${stdout}`);
+    }
+
+    const metaRead = readRegularFileInsideDir(stageDir, result.metaPath, { label: 'metaPath', rejectHardlinks: true });
+    const userRead = readRegularFileInsideDir(stageDir, result.userscriptPath, {
+      label: 'userscriptPath',
+      rejectHardlinks: true,
+    });
+    const metaContent = metaRead.content.toString('utf8');
+    const userContent = userRead.content.toString('utf8');
+    const verification = verifyUserscriptMetadata({
+      metaContent,
+      userContent,
+      manifest,
+      updateBaseUrl,
+    });
+
+    const finalMetaPath = writeRegularFileNoSymlink(safeOutDir, metaFileName, metaContent, 'utf8');
+    const finalUserPath = writeRegularFileNoSymlink(safeOutDir, userFileName, userContent, 'utf8');
+    return {
+      ...result,
+      outDir: safeOutDir,
+      metaPath: finalMetaPath,
+      userscriptPath: finalUserPath,
+      verification,
+    };
+  } finally {
+    fs.rmSync(stageDir, { recursive: true, force: true });
   }
-
-  const metaRead = readRegularFileInsideDir(safeOutDir, result.metaPath, { label: 'metaPath' });
-  const userRead = readRegularFileInsideDir(safeOutDir, result.userscriptPath, { label: 'userscriptPath' });
-  const metaContent = metaRead.content.toString('utf8');
-  const userContent = userRead.content.toString('utf8');
-  const verification = verifyUserscriptMetadata({
-    metaContent,
-    userContent,
-    manifest,
-    updateBaseUrl,
-  });
-  return {
-    ...result,
-    metaPath: metaRead.resolvedPath,
-    userscriptPath: userRead.resolvedPath,
-    verification,
-  };
 }
 
 if (require.main === module) {
