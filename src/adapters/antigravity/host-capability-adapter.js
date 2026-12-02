@@ -971,6 +971,120 @@ function createSecurityFacade(v3Ctx) {
   });
 }
 
+function createRemoteBridgeFacade(v3Ctx) {
+  const env = v3Ctx && v3Ctx.env && typeof v3Ctx.env === 'object' ? v3Ctx.env : null;
+  const ui = v3Ctx && v3Ctx.ui && typeof v3Ctx.ui === 'object' ? v3Ctx.ui : null;
+  const available = Boolean(env && typeof env.getRemoteBridgeState === 'function');
+  const canOpenDialog = Boolean(ui && typeof ui.openHostBridgeDialog === 'function');
+  const fallbackState = Object.freeze({ available: false, connected: false, baseUrl: null });
+  return Object.freeze({
+    available,
+    canOpenDialog,
+    getState: () => {
+      if (!available) return fallbackState;
+      try {
+        const s = env.getRemoteBridgeState();
+        if (!s || typeof s !== 'object') return fallbackState;
+        return Object.freeze({
+          available: Boolean(s.available),
+          connected: Boolean(s.connected),
+          baseUrl: typeof s.baseUrl === 'string' && s.baseUrl ? s.baseUrl : null,
+        });
+      } catch (_err) {
+        return fallbackState;
+      }
+    },
+    onChange: (cb) => {
+      if (!env || typeof env.onRemoteBridgeChange !== 'function' || typeof cb !== 'function') {
+        return () => {};
+      }
+      try {
+        const unsub = env.onRemoteBridgeChange((s) => {
+          cb(
+            Object.freeze({
+              available: Boolean(s && s.available),
+              connected: Boolean(s && s.connected),
+              baseUrl: s && typeof s.baseUrl === 'string' && s.baseUrl ? s.baseUrl : null,
+            })
+          );
+        });
+        return typeof unsub === 'function' ? unsub : () => {};
+      } catch (_err) {
+        return () => {};
+      }
+    },
+    openDialog: () => {
+      if (!canOpenDialog) return Object.freeze({ ok: false, reason: 'ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE' });
+      try {
+        const res = ui.openHostBridgeDialog();
+        return res && typeof res === 'object' ? res : Object.freeze({ ok: true, reason: null });
+      } catch (_err) {
+        return Object.freeze({ ok: false, reason: 'ERR_HOST_BRIDGE_DIALOG_FAILED' });
+      }
+    },
+  });
+}
+
+function createExternalNavFacade(v3Ctx) {
+  const env = v3Ctx && v3Ctx.env && typeof v3Ctx.env === 'object' ? v3Ctx.env : null;
+  const available = Boolean(env && typeof env.openExternal === 'function');
+  return Object.freeze({
+    available,
+    openExternal: (rawUrl) => {
+      if (!available) return Promise.resolve({ ok: false, reason: 'ERR_OPEN_EXTERNAL_UNAVAILABLE' });
+      const str = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+      let parsed;
+      try {
+        parsed = new URL(str);
+      } catch (_err) {
+        return Promise.resolve({ ok: false, reason: 'ERR_INVALID_EXTERNAL_URL' });
+      }
+      if (parsed.protocol !== 'https:') {
+        return Promise.resolve({ ok: false, reason: 'ERR_EXTERNAL_HTTPS_REQUIRED' });
+      }
+      return Promise.resolve()
+        .then(() => env.openExternal(parsed.href))
+        .then((res) => (res && typeof res === 'object' ? res : { ok: false, reason: 'ERR_OPEN_EXTERNAL_FAILED' }))
+        .catch(() => ({ ok: false, reason: 'ERR_OPEN_EXTERNAL_FAILED' }));
+    },
+  });
+}
+
+function createClipboardFacade(v3Ctx) {
+  const cb = v3Ctx && v3Ctx.clipboard && typeof v3Ctx.clipboard === 'object' ? v3Ctx.clipboard : null;
+  const available = Boolean(cb && typeof cb.writeText === 'function');
+  return Object.freeze({
+    available,
+    writeText: (text) => {
+      if (!available) return Promise.resolve({ ok: false, reason: 'ERR_CLIPBOARD_UNAVAILABLE' });
+      return Promise.resolve()
+        .then(() => cb.writeText(String(text == null ? '' : text)))
+        .then((res) => (res && typeof res === 'object' ? res : { ok: false, reason: 'ERR_CLIPBOARD_WRITE_FAILED' }))
+        .catch(() => ({ ok: false, reason: 'ERR_CLIPBOARD_WRITE_FAILED' }));
+    },
+  });
+}
+
+function readHostLayoutMode(v3Ctx) {
+  try {
+    const mode = v3Ctx && v3Ctx.env && typeof v3Ctx.env.layoutMode === 'string' ? v3Ctx.env.layoutMode : 'desktop';
+    return mode === 'mobile' || mode === 'compact' ? mode : 'desktop';
+  } catch (_err) {
+    return 'desktop';
+  }
+}
+
+function createStyleElementSafeFromV3(v3Ctx, cssText) {
+  const ui = v3Ctx && v3Ctx.ui && typeof v3Ctx.ui === 'object' ? v3Ctx.ui : null;
+  if (!ui || typeof ui.createStyleElementSafe !== 'function') return null;
+  try {
+    const el = ui.createStyleElementSafe(String(cssText || ''));
+    return el && typeof el === 'object' ? el : null;
+  } catch (_err) {
+    return null;
+  }
+}
+
 function createDomCapabilityMethods(v3Ctx) {
   const domApi = v3Ctx && v3Ctx.dom && typeof v3Ctx.dom === 'object' ? v3Ctx.dom : null;
   return {
@@ -1023,6 +1137,11 @@ function createHostCapabilityAdapter(rawHostCapability) {
   const filesFacade = createFilesFacade(v3Ctx);
   const uiFeedbackFacade = createUiFeedbackFacade(v3Ctx);
   const securityFacade = createSecurityFacade(v3Ctx);
+  const remoteBridgeFacade = createRemoteBridgeFacade(v3Ctx);
+  const externalNavFacade = createExternalNavFacade(v3Ctx);
+  const clipboardFacade = createClipboardFacade(v3Ctx);
+  const getLayoutMode = () => readHostLayoutMode(v3Ctx);
+  const createStyleElementSafe = (cssText) => createStyleElementSafeFromV3(v3Ctx, cssText);
   const domMethods = createDomCapabilityMethods(v3Ctx);
   const hostVersion =
     v3Ctx && v3Ctx.env && typeof v3Ctx.env.hostVersion === 'string'
@@ -1056,6 +1175,15 @@ function createHostCapabilityAdapter(rawHostCapability) {
       files: rawHostCapability.files || filesFacade,
       uiFeedback: rawHostCapability.uiFeedback || uiFeedbackFacade,
       security: rawHostCapability.security || securityFacade,
+      remoteBridge: rawHostCapability.remoteBridge || remoteBridgeFacade,
+      externalNav: rawHostCapability.externalNav || externalNavFacade,
+      clipboard: rawHostCapability.clipboard || clipboardFacade,
+      getLayoutMode:
+        typeof rawHostCapability.getLayoutMode === 'function' ? rawHostCapability.getLayoutMode : getLayoutMode,
+      createStyleElementSafe:
+        typeof rawHostCapability.createStyleElementSafe === 'function'
+          ? rawHostCapability.createStyleElementSafe
+          : createStyleElementSafe,
       hostStorage: rawHostCapability.hostStorage || hostStorage,
       getNoTranslateSelector:
         typeof rawHostCapability.getNoTranslateSelector === 'function'
@@ -1108,6 +1236,11 @@ function createHostCapabilityAdapter(rawHostCapability) {
     files: filesFacade,
     uiFeedback: uiFeedbackFacade,
     security: securityFacade,
+    remoteBridge: remoteBridgeFacade,
+    externalNav: externalNavFacade,
+    clipboard: clipboardFacade,
+    getLayoutMode,
+    createStyleElementSafe,
     hostStorage,
     getSettings() {
       if (nativeSettingsBridge) return nativeSettingsBridge.get();
@@ -1153,5 +1286,9 @@ module.exports = {
   createFilesFacade,
   createUiFeedbackFacade,
   createSecurityFacade,
+  createRemoteBridgeFacade,
+  createExternalNavFacade,
+  createClipboardFacade,
+  readHostLayoutMode,
   createHostCapabilityAdapter,
 };
