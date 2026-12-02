@@ -17,6 +17,7 @@
 - [설정 레퍼런스](reference/configuration.md) — `ko_translator_settings.json` 스키마, 프로바이더 별칭, Cloud API·사용자 정의 프로바이더 제약 및 검증 오류 코드.
 - [매니페스트 레퍼런스](reference/manifest.md) — `addon-manifest.v3.json` 권한, UI 슬롯, 격리 설정 및 호스트 계약 검증 코드.
 - [검증 테스트 매트릭스](TEST_CASES.md) — 단위·Extenra SDK 패리티·정책·Headless Chromium E2E 자동화 테스트 스위트.
+- [릴리즈 노트 아카이브](releases/README.md) — 버전별 한국어 릴리즈 노트 및 업그레이드 안내 모음.
 
 ## 개념 및 아키텍처 (설계 배경 이해)
 - [핵심 개념](architecture/concepts.md) — 읽기 전용 DOM 오버레이 모델, 토큰 보존·다건 배치 번역 파이프라인, 캐시 무효화 및 실행 표면 차이.

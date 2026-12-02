@@ -117,7 +117,7 @@ Antigravity 화면 하단 상태바 버튼(`번역:구글` / `번역:LLM` / `번
 | [매니페스트 레퍼런스](docs/reference/manifest.md) | `addon-manifest.v3.json` 권한, UI 슬롯 및 격리 계약 |
 | [아키텍처 및 신뢰 경계](docs/architecture/overview.md) | 헥사고날 계층, 보안 경계 및 ADR |
 | [검증 테스트 매트릭스](docs/TEST_CASES.md) | 자동화된 단위·Extenra SDK·정책·Chromium E2E 테스트 스위트 |
-| [릴리즈 노트](https://github.com/jaeseongs95/antigravity-ko-translator/releases) | 버전별 변경 내역 및 업그레이드 안내 |
+| [릴리즈 노트 아카이브](docs/releases/README.md) | 버전별 변경 내역 및 업그레이드 안내 ([GitHub Releases](https://github.com/jaeseongs95/antigravity-ko-translator/releases)) |
 
 ## 개발 및 테스트
 
