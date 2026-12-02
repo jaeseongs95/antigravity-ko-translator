@@ -20,7 +20,7 @@ flowchart LR
 ## 주요 기능
 - **실시간 Thinking(추론 과정) 번역**: 다중 백틱 코드 스팬, CLI 플래그, 식별자, 파일 경로를 원형 보존하면서 영문 추론 블록을 한국어로 번역하며, 한국어 조사 정규화와 출력 품질 가드를 적용합니다.
 - **비파괴 정적 UI 한글화**: 코드 뷰어, diff·구문 강조 영역, 터미널, 입력창, 에이전트 본문 응답 및 Shadow DOM 경계 너머의 호스트·타 플러그인 슬롯을 영구 제외하고 영문 고정 UI 요소만 한글화합니다.
-- **3종 내장 번역 엔진 + 사용자 정의 프로바이더**: 정중앙 Shadow DOM 빠른 설정 모달에서 **구글 번역**, **로컬 LLM**(Ollama / OpenAI 호환), **외부 Cloud API**(OpenAI, Anthropic Claude, Google Gemini, OpenAI 호환 라이브 `/models` 조회), 선언적 사용자 정의 HTTP 프로바이더를 전환할 수 있습니다.
+- **3종 내장 번역 엔진 + 사용자 정의 프로바이더**: 정중앙 Shadow DOM 빠른 설정 모달에서 **구글 번역**, **로컬 LLM**(Ollama / OpenAI 호환 · 다건 배치 번역 지원), **외부 Cloud API**(OpenAI, Anthropic Claude, Google Gemini, OpenAI 호환 라이브 `/models` 조회 및 다건 배치 번역 지원), 선언적 사용자 정의 HTTP 프로바이더를 전환할 수 있습니다.
 - **무간섭 `AddonManifest.v3` 격리 구조**: `app.asar` 직접 패치, `mainHook`, Sidecar 프로세스 없이 순수 렌더러(`capabilities: ["renderer"]`)로 동작하며, 외부 API 키는 호스트 시크릿 금고(`permissions.secrets.allowRead: false`)에 격리합니다.
 
 ## 사전 요구사항

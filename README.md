@@ -20,7 +20,7 @@ flowchart LR
 ## Features
 - **Real-time Thinking translation**: Translates English reasoning blocks into Korean while preserving multi-backtick code spans, CLI flags, identifiers, and file paths, with Korean particle normalization and output quality guards.
 - **Non-destructive static UI localization**: Localizes English workbench chrome while excluding code viewers, diff and syntax-highlighted lines, terminals, inputs, assistant response bodies, and host/sibling plugin slots across Shadow DOM boundaries.
-- **Three built-in translation engines plus custom providers**: Switch between **Google Translate**, **Local LLM** (Ollama / OpenAI-compatible), **External Cloud API** (OpenAI, Anthropic Claude, Google Gemini, OpenAI-compatible with live `/models` discovery), or declarative custom HTTP providers from a centered Shadow DOM Quick Settings modal.
+- **Three built-in translation engines plus custom providers**: Switch between **Google Translate**, **Local LLM** (Ollama / OpenAI-compatible with multi-item batch translation), **External Cloud API** (OpenAI, Anthropic Claude, Google Gemini, OpenAI-compatible with live `/models` discovery and multi-item batch translation), or declarative custom HTTP providers from a centered Shadow DOM Quick Settings modal.
 - **Zero-interference `AddonManifest.v3` isolation**: Runs as a pure renderer plugin (`capabilities: ["renderer"]`) with zero `app.asar` direct patching, zero `mainHook`, zero Sidecar processes, and host-managed credential isolation (`permissions.secrets.allowRead: false`).
 
 ## Prerequisites
