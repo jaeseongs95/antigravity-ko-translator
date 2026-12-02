@@ -95,7 +95,7 @@ function makeMinimalV3Ctx(overrides = {}) {
 
 test('host/addon-registry validates optional AddonManifest.v3.update metadata and rejects unsafe shapes', () => {
   const base = loadSourceAddonManifest(MANIFEST_V3_PATH);
-  const okRes = validateAddonManifestContract(base, null, { hostVersion: '3.9.2', checkFilesExist: false });
+  const okRes = validateAddonManifestContract(base, null, { hostVersion: '3.9.3', checkFilesExist: false });
   assert.equal(okRes.ok, true);
 
   const okWithAsset = validateAddonManifestContract(
@@ -109,7 +109,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
       },
     },
     null,
-    { hostVersion: '3.9.2', checkFilesExist: false }
+    { hostVersion: '3.9.3', checkFilesExist: false }
   );
   assert.equal(okWithAsset.ok, true);
 
@@ -126,7 +126,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
   ];
   for (const badUpdate of invalidCases) {
     const res = validateAddonManifestContract({ ...base, update: badUpdate }, null, {
-      hostVersion: '3.9.2',
+      hostVersion: '3.9.3',
       checkFilesExist: false,
     });
     assert.equal(res.ok, false, `must reject update=${JSON.stringify(badUpdate)}`);
@@ -663,13 +663,13 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '3.9.2',
+        hostVersion: '3.9.3',
         minVersionExclusive: '3.3.0',
         fetchJson,
         fetchBuffer,
       });
 
-      assert.equal(installed.ok, true, `Extenra v3.9.2 install failed: ${JSON.stringify(installed)}`);
+      assert.equal(installed.ok, true, `Extenra v3.9.3 install failed: ${JSON.stringify(installed)}`);
       assert.equal(installed.pluginId, 'ko-thought-translator');
       assert.equal(installed.version, packed.version);
       assert.equal(installed.verifiedTier, 'release-checksum-verified');
@@ -691,7 +691,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '3.9.2',
+        hostVersion: '3.9.3',
         minVersionExclusive: packed.version,
         fetchJson,
         fetchBuffer,
@@ -711,7 +711,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '3.9.2',
+        hostVersion: '3.9.3',
         fetchJson: async () => ({
           ok: true,
           status: 200,
