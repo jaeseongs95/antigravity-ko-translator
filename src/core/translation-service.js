@@ -377,6 +377,13 @@ function createTranslationService({
     });
   }
 
+  function makeCancellationError(reason = 'ABORTED') {
+    const err = new Error(reason);
+    err.name = 'AbortError';
+    err.__koAborted = true;
+    return err;
+  }
+
   function abortAllPending(reason = 'ABORTED') {
     clearPendingBatch();
     while (queueHead < queue.length) {
@@ -386,11 +393,20 @@ function createTranslationService({
       if (!item || item.aborted) continue;
       item.aborted = true;
       try {
-        item.reject(new Error(reason));
+        item.reject(makeCancellationError(reason));
       } catch (_err) {}
     }
     queue.length = 0;
     queueHead = 0;
+    const activeEntries = Array.from(inflightMap.values());
+    inflightMap.clear();
+    for (const entry of activeEntries) {
+      if (entry && entry.ctrl && typeof entry.ctrl.abort === 'function' && (!entry.ctrl.signal || !entry.ctrl.signal.aborted)) {
+        try {
+          entry.ctrl.abort();
+        } catch (_err) {}
+      }
+    }
   }
 
   function getCachedSync(rawText) {
@@ -476,6 +492,11 @@ function createTranslationService({
   function clearPendingBatch() {
     const { items } = resetPendingBatchBuffer();
     for (const item of items) {
+      if (item && item.upstreamCtrl && typeof item.upstreamCtrl.abort === 'function' && (!item.upstreamSignal || !item.upstreamSignal.aborted)) {
+        try {
+          item.upstreamCtrl.abort();
+        } catch (_err) {}
+      }
       settleBatchItem(item, item.text);
     }
   }
@@ -503,7 +524,9 @@ function createTranslationService({
 
   function reportTranslationError(err, providerId) {
     if (
+      disposed ||
       !err ||
+      err.__koAborted === true ||
       err.message === 'ABORTED' ||
       err.message === 'DISPOSED' ||
       err.name === 'AbortError' ||

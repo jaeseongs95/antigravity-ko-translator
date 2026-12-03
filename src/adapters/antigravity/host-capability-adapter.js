@@ -1188,6 +1188,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
   const externalNavFacade = createExternalNavFacade(v3Ctx);
   const clipboardFacade = createClipboardFacade(v3Ctx);
   const getLayoutMode = () => readHostLayoutMode(v3Ctx);
+  const hasHostSafeStyle = Boolean(v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.createStyleElementSafe === 'function');
   const createStyleElementSafe = (cssText) => createStyleElementSafeFromV3(v3Ctx, cssText);
   const domMethods = createDomCapabilityMethods(v3Ctx);
   const hostVersion =
@@ -1227,6 +1228,10 @@ function createHostCapabilityAdapter(rawHostCapability) {
       clipboard: rawHostCapability.clipboard || clipboardFacade,
       getLayoutMode:
         typeof rawHostCapability.getLayoutMode === 'function' ? rawHostCapability.getLayoutMode : getLayoutMode,
+      hasHostSafeStyle:
+        typeof rawHostCapability.hasHostSafeStyle === 'boolean'
+          ? rawHostCapability.hasHostSafeStyle
+          : Boolean(typeof rawHostCapability.createStyleElementSafe === 'function' || hasHostSafeStyle),
       createStyleElementSafe:
         typeof rawHostCapability.createStyleElementSafe === 'function'
           ? rawHostCapability.createStyleElementSafe
@@ -1276,7 +1281,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.3',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.4',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
@@ -1291,6 +1296,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     externalNav: externalNavFacade,
     clipboard: clipboardFacade,
     getLayoutMode,
+    hasHostSafeStyle,
     createStyleElementSafe,
     hostStorage,
     getSettings() {

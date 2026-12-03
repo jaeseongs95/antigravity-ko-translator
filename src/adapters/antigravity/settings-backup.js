@@ -87,6 +87,22 @@ function assertNoForbiddenSecretKeys(obj, errorCode) {
   }
 }
 
+function assertNoForbiddenSecretKeysDeep(value, errorCode, depth = 0) {
+  if (depth > 16 || !value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      assertNoForbiddenSecretKeysDeep(value[i], errorCode, depth + 1);
+    }
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_CLOUD_SECRET_KEYS.has(String(key).toLowerCase())) {
+      throw new Error(errorCode);
+    }
+    assertNoForbiddenSecretKeysDeep(value[key], errorCode, depth + 1);
+  }
+}
+
 function validateImportedLlmConfig(rawLlm) {
   const src = rawLlm === undefined ? DEFAULT_LLM_CONFIG : rawLlm;
   if (!src || typeof src !== 'object' || Array.isArray(src)) {
@@ -181,6 +197,10 @@ function validateImportedCustomProviders(rawList) {
   const seenIds = new Set();
   const validated = [];
   for (const item of list) {
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      assertNoForbiddenSecretKeys(item, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER');
+      assertNoForbiddenSecretKeysDeep(item.bodyTemplate, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY');
+    }
     const spec = validateCustomProviderSpec(item);
     if (seenIds.has(spec.id)) {
       throw new Error(`DUPLICATE_CUSTOM_PROVIDER_ID:${spec.id}`);
