@@ -730,6 +730,10 @@ function createLifecycleFacade(v3Ctx) {
       typeof lc.setInterval === 'function' ? (fn, intervalMs) => lc.setInterval(fn, intervalMs) : null,
     clearInterval:
       typeof lc.clearInterval === 'function' ? (id) => lc.clearInterval(id) : null,
+    addManagedListener:
+      typeof lc.addManagedListener === 'function'
+        ? (target, type, listener, opts) => lc.addManagedListener(target, type, listener, opts)
+        : null,
   });
 }
 
@@ -1272,7 +1276,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.2',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.3',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
