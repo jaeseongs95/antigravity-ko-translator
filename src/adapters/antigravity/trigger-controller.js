@@ -108,6 +108,7 @@ function createAntigravityTriggerController({
   catalog,
   extraExcludedSelector = null,
   isHostIgnoredElement = null,
+  addManagedListener = null,
   getShowThinkingEnabled = () => true,
   isDisposed = () => false,
 } = {}) {
@@ -116,6 +117,7 @@ function createAntigravityTriggerController({
   const NodeCtor = (win && win.Node) || (typeof Node !== 'undefined' ? Node : null);
   const noTranslateSelector = buildTriggerNoTranslateSelector(extraExcludedSelector, doc);
   let clickListenerAttached = false;
+  let detachClickListener = null;
 
   function isInsideNoTranslateSubtree(el) {
     if (!el) return false;
@@ -240,14 +242,35 @@ function createAntigravityTriggerController({
 
   function attachListeners() {
     if (!doc || clickListenerAttached || typeof doc.addEventListener !== 'function') return;
+    if (typeof addManagedListener === 'function') {
+      try {
+        const unsub = addManagedListener(doc, 'click', onTriggerClickCapture, true);
+        if (typeof unsub === 'function') {
+          detachClickListener = unsub;
+          clickListenerAttached = true;
+          return;
+        }
+      } catch (_err) {}
+    }
     doc.addEventListener('click', onTriggerClickCapture, true);
+    detachClickListener = () => {
+      if (typeof doc.removeEventListener === 'function') {
+        doc.removeEventListener('click', onTriggerClickCapture, true);
+      }
+    };
     clickListenerAttached = true;
   }
 
   function detachListeners() {
-    if (!doc || !clickListenerAttached || typeof doc.removeEventListener !== 'function') return;
-    doc.removeEventListener('click', onTriggerClickCapture, true);
+    if (!clickListenerAttached) return;
+    const cleanup = detachClickListener;
+    detachClickListener = null;
     clickListenerAttached = false;
+    if (typeof cleanup === 'function') {
+      try {
+        cleanup();
+      } catch (_err) {}
+    }
   }
 
   function scanTriggerButtonsSync(forceCollapse = false) {

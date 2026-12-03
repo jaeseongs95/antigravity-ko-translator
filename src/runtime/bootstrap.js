@@ -85,7 +85,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.10.2',
+  version = '3.10.3',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -191,6 +191,14 @@ function createTranslatorRuntime({
   const managedClearInterval =
     hostLifecycle && typeof hostLifecycle.clearInterval === 'function'
       ? hostLifecycle.clearInterval
+      : null;
+  const managedAddListener =
+    hostLifecycle && typeof hostLifecycle.addManagedListener === 'function'
+      ? hostLifecycle.addManagedListener
+      : null;
+  const hostLifecycleSignal =
+    hostLifecycle && hostLifecycle.signal && typeof hostLifecycle.signal === 'object'
+      ? hostLifecycle.signal
       : null;
 
   let translationService = null;
@@ -472,6 +480,7 @@ function createTranslatorRuntime({
     catalog,
     extraExcludedSelector: hostNoTranslateSelector,
     isHostIgnoredElement,
+    addManagedListener: managedAddListener,
     getShowThinkingEnabled: () => state.showThinking,
     isDisposed: () => disposed,
   });
@@ -617,6 +626,7 @@ function createTranslatorRuntime({
         clearTimeoutFn: managedClearTimer,
         setIntervalFn: managedSetInterval,
         clearIntervalFn: managedClearInterval,
+        addManagedListener: managedAddListener,
         isEnabled: () => !disposed && state.enabled,
         isTranslateThinkingEnabled: () => state.translateThinking,
         isTranslateStaticUiEnabled: () => state.translateStaticUi,
@@ -722,9 +732,32 @@ function createTranslatorRuntime({
     } catch (_err) {}
   }
 
+  if (hostLifecycleSignal && typeof hostLifecycleSignal.addEventListener === 'function') {
+    const onLifecycleAbort = () => {
+      if (disposed) return;
+      translationService.abortAllPending('HOST_LIFECYCLE_ABORTED');
+      dispose();
+    };
+    try {
+      hostLifecycleSignal.addEventListener('abort', onLifecycleAbort, { once: true });
+      disposables.register(() => {
+        if (typeof hostLifecycleSignal.removeEventListener === 'function') {
+          try {
+            hostLifecycleSignal.removeEventListener('abort', onLifecycleAbort);
+          } catch (_err) {}
+        }
+      });
+    } catch (_err) {}
+  }
+
   function start() {
     if (disposed) {
       throw new Error('Cannot start a disposed translator runtime instance');
+    }
+    if (hostLifecycleSignal && hostLifecycleSignal.aborted) {
+      translationService.abortAllPending('HOST_LIFECYCLE_ABORTED');
+      dispose();
+      return getStatus();
     }
     if (started) return getStatus();
     started = true;

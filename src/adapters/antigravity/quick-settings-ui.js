@@ -1504,6 +1504,15 @@ function createQuickSettingsUi({
 
   function addTrackedListener(target, type, fn, opts) {
     if (!target || typeof target.addEventListener !== 'function') return;
+    if (hostLifecycle && typeof hostLifecycle.addManagedListener === 'function') {
+      try {
+        const unsub = hostLifecycle.addManagedListener(target, type, fn, opts);
+        if (typeof unsub === 'function') {
+          cleanupListeners.push(unsub);
+          return;
+        }
+      } catch (_err) {}
+    }
     target.addEventListener(type, fn, opts);
     cleanupListeners.push(() => {
       try {
@@ -3444,6 +3453,7 @@ function createQuickSettingsUi({
         const pageReg = v3Ctx.ui.registerSettingsPage({
           id: QUICK_SETTINGS_TAB_ID,
           title: '한국어 번역 설정',
+          showLocaleSwitch: false,
           order: 20,
           width: 516,
           render(canvasRoot, handle) {
