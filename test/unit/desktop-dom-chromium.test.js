@@ -41,7 +41,7 @@ function findChromiumBinary() {
   return null;
 }
 
-function runChromeDumpDom(chromeBin, url) {
+function execChromeDumpDomOnce(chromeBin, url) {
   return new Promise((resolve, reject) => {
     execFile(
       chromeBin,
@@ -49,6 +49,10 @@ function runChromeDumpDom(chromeBin, url) {
         '--headless=new',
         '--disable-gpu',
         '--no-sandbox',
+        '--disable-dev-shm-usage',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-background-networking',
         '--dump-dom',
         '--virtual-time-budget=2500',
         url,
@@ -60,6 +64,12 @@ function runChromeDumpDom(chromeBin, url) {
       }
     );
   });
+}
+
+async function runChromeDumpDom(chromeBin, url) {
+  const first = await execChromeDumpDomOnce(chromeBin, url);
+  if (first && first.trim()) return first;
+  return execChromeDumpDomOnce(chromeBin, url);
 }
 
 const CHROME_BIN = findChromiumBinary();

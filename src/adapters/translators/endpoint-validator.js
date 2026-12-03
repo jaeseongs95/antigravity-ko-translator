@@ -156,18 +156,17 @@ function isHttpsNonLoopbackEndpoint(rawUrl) {
   }
 }
 
+const URL_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const STRICT_HTTP_SCHEME_PREFIX_RE = /^https?:\/\/[^/?#\\]/i;
+
 function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {}) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     throw new TypeError('Endpoint URL must be a non-empty string');
   }
-  const trimmed = rawUrl.trim();
-  const schemeIdx = trimmed.indexOf('://');
-  if (schemeIdx >= 0) {
-    const rawAuthority = trimmed.slice(schemeIdx + 3).split(/[/?#\\]/)[0];
-    if (rawAuthority.includes('@')) {
-      throw new RangeError('Endpoint URL must not contain userinfo credentials');
-    }
+  if (URL_CONTROL_CHAR_RE.test(rawUrl) || rawUrl.includes('\\')) {
+    throw new RangeError('Endpoint URL must not contain control characters or backslashes');
   }
+  const trimmed = rawUrl.trim();
   let parsed;
   try {
     parsed = new URL(trimmed);
@@ -175,14 +174,18 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
     throw new RangeError(`Malformed endpoint URL: "${rawUrl}"`);
   }
 
-  if (parsed.username || parsed.password) {
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new RangeError(`Unsupported endpoint scheme "${parsed.protocol}" (expected http: or https:)`);
+  }
+  if (!STRICT_HTTP_SCHEME_PREFIX_RE.test(trimmed)) {
+    throw new RangeError('Endpoint URL must use canonical http:// or https:// followed by host');
+  }
+  const rawAuthority = trimmed.slice(trimmed.indexOf('://') + 3).split(/[/?#]/)[0];
+  if (!rawAuthority || rawAuthority.includes('@') || parsed.username || parsed.password) {
     throw new RangeError('Endpoint URL must not contain userinfo credentials');
   }
   if (parsed.hash) {
     throw new RangeError('Endpoint URL must not contain a URL fragment (#)');
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new RangeError(`Unsupported endpoint scheme "${parsed.protocol}" (expected http: or https:)`);
   }
 
   if (parsed.hostname.includes('%')) {

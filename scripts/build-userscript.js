@@ -85,15 +85,12 @@ function assertSafeUpdateBaseUrl(rawUrl) {
     !rawUrl ||
     CONTROL_OR_WHITESPACE_RE.test(rawUrl) ||
     rawUrl.startsWith('-') ||
-    rawUrl.includes('\\')
+    rawUrl.includes('\\') ||
+    !/^https:\/\/[^/?#\\]/i.test(rawUrl)
   ) {
     throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${String(rawUrl)}`);
   }
-  const schemeIdx = rawUrl.indexOf('://');
-  if (schemeIdx < 0) {
-    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
-  }
-  const rawAuthority = rawUrl.slice(schemeIdx + 3).split(/[/?#]/)[0];
+  const rawAuthority = rawUrl.slice(8).split(/[/?#]/)[0];
   if (!rawAuthority || rawAuthority.includes('@')) {
     throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
   }

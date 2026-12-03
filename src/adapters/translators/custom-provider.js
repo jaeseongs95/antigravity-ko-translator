@@ -81,6 +81,18 @@ function sanitizeHeaders(rawHeaders) {
   return Object.freeze(out);
 }
 
+const FORBIDDEN_SECRET_FIELDS = new Set([
+  'apikey',
+  'api_key',
+  'key',
+  'secret',
+  'token',
+  'accesstoken',
+  'access_token',
+  'authorization',
+  'password',
+]);
+
 function sanitizeBodyTemplate(val, depth = 0) {
   if (depth > 16) {
     throw new RangeError('bodyTemplate exceeds maximum nesting depth (16)');
@@ -96,6 +108,9 @@ function sanitizeBodyTemplate(val, depth = 0) {
     for (const [k, v] of Object.entries(val)) {
       if (FORBIDDEN_PATH_SEGMENTS.has(k)) {
         continue;
+      }
+      if (FORBIDDEN_SECRET_FIELDS.has(String(k).toLowerCase())) {
+        throw new RangeError(`FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY:${k}`);
       }
       clone[k] = sanitizeBodyTemplate(v, depth + 1);
     }
@@ -164,6 +179,11 @@ function validateCustomProviderSpec(
 ) {
   if (!rawSpec || typeof rawSpec !== 'object' || Array.isArray(rawSpec)) {
     throw new TypeError('CustomProviderSpec must be an object');
+  }
+  for (const k of Object.keys(rawSpec)) {
+    if (FORBIDDEN_SECRET_FIELDS.has(String(k).toLowerCase())) {
+      throw new RangeError(`FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER:${k}`);
+    }
   }
   const rawNormalizedId = normalizeProviderId(rawSpec.id);
   if (!rawNormalizedId) {
