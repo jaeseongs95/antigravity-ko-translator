@@ -16,7 +16,7 @@ const lockfile = require('proper-lockfile');
 
 const { resolveHostPaths, PLUGIN_ID } = require('./paths');
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../src/adapters/translators/default-providers');
-const { validateCloudApiConfig } = require('../src/adapters/translators/cloud-api');
+const { resolveKnownCloudPresetId, validateCloudApiConfig } = require('../src/adapters/translators/cloud-api');
 const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../src/adapters/translators/endpoint-validator');
 const { validateCustomProviderSpec } = require('../src/adapters/translators/custom-provider');
 
@@ -211,6 +211,47 @@ function normalizeProviderId(raw) {
   throw new Error(`Invalid provider id: ${raw}`);
 }
 
+const SECRET_HEADER_RE =
+  /^(?:authorization|proxy-authorization|x-api-key|api-key|x-goog-api-key|x-auth-token|x-access-token|x-secret|cookie)$/i;
+const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const FORBIDDEN_SECRET_FIELDS = new Set([
+  'apikey',
+  'api_key',
+  'key',
+  'secret',
+  'token',
+  'accesstoken',
+  'access_token',
+  'authorization',
+  'password',
+]);
+
+function assertNoForbiddenSecretFields(obj, errorPrefix) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+  for (const k of Object.keys(obj)) {
+    if (FORBIDDEN_SECRET_FIELDS.has(String(k).toLowerCase())) {
+      throw new Error(`${errorPrefix}:${k}`);
+    }
+  }
+}
+
+function assertNoForbiddenSecretFieldsDeep(value, errorPrefix, depth = 0) {
+  if (depth > 16 || !value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      assertNoForbiddenSecretFieldsDeep(value[i], errorPrefix, depth + 1);
+    }
+    return;
+  }
+  for (const k of Object.keys(value)) {
+    if (FORBIDDEN_SECRET_FIELDS.has(String(k).toLowerCase())) {
+      throw new Error(`${errorPrefix}:${k}`);
+    }
+    assertNoForbiddenSecretFieldsDeep(value[k], errorPrefix, depth + 1);
+  }
+}
+
 function sanitizeLlmConfig(raw, existing = DEFAULT_LLM_CONFIG, { strict = false } = {}) {
   const base = { ...DEFAULT_LLM_CONFIG, ...(existing || {}) };
   if (raw === undefined || raw === null) return base;
@@ -218,23 +259,36 @@ function sanitizeLlmConfig(raw, existing = DEFAULT_LLM_CONFIG, { strict = false 
     if (strict) throw new Error('INVALID_LLM_CONFIG');
     return base;
   }
+  assertNoForbiddenSecretFields(raw, 'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG');
 
   if (raw.allowRemoteHttps !== undefined && typeof raw.allowRemoteHttps !== 'boolean') {
     if (strict) throw new Error('INVALID_ALLOW_REMOTE_HTTPS');
   }
   const allowRemoteHttps =
     typeof raw.allowRemoteHttps === 'boolean' ? raw.allowRemoteHttps : Boolean(base.allowRemoteHttps);
-  const rawUrl = raw.baseUrl !== undefined ? String(raw.baseUrl).trim() : base.baseUrl;
+  if (raw.baseUrl !== undefined) {
+    if (typeof raw.baseUrl !== 'string' || !raw.baseUrl.trim() || CONTROL_CHAR_RE.test(raw.baseUrl)) {
+      if (strict) throw new Error('INVALID_LLM_BASE_URL');
+    }
+  }
+  const rawUrl =
+    typeof raw.baseUrl === 'string' && raw.baseUrl.trim() && !CONTROL_CHAR_RE.test(raw.baseUrl)
+      ? raw.baseUrl.trim()
+      : base.baseUrl;
   if (SECRET_QUERY_RE.test(rawUrl)) {
     throw new Error('FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL');
   }
   const parsedUrl = validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps });
 
-  if (raw.model !== undefined && typeof raw.model !== 'string') {
-    if (strict) throw new Error('INVALID_LLM_MODEL');
+  if (raw.model !== undefined) {
+    if (typeof raw.model !== 'string' || CONTROL_CHAR_RE.test(raw.model)) {
+      if (strict) throw new Error('INVALID_LLM_MODEL');
+    } else if (strict && (!raw.model.trim() || raw.model.trim().length > 128)) {
+      throw new Error('INVALID_LLM_MODEL');
+    }
   }
   const model =
-    typeof raw.model === 'string' && raw.model.trim()
+    typeof raw.model === 'string' && raw.model.trim() && !CONTROL_CHAR_RE.test(raw.model)
       ? raw.model.trim().slice(0, 128)
       : base.model;
 
@@ -272,11 +326,6 @@ function sanitizeLlmConfig(raw, existing = DEFAULT_LLM_CONFIG, { strict = false 
   };
 }
 
-const SECRET_HEADER_RE =
-  /^(?:authorization|proxy-authorization|x-api-key|api-key|x-goog-api-key|x-auth-token|x-access-token|x-secret|cookie)$/i;
-const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
-const FORBIDDEN_CLOUD_SECRET_FIELDS = new Set(['apikey', 'api_key', 'secret', 'token', 'authorization', 'key']);
-
 function sanitizeCloudApiConfig(raw, existing = DEFAULT_CLOUD_API_CONFIG, { strict = false } = {}) {
   const base = { ...DEFAULT_CLOUD_API_CONFIG, ...(existing || {}) };
   if (raw === undefined || raw === null) return base;
@@ -284,9 +333,22 @@ function sanitizeCloudApiConfig(raw, existing = DEFAULT_CLOUD_API_CONFIG, { stri
     if (strict) throw new Error('INVALID_CLOUD_API_CONFIG');
     return base;
   }
-  for (const k of Object.keys(raw)) {
-    if (FORBIDDEN_CLOUD_SECRET_FIELDS.has(String(k).toLowerCase())) {
-      throw new Error(`FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG:${k}`);
+  assertNoForbiddenSecretFields(raw, 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG');
+  if (strict) {
+    if (raw.preset !== undefined && (typeof raw.preset !== 'string' || !resolveKnownCloudPresetId(raw.preset))) {
+      throw new Error('INVALID_CLOUD_API_PRESET');
+    }
+    if (raw.baseUrl !== undefined && (typeof raw.baseUrl !== 'string' || !raw.baseUrl.trim() || CONTROL_CHAR_RE.test(raw.baseUrl))) {
+      throw new Error('INVALID_CLOUD_API_BASE_URL');
+    }
+    if (raw.model !== undefined && (typeof raw.model !== 'string' || CONTROL_CHAR_RE.test(raw.model))) {
+      throw new Error('INVALID_CLOUD_API_MODEL');
+    }
+    if (
+      raw.timeoutMs !== undefined &&
+      (typeof raw.timeoutMs !== 'number' || !Number.isFinite(raw.timeoutMs) || raw.timeoutMs < 1000 || raw.timeoutMs > 120000)
+    ) {
+      throw new Error(`INVALID_CLOUD_API_TIMEOUT_MS:${raw.timeoutMs}`);
     }
   }
   try {
@@ -327,6 +389,8 @@ function sanitizeCustomProviders(rawList, { strict = false } = {}) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
         throw new Error('INVALID_CUSTOM_PROVIDER_SPEC');
       }
+      assertNoForbiddenSecretFields(item, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER');
+      assertNoForbiddenSecretFieldsDeep(item.bodyTemplate, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY');
       if (item.headers && typeof item.headers === 'object' && !Array.isArray(item.headers)) {
         for (const k of Object.keys(item.headers)) {
           if (SECRET_HEADER_RE.test(String(k || '').trim())) {
@@ -402,6 +466,7 @@ function readTranslatorSettings(pathOverrides = null, { strict = false } = {}) {
       throw new Error(`UNSUPPORTED_SETTINGS_SCHEMA_VERSION:${parsed.schemaVersion}`);
     }
     if (strict) {
+      assertNoForbiddenSecretFields(parsed, 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS');
       for (const boolKey of ['enabled', 'translateThinking', 'showThinking', 'translateStaticUi']) {
         if (parsed[boolKey] !== undefined && typeof parsed[boolKey] !== 'boolean') {
           throw new Error(`INVALID_BOOLEAN_SETTING:${boolKey}`);
@@ -439,6 +504,7 @@ function saveTranslatorSettings(patch, pathOverrides = null, { allowCorruptedRec
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new Error('INVALID_SETTINGS_PATCH');
   }
+  assertNoForbiddenSecretFields(patch, 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS');
   const p = { ...resolveHostPaths(process.env), ...(pathOverrides || {}) };
   const lockToken = acquireExclusiveLock(p.SETTINGS_LOCK_PATH);
   if (!lockToken) {

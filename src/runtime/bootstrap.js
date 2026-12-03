@@ -85,7 +85,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.10.3',
+  version = '3.10.4',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -420,6 +420,7 @@ function createTranslatorRuntime({
       return customProviderSpecFingerprints.get(pid) || '';
     },
     onTranslationError: (err, pid) => {
+      if (disposed) return;
       translationError = `${pid}: ${err && err.message ? err.message : String(err)}`;
       emitStatus();
     },
@@ -633,6 +634,7 @@ function createTranslatorRuntime({
         onEnsureStyle: ensureStyleElement,
         onScanAll: scanAll,
         onError: (err) => {
+          if (disposed) return;
           scanError = err && err.message ? err.message : String(err);
           emitStatus();
         },

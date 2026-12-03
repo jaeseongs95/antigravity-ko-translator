@@ -22,6 +22,11 @@ const {
   readRegularFileInsideDir,
   writeRegularFileNoSymlink,
 } = require('./fs-safety');
+const {
+  stripBracketsAndTrailingDots,
+  isCanonicalLoopbackHost,
+  isForbiddenIp,
+} = require('../src/adapters/translators/endpoint-validator');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
@@ -115,6 +120,21 @@ function assertSafeUpdateBaseUrl(rawUrl) {
   } catch (_err) {
     throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
   }
+  const cleanHost = stripBracketsAndTrailingDots(parsed.hostname);
+  if (
+    !cleanHost ||
+    cleanHost.includes('%') ||
+    cleanHost === 'localdomain' ||
+    cleanHost.endsWith('.localdomain') ||
+    cleanHost.endsWith('.localhost') ||
+    cleanHost.endsWith('.local') ||
+    cleanHost.endsWith('.internal') ||
+    isCanonicalLoopbackHost(cleanHost) ||
+    isForbiddenIp(cleanHost) ||
+    !cleanHost.includes('.')
+  ) {
+    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
+  }
   return `${parsed.origin}${stripTrailingSlashes(parsed.pathname)}`;
 }
 
@@ -150,10 +170,12 @@ function buildUserscriptArgs({
   for (const host of httpsHosts) {
     args.push('--connect', host);
   }
+  let normalizedUpdateBaseUrl = '';
   if (updateBaseUrl !== null && updateBaseUrl !== undefined && updateBaseUrl !== '') {
-    args.push('--update-base-url', assertSafeUpdateBaseUrl(updateBaseUrl));
+    normalizedUpdateBaseUrl = assertSafeUpdateBaseUrl(updateBaseUrl);
+    args.push('--update-base-url', normalizedUpdateBaseUrl);
   }
-  return { args, manifest, httpsHosts };
+  return { args, manifest, httpsHosts, normalizedUpdateBaseUrl };
 }
 
 function verifyUserscriptMetadata({
@@ -234,7 +256,12 @@ function buildUserscript({
   // Build inside a fresh isolated staging subdirectory so external tooling can never overwrite pre-existing hardlinks/symlinks in outDir.
   const stageDir = fs.mkdtempSync(path.join(safeOutDir, '.userscript-stage-'));
   try {
-    const { args } = buildUserscriptArgs({ manifestPath, outDir: stageDir, updateBaseUrl, manifestObj: manifest });
+    const { args, normalizedUpdateBaseUrl } = buildUserscriptArgs({
+      manifestPath,
+      outDir: stageDir,
+      updateBaseUrl,
+      manifestObj: manifest,
+    });
     const stdout = execFileSync(process.execPath, [binPath, ...args], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -255,7 +282,7 @@ function buildUserscript({
       metaContent,
       userContent,
       manifest,
-      updateBaseUrl,
+      updateBaseUrl: normalizedUpdateBaseUrl,
     });
 
     const finalMetaPath = writeRegularFileNoSymlink(safeOutDir, metaFileName, metaContent, 'utf8');

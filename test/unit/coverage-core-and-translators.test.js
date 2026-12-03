@@ -907,18 +907,18 @@ test('translation-service: provider switching, remote sync, queue abort, infligh
   ctrl.abort();
   assert.equal(await pQueuedAbort, 'queued abort target text');
 
-  // Queue third task and abortAllPending
+  // Queue third task and abortAllPending (cancels both queued and active in-flight requests)
   const pAbortAll = svc.translateText('queued for abortAllPending');
   svc.abortAllPending('CUSTOM_ABORT');
   assert.equal(await pAbortAll, 'queued for abortAllPending');
+  assert.equal(googleTranslateCalls - beforeSlowCalls, 1);
 
   // Queue fourth task, then bump epoch before resolving slow-first
   const pEpochStale = svc.translateText('queued for epoch bump');
   svc.bumpEpoch();
   resolveSlow();
-  assert.equal(await p1, '느린 첫 번역입니다.');
-  assert.equal(await p1Dup, '느린 첫 번역입니다.');
-  assert.equal(googleTranslateCalls - beforeSlowCalls, 1);
+  assert.equal(await p1, 'slow-first English sentence');
+  assert.equal(await p1Dup, 'slow-first English sentence');
   assert.equal(await pEpochStale, 'queued for epoch bump');
 
   // Provider error invokes onTranslationError (even if callback throws)
