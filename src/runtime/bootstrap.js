@@ -85,7 +85,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.10.4',
+  version = '3.10.5',
   fetchFn = null,
   onStatus = null,
 } = {}) {

@@ -14,10 +14,10 @@
  *   --rollback   Unregister this plugin's manifest & settings (delegates `app.asar` rollback to Extenra addon-host)
  */
 
-const fs = require('node:fs');
 const { resolveHostPaths } = require('./paths');
 const { ANTIGRAVITY_HOST_PROFILE } = require('./profiles/antigravity');
 const {
+  inspectSafeSettingsPath,
   isPluginEnabled,
   readTranslatorSettings,
   saveTranslatorSettings,
@@ -33,7 +33,7 @@ const {
   unregisterAddonManifest,
 } = require('./addon-registry');
 
-const PKG_VERSION = require('../package.json').version || '3.10.4';
+const PKG_VERSION = require('../package.json').version || '3.10.5';
 const MIN_REQUIRED_HOST_VERSION = '3.9.3';
 const HOST_INSTALL_HINT =
   'Install/upgrade Extenra (>= v3.9.3) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
@@ -114,9 +114,12 @@ async function runCli(argv = process.argv.slice(2), pathOverrides = null, profil
       return out;
     }
     let settingsInitialized = false;
-    if (p.SETTINGS_PATH && !fs.existsSync(p.SETTINGS_PATH)) {
-      saveTranslatorSettings({}, p);
-      settingsInitialized = true;
+    if (p.SETTINGS_PATH) {
+      const { stat: settingsStat } = inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');
+      if (!settingsStat) {
+        saveTranslatorSettings({}, p);
+        settingsInitialized = true;
+      }
     }
     const { addonHostInstalled, addonHostVersion, addonHostCompatible } = evaluateHostCompatibility(
       p.LOADER_SCRIPT_PATH,
