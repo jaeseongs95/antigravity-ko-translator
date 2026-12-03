@@ -811,6 +811,9 @@ test('observer-scheduler skips DOM ancestor traversal for unrelated class attrib
   const scheduler = createObserverScheduler({
     targetWin: win,
     targetDoc: doc,
+    selectors: {
+      origLabelAttr: 'data-agy-orig-label',
+    },
     periodicIntervalMs: 0,
     isEnabled: () => true,
     isHostIgnoredElement: () => {
@@ -830,19 +833,19 @@ test('observer-scheduler skips DOM ancestor traversal for unrelated class attrib
     for (let i = 0; i < 20; i += 1) {
       regularDiv.className = `hover-state-${i}`;
     }
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 180));
 
     assert.equal(hostIgnoreCalls, ignoreBefore, 'unrelated class mutations must perform zero isHostIgnoredElement traversals');
     assert.equal(scanCalls, scansBefore, 'unrelated class mutations must not schedule scans');
 
-    // Orig-label element class change STILL triggers scan
+    // Orig-label element class change STILL triggers scan after appendChild coalesced scan (120ms) fully drains
     const origLabelSpan = doc.createElement('span');
     origLabelSpan.setAttribute('data-agy-orig-label', '1');
     doc.body.appendChild(origLabelSpan);
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 220));
     const scansBeforeOrigClass = scanCalls;
     origLabelSpan.className = 'updated-trigger';
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 200));
     assert.ok(scanCalls > scansBeforeOrigClass, 'orig-label class mutation must still schedule scan');
   } finally {
     scheduler.dispose();

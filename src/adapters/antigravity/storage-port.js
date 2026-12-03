@@ -25,6 +25,7 @@ const STORAGE_KEYS = Object.freeze({
 const SETTINGS_RESERVE_BYTES = 16384;
 const DEFAULT_STORAGE_MAX_BYTES = 65536;
 const MIN_CACHE_BUDGET_BYTES = 64;
+const CACHE_BUCKET_ENVELOPE_OVERHEAD_BYTES = 64;
 const SHARED_TEXT_ENCODER = typeof TextEncoder === 'function' ? new TextEncoder() : null;
 
 function utf8ByteLength(str) {
@@ -35,6 +36,14 @@ function utf8ByteLength(str) {
     } catch (_err) {}
   }
   return s.length;
+}
+
+function measureJsonEncodedValueBytes(str) {
+  return utf8ByteLength(JSON.stringify(String(str || '')));
+}
+
+function measurePersistedCacheBytes(serializedCacheStr) {
+  return measureJsonEncodedValueBytes(serializedCacheStr) + CACHE_BUCKET_ENVELOPE_OVERHEAD_BYTES;
 }
 
 function isDurableHostStorage(hostStorage) {
@@ -55,7 +64,7 @@ function isDurableHostStorage(hostStorage) {
   }
 }
 
-function serializeCacheEntriesToBudget(entries, budgetBytes) {
+function serializeCacheEntriesToBudget(entries, budgetBytes, { doubleEncoded = false } = {}) {
   if (!Number.isFinite(budgetBytes) || budgetBytes < MIN_CACHE_BUDGET_BYTES) {
     return null;
   }
@@ -66,8 +75,10 @@ function serializeCacheEntriesToBudget(entries, budgetBytes) {
 
   // Keep the most recent entries (tail of insertion-ordered list) that fit within budgetBytes,
   // stopping immediately once the budget is saturated so thousands of older keys are never scanned.
+  // When `doubleEncoded` is true, account for the exact UTF-8 byte cost of storing the JSON string
+  // inside Extenra storage-v3's JSON bucket (`JSON.stringify(out)`), including quote/backslash escaping.
   const keptPairs = [];
-  let runningBytes = 2; // "{}"
+  let runningBytes = doubleEncoded ? 4 : 2; // "\"{}\"" vs "{}"
   for (let i = entries.length - 1; i >= 0; i -= 1) {
     const pair = entries[i];
     if (!Array.isArray(pair) || pair.length < 2) continue;
@@ -75,7 +86,8 @@ function serializeCacheEntriesToBudget(entries, budgetBytes) {
     const v = pair[1];
     if (typeof k !== 'string' || typeof v !== 'string') continue;
     const pairJson = `${JSON.stringify(k)}:${JSON.stringify(v)}`;
-    const entryBytes = utf8ByteLength(pairJson) + (keptPairs.length > 0 ? 1 : 0);
+    const pairCost = doubleEncoded ? measureJsonEncodedValueBytes(pairJson) - 2 : utf8ByteLength(pairJson);
+    const entryBytes = pairCost + (keptPairs.length > 0 ? 1 : 0);
     if (runningBytes + entryBytes > budgetBytes) {
       if (keptPairs.length > 0) {
         break;
@@ -88,15 +100,17 @@ function serializeCacheEntriesToBudget(entries, budgetBytes) {
   if (keptPairs.length === 0) return null;
   keptPairs.reverse();
   const out = `{${keptPairs.join(',')}}`;
-  return utf8ByteLength(out) <= budgetBytes ? out : null;
+  const finalBytes = doubleEncoded ? measureJsonEncodedValueBytes(out) : utf8ByteLength(out);
+  return finalBytes <= budgetBytes ? out : null;
 }
 
-function trimCacheJsonToBudget(rawJson, budgetBytes) {
+function trimCacheJsonToBudget(rawJson, budgetBytes, { doubleEncoded = false } = {}) {
   if (!Number.isFinite(budgetBytes) || budgetBytes < MIN_CACHE_BUDGET_BYTES) {
     return null;
   }
   const str = String(rawJson || '');
-  if (utf8ByteLength(str) <= budgetBytes) {
+  const currentBytes = doubleEncoded ? measureJsonEncodedValueBytes(str) : utf8ByteLength(str);
+  if (currentBytes <= budgetBytes) {
     return str;
   }
   let parsed;
@@ -108,7 +122,7 @@ function trimCacheJsonToBudget(rawJson, budgetBytes) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return null;
   }
-  return serializeCacheEntriesToBudget(Object.entries(parsed), budgetBytes);
+  return serializeCacheEntriesToBudget(Object.entries(parsed), budgetBytes, { doubleEncoded });
 }
 
 function createSafeLocalStorage(targetWin) {
@@ -164,11 +178,11 @@ function createStoragePort({
           budgetBytes = Math.max(0, quota.maxBytes - SETTINGS_RESERVE_BYTES - otherBytes);
         }
       }
-      // Account for JSON-stringification overhead of storing the string value inside the storage bucket.
-      const envelopeBudget = Math.max(0, budgetBytes - 256);
+      // Account for exact JSON-stringification (double-escaping) and bucket envelope overhead inside Extenra storage-v3.
+      const envelopeBudget = Math.max(0, budgetBytes - CACHE_BUCKET_ENVELOPE_OVERHEAD_BYTES);
       const bounded = Array.isArray(rawOrEntries)
-        ? serializeCacheEntriesToBudget(rawOrEntries, envelopeBudget)
-        : trimCacheJsonToBudget(rawOrEntries, envelopeBudget);
+        ? serializeCacheEntriesToBudget(rawOrEntries, envelopeBudget, { doubleEncoded: true })
+        : trimCacheJsonToBudget(rawOrEntries, envelopeBudget, { doubleEncoded: true });
       if (disposed || seq !== writeSeq) return;
       if (bounded === null) {
         return;
@@ -178,7 +192,7 @@ function createStoragePort({
         memMap.set(STORAGE_KEYS.cache, bounded);
         pendingCacheEntries = null;
       }
-      lastPersistedCacheBytes = utf8ByteLength(JSON.stringify(bounded)) + utf8ByteLength(STORAGE_KEYS.cache) + 16;
+      lastPersistedCacheBytes = measurePersistedCacheBytes(bounded);
     } catch (_err) {}
   }
 
@@ -193,7 +207,7 @@ function createStoragePort({
       if (disposed || writeSeq !== startSeq) return;
       if (typeof stored === 'string' && stored.length > 0) {
         memMap.set(STORAGE_KEYS.cache, stored);
-        lastPersistedCacheBytes = utf8ByteLength(JSON.stringify(stored)) + utf8ByteLength(STORAGE_KEYS.cache) + 16;
+        lastPersistedCacheBytes = measurePersistedCacheBytes(stored);
         if (typeof onCacheHydrated === 'function') {
           try {
             onCacheHydrated(stored);
@@ -202,7 +216,7 @@ function createStoragePort({
       } else if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
         const serialized = JSON.stringify(stored);
         memMap.set(STORAGE_KEYS.cache, serialized);
-        lastPersistedCacheBytes = utf8ByteLength(serialized) + utf8ByteLength(STORAGE_KEYS.cache) + 16;
+        lastPersistedCacheBytes = measurePersistedCacheBytes(serialized);
         if (typeof onCacheHydrated === 'function') {
           try {
             onCacheHydrated(serialized);

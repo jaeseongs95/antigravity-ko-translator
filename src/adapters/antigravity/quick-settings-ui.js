@@ -829,7 +829,9 @@ function formatImportErrorMessage(reason) {
   if (
     code === 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG' ||
     code === 'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG' ||
-    code === 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS'
+    code === 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS' ||
+    code === 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER' ||
+    code === 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY'
   ) {
     return '보안상 평문 API 키가 포함된 파일은 가져올 수 없습니다. API 키 필드를 제거해 주세요.';
   }
@@ -1446,17 +1448,39 @@ function createQuickSettingsUi({
   const clipboardFacade = resolveClipboardFacade(hostCapability, v3Ctx);
 
   function createSafeStyleElement(cssText) {
-    if (hostCapability && typeof hostCapability.createStyleElementSafe === 'function') {
-      const safeEl = hostCapability.createStyleElementSafe(cssText);
-      if (safeEl) return safeEl;
-    } else if (v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.createStyleElementSafe === 'function') {
-      try {
-        const safeEl = v3Ctx.ui.createStyleElementSafe(String(cssText || ''));
-        if (safeEl) return safeEl;
-      } catch (_err) {}
+    const strCss = String(cssText || '');
+    const adapterEnforced = Boolean(
+      hostCapability &&
+        typeof hostCapability.createStyleElementSafe === 'function' &&
+        (hostCapability.__isHostCapabilityAdapter ? hostCapability.hasHostSafeStyle === true : true)
+    );
+    const v3Enforced = Boolean(v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.createStyleElementSafe === 'function');
+    if (adapterEnforced || v3Enforced) {
+      let safeEl = null;
+      if (adapterEnforced) {
+        try {
+          safeEl = hostCapability.createStyleElementSafe(strCss);
+        } catch (_err) {
+          safeEl = null;
+        }
+      } else {
+        try {
+          safeEl = v3Ctx.ui.createStyleElementSafe(strCss);
+        } catch (_err) {
+          safeEl = null;
+        }
+      }
+      if (safeEl && typeof safeEl === 'object') {
+        return safeEl;
+      }
+      // Fail-closed: when the host provides createStyleElementSafe and rejects CSS (e.g. ERR_UNSAFE_CSS_CONSTRUCT),
+      // NEVER fall back to injecting unvalidated raw CSS text into a raw <style> element.
+      const emptyStyleEl = targetDoc.createElement('style');
+      emptyStyleEl.textContent = '';
+      return emptyStyleEl;
     }
     const el = targetDoc.createElement('style');
-    el.textContent = String(cssText || '');
+    el.textContent = strCss;
     return el;
   }
 
@@ -1484,7 +1508,8 @@ function createQuickSettingsUi({
   let pollTicks = 0;
   let shiftKeyDown = false;
   let lastPointerShift = false;
-  let quickToggling = false;
+  let saveInProgress = false;
+  let syncActiveCardActionButtons = null;
   let unsubStatus = null;
 
   let activePortal = null;
@@ -1620,8 +1645,11 @@ function createQuickSettingsUi({
   }
 
   async function toggleEngineQuick() {
-    if (disposed || quickToggling) return null;
-    quickToggling = true;
+    if (disposed || saveInProgress) return null;
+    saveInProgress = true;
+    if (typeof syncActiveCardActionButtons === 'function') {
+      syncActiveCardActionButtons();
+    }
     try {
       const cfg = translator.getConfigSnapshot();
       const nextProvider = cfg.provider === 'local-llm' || cfg.provider === 'cloud-api' ? 'google-translate' : 'local-llm';
@@ -1646,7 +1674,10 @@ function createQuickSettingsUi({
       }
       return res;
     } finally {
-      quickToggling = false;
+      saveInProgress = false;
+      if (typeof syncActiveCardActionButtons === 'function') {
+        syncActiveCardActionButtons();
+      }
     }
   }
 
@@ -1808,7 +1839,6 @@ function createQuickSettingsUi({
     const cfg = translator.getConfigSnapshot();
     const status = translator.getStatus();
     let selectedProvider = cfg.provider || 'google-translate';
-    let saving = false;
     let importing = false;
     let recovering = false;
     let clearingCache = false;
@@ -2830,19 +2860,26 @@ function createQuickSettingsUi({
     }
 
     function syncActionButtonsDisabled() {
-      saveBtn.disabled = saving;
-      recoverBtn.disabled = saving || recovering;
+      saveBtn.disabled = saveInProgress;
+      recoverBtn.disabled = saveInProgress || recovering;
       if (importBtn) {
-        importBtn.disabled = saving || importing;
+        importBtn.disabled = saveInProgress || importing;
       }
       if (clearCacheBtn) {
         clearCacheBtn.disabled = clearingCache;
       }
     }
+    syncActiveCardActionButtons = syncActionButtonsDisabled;
+    activeCardCleanups.push(() => {
+      if (syncActiveCardActionButtons === syncActionButtonsDisabled) {
+        syncActiveCardActionButtons = null;
+      }
+    });
+    syncActionButtonsDisabled();
 
     async function handleSave({ resetToDefaults = false } = {}) {
-      if (saving) return;
-      saving = true;
+      if (saveInProgress) return;
+      saveInProgress = true;
       syncActionButtonsDisabled();
       try {
         let patch;
@@ -2907,7 +2944,7 @@ function createQuickSettingsUi({
         });
         if (!cardClosed) onClose();
       } finally {
-        saving = false;
+        saveInProgress = false;
         syncActionButtonsDisabled();
       }
     }
@@ -3046,7 +3083,7 @@ function createQuickSettingsUi({
     }
 
     async function handleImportSettings() {
-      if (!filesFacade.available || saving || importing) return;
+      if (!filesFacade.available || saveInProgress || importing) return;
       importing = true;
       syncActionButtonsDisabled();
       try {
@@ -3093,11 +3130,11 @@ function createQuickSettingsUi({
             return;
           }
         }
-        if (saving) {
+        if (saveInProgress) {
           setFeedback('다른 설정 저장 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.', 'info');
           return;
         }
-        saving = true;
+        saveInProgress = true;
         syncActionButtonsDisabled();
         try {
           const saveRes = await translator.saveSettings(validated);
@@ -3113,7 +3150,7 @@ function createQuickSettingsUi({
           uiFeedback.showToast({ message: okMsg, variant: 'success', durationMs: 2600 });
           if (!cardClosed) onClose();
         } finally {
-          saving = false;
+          saveInProgress = false;
           syncActionButtonsDisabled();
         }
       } finally {
@@ -3123,7 +3160,7 @@ function createQuickSettingsUi({
     }
 
     async function handleRecoverWithConfirm() {
-      if (saving || recovering) return;
+      if (saveInProgress || recovering) return;
       recovering = true;
       syncActionButtonsDisabled();
       try {
@@ -3141,7 +3178,7 @@ function createQuickSettingsUi({
             return;
           }
         }
-        if (saving) return;
+        if (saveInProgress) return;
         await handleSave({ resetToDefaults: true });
       } finally {
         recovering = false;

@@ -160,9 +160,17 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     throw new TypeError('Endpoint URL must be a non-empty string');
   }
+  const trimmed = rawUrl.trim();
+  const schemeIdx = trimmed.indexOf('://');
+  if (schemeIdx >= 0) {
+    const rawAuthority = trimmed.slice(schemeIdx + 3).split(/[/?#\\]/)[0];
+    if (rawAuthority.includes('@')) {
+      throw new RangeError('Endpoint URL must not contain userinfo credentials');
+    }
+  }
   let parsed;
   try {
-    parsed = new URL(rawUrl.trim());
+    parsed = new URL(trimmed);
   } catch (_err) {
     throw new RangeError(`Malformed endpoint URL: "${rawUrl}"`);
   }
