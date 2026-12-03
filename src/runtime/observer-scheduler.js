@@ -45,6 +45,7 @@ function createObserverScheduler({
   clearTimeoutFn = null,
   setIntervalFn = null,
   clearIntervalFn = null,
+  addManagedListener = null,
   isEnabled = () => true,
   isTranslateThinkingEnabled = () => true,
   isTranslateStaticUiEnabled = () => true,
@@ -101,6 +102,7 @@ function createObserverScheduler({
   let imeComposing = false;
   let pendingScanAfterIme = false;
   let imeListenersAttached = false;
+  let imeListenerCleanups = [];
 
   function reportError(err) {
     if (typeof onError === 'function') {
@@ -401,24 +403,42 @@ function createObserverScheduler({
     }
   };
 
+  function attachImeListener(type, fn) {
+    if (typeof addManagedListener === 'function') {
+      try {
+        const unsub = addManagedListener(doc, type, fn, true);
+        if (typeof unsub === 'function') {
+          imeListenerCleanups.push(unsub);
+          return;
+        }
+      } catch (_err) {}
+    }
+    doc.addEventListener(type, fn, true);
+    imeListenerCleanups.push(() => {
+      try {
+        if (typeof doc.removeEventListener === 'function') {
+          doc.removeEventListener(type, fn, true);
+        }
+      } catch (_err) {}
+    });
+  }
+
   function attachImeListeners() {
     if (imeListenersAttached || !doc || typeof doc.addEventListener !== 'function') return;
     try {
-      doc.addEventListener('compositionstart', onCompositionStart, true);
-      doc.addEventListener('compositionend', onCompositionEnd, true);
-      doc.addEventListener('compositioncancel', onCompositionEnd, true);
-      doc.addEventListener('blur', onCompositionEnd, true);
+      attachImeListener('compositionstart', onCompositionStart);
+      attachImeListener('compositionend', onCompositionEnd);
+      attachImeListener('compositioncancel', onCompositionEnd);
+      attachImeListener('blur', onCompositionEnd);
       imeListenersAttached = true;
     } catch (_err) {}
   }
 
   function detachImeListeners() {
-    if (imeListenersAttached && doc && typeof doc.removeEventListener === 'function') {
+    while (imeListenerCleanups.length > 0) {
+      const cleanup = imeListenerCleanups.pop();
       try {
-        doc.removeEventListener('compositionstart', onCompositionStart, true);
-        doc.removeEventListener('compositionend', onCompositionEnd, true);
-        doc.removeEventListener('compositioncancel', onCompositionEnd, true);
-        doc.removeEventListener('blur', onCompositionEnd, true);
+        cleanup();
       } catch (_err) {}
     }
     imeListenersAttached = false;
@@ -588,7 +608,11 @@ function createObserverScheduler({
       attributes: true,
       attributeFilter,
       debounceMs: 0,
+      maxPendingRecords: 1000,
+      maxWaitMs: 250,
       ignoreHostOwned: true,
+      ignoreEditable: true,
+      deferDuringComposition: true,
     };
     if (typeof observeMutations === 'function') {
       try {
