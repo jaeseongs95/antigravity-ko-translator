@@ -15,6 +15,12 @@ const crypto = require('crypto');
 const lockfile = require('proper-lockfile');
 
 const { resolveHostPaths, PLUGIN_ID } = require('./paths');
+const {
+  lstatNoFollow,
+  assertSafeLocalPath,
+  assertNoSymlinkAncestors,
+  ensureSafeDirectorySync,
+} = require('../scripts/fs-safety');
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../src/adapters/translators/default-providers');
 const { resolveKnownCloudPresetId, validateCloudApiConfig } = require('../src/adapters/translators/cloud-api');
 const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../src/adapters/translators/endpoint-validator');
@@ -73,12 +79,30 @@ function parseSafeJson(rawText) {
   return parsed;
 }
 
-function lstatNoFollow(filePath) {
+function mapSettingsFsError(err) {
+  const msg = err && typeof err.message === 'string' ? err.message : '';
+  if (msg.startsWith('ERR_RELEASE_')) {
+    return new Error(msg.replace(/^ERR_RELEASE_/, 'ERR_SETTINGS_'));
+  }
+  return err;
+}
+
+function inspectSafeSettingsPath(rawPath, label = 'settings') {
   try {
-    return fs.lstatSync(filePath);
+    const resolved = assertSafeLocalPath(rawPath, { label });
+    assertNoSymlinkAncestors(resolved);
+    const stat = lstatNoFollow(resolved);
+    return { resolved, stat };
   } catch (err) {
-    if (err && err.code === 'ENOENT') return null;
-    throw err;
+    throw mapSettingsFsError(err);
+  }
+}
+
+function ensureSafeSettingsDirSync(rawDirPath, label = 'settingsDir') {
+  try {
+    return ensureSafeDirectorySync(rawDirPath, { label });
+  } catch (err) {
+    throw mapSettingsFsError(err);
   }
 }
 
@@ -88,7 +112,7 @@ function acquireExclusiveLock(lockPath, staleMs = 15000, { maxRetries = 4, retry
   const attempts = Math.max(1, Number.isInteger(maxRetries) ? maxRetries + 1 : 5);
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
-      fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+      ensureSafeSettingsDirSync(path.dirname(lockPath), 'lockDir');
       // Reject symlink/junction lockPath directly via lstat (no existsSync precheck to avoid dangling-symlink bypass).
       const lockStat = lstatNoFollow(lockPath);
       if (lockStat) {
@@ -147,14 +171,32 @@ function releaseExclusiveLock(lockPath, token) {
 }
 
 function writeFileAtomicSync(targetPath, content) {
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  const tmpPath = `${targetPath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+  const { resolved, stat: existingStat } = inspectSafeSettingsPath(targetPath, 'settings');
+  if (existingStat && !existingStat.isFile()) {
+    throw new Error(`ERR_SETTINGS_NON_REGULAR_FILE:${resolved}`);
+  }
+  ensureSafeSettingsDirSync(path.dirname(resolved), 'settingsDir');
+  const tmpPath = `${resolved}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
   try {
-    fs.writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 });
+    const openFlags =
+      fs.constants.O_WRONLY |
+      fs.constants.O_CREAT |
+      fs.constants.O_EXCL |
+      (fs.constants.O_NOFOLLOW || 0);
+    const fd = fs.openSync(tmpPath, openFlags, 0o600);
+    try {
+      fs.writeFileSync(fd, content, 'utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
     let lastRenameErr = null;
     for (let attempt = 0; attempt <= RENAME_RETRY_DELAYS_MS.length; attempt += 1) {
       try {
-        fs.renameSync(tmpPath, targetPath);
+        const recheckStat = lstatNoFollow(resolved);
+        if (recheckStat && (recheckStat.isSymbolicLink() || !recheckStat.isFile())) {
+          throw new Error(`ERR_SETTINGS_SYMLINK_FORBIDDEN:${resolved}`);
+        }
+        fs.renameSync(tmpPath, resolved);
         lastRenameErr = null;
         break;
       } catch (err) {
@@ -435,14 +477,17 @@ function isPluginEnabled(configJsonPath, pluginId = PLUGIN_ID) {
   const target = configJsonPath || resolveHostPaths(process.env).CONFIG_JSON_PATH;
   const effectivePluginId = pluginId || PLUGIN_ID;
   try {
-    if (!target || !fs.existsSync(target)) return true;
-    const cfg = JSON.parse(fs.readFileSync(target, 'utf8'));
+    if (!target) return true;
+    const { resolved, stat } = inspectSafeSettingsPath(target, 'config');
+    if (!stat) return true;
+    if (!stat.isFile()) return false;
+    const cfg = JSON.parse(fs.readFileSync(resolved, 'utf8'));
     if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return false;
     const entry = cfg.plugins && cfg.plugins[effectivePluginId];
     if (entry && entry.enabled === false) return false;
     return true;
   } catch (_err) {
-    // Fail-closed when an existing config.json is corrupted.
+    // Fail-closed when an existing config.json is corrupted or traversed via symlink/junction.
     return false;
   }
 }
@@ -450,7 +495,8 @@ function isPluginEnabled(configJsonPath, pluginId = PLUGIN_ID) {
 function readTranslatorSettings(pathOverrides = null, { strict = false } = {}) {
   const p = { ...resolveHostPaths(process.env), ...(pathOverrides || {}) };
   try {
-    if (!fs.existsSync(p.SETTINGS_PATH)) {
+    const { resolved, stat } = inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');
+    if (!stat) {
       return {
         ...DEFAULT_SETTINGS,
         llmConfig: { ...DEFAULT_LLM_CONFIG },
@@ -458,7 +504,10 @@ function readTranslatorSettings(pathOverrides = null, { strict = false } = {}) {
         customProviders: [],
       };
     }
-    const parsed = parseSafeJson(fs.readFileSync(p.SETTINGS_PATH, 'utf8'));
+    if (!stat.isFile()) {
+      throw new Error('SETTINGS_FILE_CORRUPTED');
+    }
+    const parsed = parseSafeJson(fs.readFileSync(resolved, 'utf8'));
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       throw new Error('SETTINGS_FILE_CORRUPTED');
     }
@@ -506,6 +555,7 @@ function saveTranslatorSettings(patch, pathOverrides = null, { allowCorruptedRec
   }
   assertNoForbiddenSecretFields(patch, 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS');
   const p = { ...resolveHostPaths(process.env), ...(pathOverrides || {}) };
+  inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');
   const lockToken = acquireExclusiveLock(p.SETTINGS_LOCK_PATH);
   if (!lockToken) {
     throw new Error('SETTINGS_LOCK_BUSY');
@@ -562,13 +612,18 @@ function saveTranslatorSettings(patch, pathOverrides = null, { allowCorruptedRec
 
 function removeTranslatorSettings(pathOverrides = null) {
   const p = { ...resolveHostPaths(process.env), ...(pathOverrides || {}) };
+  inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');
   const lockToken = acquireExclusiveLock(p.SETTINGS_LOCK_PATH);
   if (!lockToken) {
     throw new Error('SETTINGS_LOCK_BUSY');
   }
   try {
-    if (fs.existsSync(p.SETTINGS_PATH)) {
-      fs.unlinkSync(p.SETTINGS_PATH);
+    const { resolved, stat } = inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');
+    if (stat) {
+      if (!stat.isFile()) {
+        throw new Error(`ERR_SETTINGS_NON_REGULAR_FILE:${resolved}`);
+      }
+      fs.unlinkSync(resolved);
       return true;
     }
     return false;
@@ -581,6 +636,7 @@ module.exports = {
   DEFAULT_LLM_CONFIG,
   DEFAULT_CLOUD_API_CONFIG,
   DEFAULT_SETTINGS,
+  inspectSafeSettingsPath,
   acquireExclusiveLock,
   releaseExclusiveLock,
   writeFileAtomicSync,

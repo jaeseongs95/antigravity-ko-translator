@@ -218,6 +218,18 @@ function createTranslationService({
     } catch (_err) {}
   }
 
+  function abortActiveInflightEntries() {
+    const activeEntries = Array.from(inflightMap.values());
+    inflightMap.clear();
+    for (const entry of activeEntries) {
+      if (entry && entry.ctrl && typeof entry.ctrl.abort === 'function' && (!entry.ctrl.signal || !entry.ctrl.signal.aborted)) {
+        try {
+          entry.ctrl.abort();
+        } catch (_err) {}
+      }
+    }
+  }
+
   function bumpEpoch() {
     epoch += 1;
     clearPendingBatch();
@@ -225,7 +237,7 @@ function createTranslationService({
       clearTimer(saveCacheTimer);
       saveCacheTimer = null;
     }
-    inflightMap.clear();
+    abortActiveInflightEntries();
     return epoch;
   }
 
@@ -398,15 +410,7 @@ function createTranslationService({
     }
     queue.length = 0;
     queueHead = 0;
-    const activeEntries = Array.from(inflightMap.values());
-    inflightMap.clear();
-    for (const entry of activeEntries) {
-      if (entry && entry.ctrl && typeof entry.ctrl.abort === 'function' && (!entry.ctrl.signal || !entry.ctrl.signal.aborted)) {
-        try {
-          entry.ctrl.abort();
-        } catch (_err) {}
-      }
-    }
+    abortActiveInflightEntries();
   }
 
   function getCachedSync(rawText) {
@@ -522,7 +526,7 @@ function createTranslationService({
     return live;
   }
 
-  function reportTranslationError(err, providerId) {
+  function reportTranslationError(err, providerId, reqEpoch = null, reqEffectiveId = null) {
     if (
       disposed ||
       !err ||
@@ -530,6 +534,7 @@ function createTranslationService({
       err.message === 'ABORTED' ||
       err.message === 'DISPOSED' ||
       err.name === 'AbortError' ||
+      (reqEpoch !== null && isRequestContextStale(reqEpoch, reqEffectiveId)) ||
       typeof onTranslationError !== 'function'
     ) {
       return;
@@ -585,7 +590,7 @@ function createTranslationService({
       candidate = await invokeProviderWithFallback(provider, item.clean, protectedText, savedTokens, signal);
     } catch (err) {
       candidate = null;
-      reportTranslationError(err, provider.id);
+      reportTranslationError(err, provider.id, item.reqEpoch, item.reqEffectiveId);
     }
     if (!cacheAndSettleIfValid(item, candidate)) {
       settleBatchItem(item, item.text);
@@ -597,7 +602,7 @@ function createTranslationService({
       await runSingleItemTranslation(item, resolveEffectiveProvider(), item.upstreamSignal);
     }, item.upstreamSignal)
       .catch((err) => {
-        reportTranslationError(err, item.reqEffectiveId);
+        reportTranslationError(err, item.reqEffectiveId, item.reqEpoch, item.reqEffectiveId);
       })
       .finally(() => {
         settleBatchItem(item, item.text);
@@ -657,7 +662,7 @@ function createTranslationService({
           );
         } catch (err) {
           // Transport / HTTP / 429 / auth errors fail fast without amplifying into N single retries.
-          reportTranslationError(err, provider.id);
+          reportTranslationError(err, provider.id, reqEpoch, reqEffectiveId);
           return [];
         }
       }
@@ -849,7 +854,7 @@ function createTranslationService({
         candidate = await invokeProviderWithFallback(activeProvider, clean, protectedText, savedTokens, upstreamSignal);
       } catch (err) {
         candidate = null;
-        reportTranslationError(err, activeProvider.id);
+        reportTranslationError(err, activeProvider.id, reqEpoch, reqEffectiveId);
       }
 
       if (upstreamSignal.aborted) return text;
@@ -863,7 +868,7 @@ function createTranslationService({
       return text;
     }, upstreamSignal)
       .catch((err) => {
-        reportTranslationError(err, reqEffectiveId);
+        reportTranslationError(err, reqEffectiveId, reqEpoch, reqEffectiveId);
         return text;
       })
       .finally(() => {
