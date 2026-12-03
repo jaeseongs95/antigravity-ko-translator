@@ -1360,9 +1360,13 @@ function createQuickSettingsUi({
 
   function managedSetTimeout(fn, delayMs) {
     if (hostLifecycle && typeof hostLifecycle.setTimeout === 'function') {
-      return hostLifecycle.setTimeout(fn, delayMs);
+      return hostLifecycle.setTimeout(() => {
+        if (typeof fn === 'function') fn();
+      }, delayMs);
     }
-    return (targetWin.setTimeout || setTimeout)(fn, delayMs);
+    return (targetWin.setTimeout || setTimeout)(() => {
+      if (typeof fn === 'function') fn();
+    }, delayMs);
   }
 
   function managedClearTimeout(id) {
@@ -1380,9 +1384,13 @@ function createQuickSettingsUi({
 
   function managedSetInterval(fn, intervalMs) {
     if (hostLifecycle && typeof hostLifecycle.setInterval === 'function') {
-      return hostLifecycle.setInterval(fn, intervalMs);
+      return hostLifecycle.setInterval(() => {
+        if (typeof fn === 'function') fn();
+      }, intervalMs);
     }
-    return (targetWin.setInterval || setInterval)(fn, intervalMs);
+    return (targetWin.setInterval || setInterval)(() => {
+      if (typeof fn === 'function') fn();
+    }, intervalMs);
   }
 
   function managedClearInterval(id) {

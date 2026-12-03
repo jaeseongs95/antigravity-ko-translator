@@ -576,18 +576,29 @@ test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/e
   const payload = JSON.parse('{"__proto__":{"polluted":true},"enabled":true}');
   payload.extraFn = () => {};
   payload.deepObj = deep;
+  // Plaintext secrets in cloudApiConfig and blank llmConfig.model are Fail-Closed rejected by saveSettings
+  const rejectedSecret = await adapted.saveSettings({
+    cloudApiConfig: { preset: 'openai', apiKey: 'sk-leaked', secret: 'no' },
+  });
+  assert.equal(rejectedSecret.ok, false);
+  assert.equal(rejectedSecret.reason, 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG');
+  const rejectedBlankModel = await adapted.saveSettings({
+    llmConfig: { model: '   ' },
+  });
+  assert.equal(rejectedBlankModel.ok, false);
+  assert.equal(rejectedBlankModel.reason, 'INVALID_LLM_MODEL');
+
+  // Non-secret deep object + invalid URL/apiFormat/timeoutMs sanitizes cleanly and strips __proto__
   payload.llmConfig = {
     baseUrl: 'http://127.0.0.1:11434/?api_key=secret',
     apiFormat: 'unsupported-format',
     timeoutMs: 50,
-    model: '   ',
+    model: 'gemma3:4b',
     allowRemoteHttps: true,
   };
   payload.cloudApiConfig = {
     preset: 'openai',
     baseUrl: 'http://evil.invalid/v1',
-    apiKey: 'sk-leaked',
-    secret: 'no',
   };
   const resSanitized = await adapted.saveSettings(payload);
   assert.equal(resSanitized.ok, true);

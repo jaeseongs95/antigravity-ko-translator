@@ -43,8 +43,19 @@ const ALLOWED_NET_HTTPS_HOSTS = new Set([
 ]);
 const ALLOWED_NET_LOOPBACK_PORTS = new Set([11434]);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const FORBIDDEN_CLOUD_SECRET_KEYS = new Set(['apikey', 'api_key', 'secret', 'token', 'authorization', 'key']);
-const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
+const FORBIDDEN_SECRET_KEYS = new Set([
+  'apikey',
+  'api_key',
+  'key',
+  'secret',
+  'token',
+  'accesstoken',
+  'access_token',
+  'authorization',
+  'password',
+]);
+const SECRET_QUERY_RE = /[?&#](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
+const SETTINGS_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const KNOWN_CLOUD_SECRET_KEYS = new Set(Object.values(CLOUD_API_PRESETS).map((preset) => preset.secretKey));
 
@@ -100,14 +111,125 @@ function buildDefaultSettings() {
   };
 }
 
+function findForbiddenSecretKey(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  for (const k of Object.keys(obj)) {
+    if (FORBIDDEN_SECRET_KEYS.has(String(k).toLowerCase())) {
+      return k;
+    }
+  }
+  return null;
+}
+
+function findForbiddenSecretKeyDeep(value, depth = 0) {
+  if (depth > 16 || !value || typeof value !== 'object') return null;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      const hit = findForbiddenSecretKeyDeep(value[i], depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  for (const k of Object.keys(value)) {
+    if (FORBIDDEN_SECRET_KEYS.has(String(k).toLowerCase())) {
+      return k;
+    }
+    const hit = findForbiddenSecretKeyDeep(value[k], depth + 1);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function validateV3SettingsWritePayload(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return 'ERR_SETTINGS_MUST_BE_OBJECT';
+  }
+  if (findForbiddenSecretKey(raw)) {
+    return 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS';
+  }
+  if (raw.llmConfig !== undefined) {
+    if (!raw.llmConfig || typeof raw.llmConfig !== 'object' || Array.isArray(raw.llmConfig)) {
+      return 'INVALID_LLM_CONFIG';
+    }
+    if (findForbiddenSecretKey(raw.llmConfig)) {
+      return 'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG';
+    }
+    if (
+      raw.llmConfig.baseUrl !== undefined &&
+      (typeof raw.llmConfig.baseUrl !== 'string' ||
+        !raw.llmConfig.baseUrl.trim() ||
+        SETTINGS_CONTROL_CHAR_RE.test(raw.llmConfig.baseUrl))
+    ) {
+      return 'INVALID_LLM_BASE_URL';
+    }
+    if (
+      raw.llmConfig.model !== undefined &&
+      (typeof raw.llmConfig.model !== 'string' ||
+        SETTINGS_CONTROL_CHAR_RE.test(raw.llmConfig.model) ||
+        !raw.llmConfig.model.trim() ||
+        raw.llmConfig.model.trim().length > 128)
+    ) {
+      return 'INVALID_LLM_MODEL';
+    }
+  }
+  if (raw.cloudApiConfig !== undefined) {
+    if (!raw.cloudApiConfig || typeof raw.cloudApiConfig !== 'object' || Array.isArray(raw.cloudApiConfig)) {
+      return 'INVALID_CLOUD_API_CONFIG';
+    }
+    if (findForbiddenSecretKey(raw.cloudApiConfig)) {
+      return 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG';
+    }
+    if (
+      raw.cloudApiConfig.baseUrl !== undefined &&
+      (typeof raw.cloudApiConfig.baseUrl !== 'string' ||
+        !raw.cloudApiConfig.baseUrl.trim() ||
+        SETTINGS_CONTROL_CHAR_RE.test(raw.cloudApiConfig.baseUrl))
+    ) {
+      return 'INVALID_CLOUD_API_BASE_URL';
+    }
+    if (
+      raw.cloudApiConfig.model !== undefined &&
+      (typeof raw.cloudApiConfig.model !== 'string' || SETTINGS_CONTROL_CHAR_RE.test(raw.cloudApiConfig.model))
+    ) {
+      return 'INVALID_CLOUD_API_MODEL';
+    }
+  }
+  if (raw.customProviders !== undefined) {
+    if (!Array.isArray(raw.customProviders)) {
+      return 'INVALID_CUSTOM_PROVIDERS_LIST';
+    }
+    for (const item of raw.customProviders) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      if (findForbiddenSecretKey(item)) {
+        return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER';
+      }
+      if (findForbiddenSecretKeyDeep(item.bodyTemplate)) {
+        return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY';
+      }
+      const rawEndpoint = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
+      if (typeof rawEndpoint === 'string' && SETTINGS_CONTROL_CHAR_RE.test(rawEndpoint)) {
+        return 'ERR_INVALID_CUSTOM_PROVIDER_URL';
+      }
+    }
+  }
+  return null;
+}
+
 function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const clean = sanitizeDeepPlain(raw);
   if (!clean || typeof clean !== 'object') return null;
 
+  const baseLlm = fallback.llmConfig || DEFAULT_LLM_CONFIG;
   const next = {
     ...fallback,
-    llmConfig: { ...DEFAULT_LLM_CONFIG, ...(fallback.llmConfig || {}) },
+    llmConfig: {
+      baseUrl: baseLlm.baseUrl,
+      model: baseLlm.model,
+      apiFormat: baseLlm.apiFormat,
+      allowRemoteHttps: Boolean(baseLlm.allowRemoteHttps),
+      timeoutMs: baseLlm.timeoutMs,
+    },
     cloudApiConfig: { ...DEFAULT_CLOUD_API_CONFIG, ...(fallback.cloudApiConfig || {}) },
     customProviders: Array.isArray(fallback.customProviders) ? fallback.customProviders.slice() : [],
   };
@@ -123,39 +245,54 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
     }
   }
   if (clean.llmConfig && typeof clean.llmConfig === 'object' && !Array.isArray(clean.llmConfig)) {
-    const mergedLlm = { ...next.llmConfig, ...clean.llmConfig };
-    const allowRemoteHttps = Boolean(mergedLlm.allowRemoteHttps);
-    if (typeof mergedLlm.baseUrl === 'string' && mergedLlm.baseUrl.trim() && !SECRET_QUERY_RE.test(mergedLlm.baseUrl)) {
+    const srcLlm = clean.llmConfig;
+    let allowRemoteHttps =
+      srcLlm.allowRemoteHttps !== undefined ? Boolean(srcLlm.allowRemoteHttps) : Boolean(next.llmConfig.allowRemoteHttps);
+    const candidateBaseUrl = srcLlm.baseUrl !== undefined ? srcLlm.baseUrl : next.llmConfig.baseUrl;
+    let baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
+    if (
+      typeof candidateBaseUrl === 'string' &&
+      candidateBaseUrl.trim() &&
+      !SETTINGS_CONTROL_CHAR_RE.test(candidateBaseUrl) &&
+      !SECRET_QUERY_RE.test(candidateBaseUrl)
+    ) {
       try {
-        const parsed = validateTranslationEndpointUrl(mergedLlm.baseUrl.trim(), { allowRemoteHttps });
-        mergedLlm.baseUrl = stripTrailingSlashes(parsed.href);
+        const parsed = validateTranslationEndpointUrl(candidateBaseUrl.trim(), { allowRemoteHttps });
+        baseUrl = stripTrailingSlashes(parsed.href);
       } catch (_err) {
-        mergedLlm.baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
-        mergedLlm.allowRemoteHttps = false;
+        baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
+        allowRemoteHttps = false;
       }
     } else {
-      mergedLlm.baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
-      mergedLlm.allowRemoteHttps = false;
+      baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
+      allowRemoteHttps = false;
     }
-    if (mergedLlm.apiFormat !== 'openai' && mergedLlm.apiFormat !== 'ollama') {
-      mergedLlm.apiFormat = 'ollama';
-    }
-    const rawTimeout = Number(mergedLlm.timeoutMs);
-    mergedLlm.timeoutMs =
+    const candidateApiFormat = srcLlm.apiFormat !== undefined ? srcLlm.apiFormat : next.llmConfig.apiFormat;
+    const apiFormat = candidateApiFormat === 'openai' || candidateApiFormat === 'ollama' ? candidateApiFormat : 'ollama';
+    const rawTimeout = Number(srcLlm.timeoutMs !== undefined ? srcLlm.timeoutMs : next.llmConfig.timeoutMs);
+    const timeoutMs =
       Number.isFinite(rawTimeout) && rawTimeout >= 1000 && rawTimeout <= 120000
         ? Math.floor(rawTimeout)
         : DEFAULT_LLM_CONFIG.timeoutMs;
-    mergedLlm.model =
-      typeof mergedLlm.model === 'string' && mergedLlm.model.trim()
-        ? mergedLlm.model.trim().slice(0, 128)
+    const candidateModel = srcLlm.model !== undefined ? srcLlm.model : next.llmConfig.model;
+    const model =
+      typeof candidateModel === 'string' &&
+      candidateModel.trim() &&
+      !SETTINGS_CONTROL_CHAR_RE.test(candidateModel)
+        ? candidateModel.trim().slice(0, 128)
         : DEFAULT_LLM_CONFIG.model;
-    mergedLlm.allowRemoteHttps = Boolean(mergedLlm.allowRemoteHttps);
-    next.llmConfig = mergedLlm;
+    next.llmConfig = {
+      baseUrl,
+      model,
+      apiFormat,
+      allowRemoteHttps: Boolean(allowRemoteHttps),
+      timeoutMs,
+    };
   }
   if (clean.cloudApiConfig && typeof clean.cloudApiConfig === 'object' && !Array.isArray(clean.cloudApiConfig)) {
     const strippedCloud = {};
     for (const k of Object.keys(clean.cloudApiConfig)) {
-      if (FORBIDDEN_CLOUD_SECRET_KEYS.has(String(k).toLowerCase())) continue;
+      if (FORBIDDEN_SECRET_KEYS.has(String(k).toLowerCase())) continue;
       strippedCloud[k] = clean.cloudApiConfig[k];
     }
     try {
@@ -639,8 +776,9 @@ function createV3StorageSettingsBridge(v3Ctx) {
       };
     },
     async saveSettings(nextData) {
-      if (!nextData || typeof nextData !== 'object' || Array.isArray(nextData)) {
-        return Object.freeze({ ok: false, reason: 'ERR_SETTINGS_MUST_BE_OBJECT', snapshot: null });
+      const validationError = validateV3SettingsWritePayload(nextData);
+      if (validationError) {
+        return Object.freeze({ ok: false, reason: validationError, snapshot: null });
       }
       const initialMerged = sanitizeStoredSettings({ ...currentData, ...nextData }, currentData);
       if (!initialMerged) {
@@ -723,11 +861,15 @@ function createLifecycleFacade(v3Ctx) {
     whenDomReady:
       typeof lc.whenDomReady === 'function' ? () => lc.whenDomReady() : null,
     setTimeout:
-      typeof lc.setTimeout === 'function' ? (fn, delayMs) => lc.setTimeout(fn, delayMs) : null,
+      typeof lc.setTimeout === 'function'
+        ? (fn, delayMs) => lc.setTimeout(() => { if (typeof fn === 'function') fn(); }, delayMs)
+        : null,
     clearTimeout:
       typeof lc.clearTimeout === 'function' ? (id) => lc.clearTimeout(id) : null,
     setInterval:
-      typeof lc.setInterval === 'function' ? (fn, intervalMs) => lc.setInterval(fn, intervalMs) : null,
+      typeof lc.setInterval === 'function'
+        ? (fn, intervalMs) => lc.setInterval(() => { if (typeof fn === 'function') fn(); }, intervalMs)
+        : null,
     clearInterval:
       typeof lc.clearInterval === 'function' ? (id) => lc.clearInterval(id) : null,
     addManagedListener:
@@ -1033,11 +1175,10 @@ function createRemoteBridgeFacade(v3Ctx) {
 }
 
 const EXTERNAL_URL_CONTROL_RE = /[\u0000-\u001f\u007f]/;
+const STRICT_EXTERNAL_HTTPS_PREFIX_RE = /^https:\/\/[^/?#\\]/i;
 
 function hasRawAuthorityAtSign(rawHttpsUrl) {
-  const schemeIdx = rawHttpsUrl.indexOf('://');
-  if (schemeIdx < 0) return false;
-  const rawAuthority = rawHttpsUrl.slice(schemeIdx + 3).split(/[/?#\\]/)[0];
+  const rawAuthority = rawHttpsUrl.slice(8).split(/[/?#]/)[0];
   return rawAuthority.includes('@');
 }
 
@@ -1071,7 +1212,7 @@ function createExternalNavFacade(v3Ctx) {
     openExternal: (rawUrl) => {
       if (!available) return Promise.resolve({ ok: false, reason: 'ERR_OPEN_EXTERNAL_UNAVAILABLE' });
       const str = typeof rawUrl === 'string' ? rawUrl.trim() : '';
-      if (!str || EXTERNAL_URL_CONTROL_RE.test(str) || str.includes('\\')) {
+      if (!str || EXTERNAL_URL_CONTROL_RE.test(rawUrl) || str.includes('\\')) {
         return Promise.resolve({ ok: false, reason: 'ERR_INVALID_EXTERNAL_URL' });
       }
       let parsed;
@@ -1082,6 +1223,9 @@ function createExternalNavFacade(v3Ctx) {
       }
       if (parsed.protocol !== 'https:') {
         return Promise.resolve({ ok: false, reason: 'ERR_EXTERNAL_HTTPS_REQUIRED' });
+      }
+      if (!STRICT_EXTERNAL_HTTPS_PREFIX_RE.test(str)) {
+        return Promise.resolve({ ok: false, reason: 'ERR_INVALID_EXTERNAL_URL' });
       }
       if (parsed.username || parsed.password || hasRawAuthorityAtSign(str)) {
         return Promise.resolve({ ok: false, reason: 'ERR_EXTERNAL_URL_USERINFO_FORBIDDEN' });
@@ -1281,7 +1425,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.4',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.5',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
