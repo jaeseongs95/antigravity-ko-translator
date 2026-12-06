@@ -14,10 +14,12 @@ const path = require('node:path');
 const { resolveHostPaths } = require('./paths');
 const { ANTIGRAVITY_HOST_PROFILE } = require('./profiles/antigravity');
 const {
+  inspectSafeSettingsPath,
   acquireExclusiveLock,
   releaseExclusiveLock,
   writeFileAtomicSync,
 } = require('./config-store');
+const { lstatNoFollow } = require('../scripts/fs-safety');
 
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const HOST_PROFILE_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
@@ -112,15 +114,34 @@ function resolveConfinedScript(relScript, pluginDir, pluginsRootDir, { checkFile
   if (!checkFilesExist) {
     return { ok: true, resolvedPath: resolvedTarget };
   }
-  if (!fs.existsSync(resolvedTarget) || !fs.statSync(resolvedTarget).isFile()) {
+  let targetLstat = null;
+  try {
+    targetLstat = lstatNoFollow(resolvedTarget);
+  } catch (_err) {
+    return { ok: false, reason: 'ERR_ENTRY_SCRIPT_NOT_FOUND', resolvedPath: resolvedTarget };
+  }
+  if (!targetLstat) {
+    return { ok: false, reason: 'ERR_ENTRY_SCRIPT_NOT_FOUND', resolvedPath: resolvedTarget };
+  }
+  if (targetLstat.isSymbolicLink()) {
+    return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR', resolvedPath: resolvedTarget };
+  }
+  if (!targetLstat.isFile()) {
     return { ok: false, reason: 'ERR_ENTRY_SCRIPT_NOT_FOUND', resolvedPath: resolvedTarget };
   }
   try {
     const realBase = fs.realpathSync(resolvedPluginDir);
-    if (pluginsRootDir && fs.existsSync(pluginsRootDir)) {
-      const realRoot = fs.realpathSync(path.resolve(pluginsRootDir));
-      if (!isPathStrictlyInside(realRoot, realBase)) {
+    if (pluginsRootDir) {
+      const resolvedRoot = path.resolve(pluginsRootDir);
+      const rootStat = lstatNoFollow(resolvedRoot);
+      if (rootStat && rootStat.isSymbolicLink()) {
         return { ok: false, reason: 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE' };
+      }
+      if (rootStat) {
+        const realRoot = fs.realpathSync(resolvedRoot);
+        if (!isPathStrictlyInside(realRoot, realBase)) {
+          return { ok: false, reason: 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE' };
+        }
       }
     }
     const realTarget = fs.realpathSync(resolvedTarget);
@@ -372,9 +393,11 @@ function validateAddonManifestContract(
 }
 
 function readJsonFileSafe(filePath) {
+  if (!filePath) return null;
+  const { resolved, stat } = inspectSafeSettingsPath(filePath, 'manifest');
+  if (!stat || !stat.isFile()) return null;
   try {
-    if (!filePath || !fs.existsSync(filePath)) return null;
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
   } catch (_err) {
     return null;
@@ -394,14 +417,22 @@ function readRegisteredManifest(manifestPath) {
 }
 
 function isAddonHostLoaderPresent(loaderScriptPath) {
-  return Boolean(loaderScriptPath && fs.existsSync(loaderScriptPath));
+  if (!loaderScriptPath) return false;
+  try {
+    const { stat } = inspectSafeSettingsPath(loaderScriptPath, 'loader');
+    return Boolean(stat && stat.isFile());
+  } catch (_err) {
+    return false;
+  }
 }
 
 function readInstalledAddonHostVersion(loaderScriptPath) {
-  if (!isAddonHostLoaderPresent(loaderScriptPath)) return null;
+  if (!loaderScriptPath) return null;
   let src = '';
   try {
-    src = fs.readFileSync(loaderScriptPath, 'utf8');
+    const { resolved, stat } = inspectSafeSettingsPath(loaderScriptPath, 'loader');
+    if (!stat || !stat.isFile()) return null;
+    src = fs.readFileSync(resolved, 'utf8');
   } catch (_err) {
     return null;
   }
@@ -459,16 +490,23 @@ function unregisterAddonManifest(pathOverrides = null, profile = ANTIGRAVITY_HOS
   if (!isDirectChildOfDir(p.ADDONS_DIR, p.MANIFEST_PATH)) {
     throw new Error('ERR_INVALID_MANIFEST_PATH');
   }
+  const { stat: addonsDirStat } = inspectSafeSettingsPath(p.ADDONS_DIR, 'addonsDir');
+  if (addonsDirStat && !addonsDirStat.isDirectory()) {
+    throw new Error(`ERR_SETTINGS_NON_DIRECTORY:${p.ADDONS_DIR}`);
+  }
+  inspectSafeSettingsPath(p.MANIFEST_PATH, 'manifest');
   const lockToken = acquireExclusiveLock(p.ADDONS_LOCK_PATH, 30000);
   if (!lockToken) {
     throw new Error('ERR_ADDONS_LOCK_BUSY');
   }
   try {
-    if (fs.existsSync(p.MANIFEST_PATH)) {
-      fs.unlinkSync(p.MANIFEST_PATH);
-      return true;
+    const { resolved, stat } = inspectSafeSettingsPath(p.MANIFEST_PATH, 'manifest');
+    if (!stat) return false;
+    if (!stat.isFile()) {
+      throw new Error(`ERR_SETTINGS_NON_REGULAR_FILE:${resolved}`);
     }
-    return false;
+    fs.unlinkSync(resolved);
+    return true;
   } finally {
     releaseExclusiveLock(p.ADDONS_LOCK_PATH, lockToken);
   }

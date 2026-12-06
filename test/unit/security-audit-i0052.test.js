@@ -914,7 +914,13 @@ test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.sto
   };
 
   const adapted = createHostCapabilityAdapter(storageV3);
-  const saveRes = await adapted.saveSettings({ customProviders: maliciousSpecs });
+  // Strict Fail-Closed write: saveSettings rejects any list containing invalid/malicious customProviders without writing
+  const rejectedSave = await adapted.saveSettings({ customProviders: maliciousSpecs });
+  assert.equal(rejectedSave.ok, false, 'saveSettings must reject invalid customProviders fail-closed');
+  assert.equal(persistedMap.size, 0, 'Invalid customProviders must never be written to v3Ctx.storage');
+
+  // Valid customProviders persist cleanly
+  const saveRes = await adapted.saveSettings({ customProviders: [validCustomSpec, validLegacyUrlSpec] });
   assert.equal(saveRes.ok, true);
   assert.deepEqual(
     saveRes.snapshot.data.customProviders.map((p) => p.id),
@@ -923,8 +929,21 @@ test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.sto
   const persisted = persistedMap.get(V3_SETTINGS_STORAGE_KEY);
   assert.deepEqual(
     persisted.customProviders.map((p) => p.id),
-    ['my-safe-mt', 'my-legacy-url-mt'],
-    'Invalid customProviders must never be written to v3Ctx.storage'
+    ['my-safe-mt', 'my-legacy-url-mt']
+  );
+
+  // External storage.onDidChange with mixed/malicious customProviders sanitizes on read and drops invalid/duplicate specs
+  didChangeListener({
+    key: V3_SETTINGS_STORAGE_KEY,
+    newValue: {
+      enabled: true,
+      provider: 'google-translate',
+      customProviders: maliciousSpecs,
+    },
+  });
+  assert.deepEqual(
+    adapted.getSettings().data.customProviders.map((p) => p.id),
+    ['my-safe-mt', 'my-legacy-url-mt']
   );
 
   // External storage.onDidChange with tampered alias/SSRF customProviders is also sanitized

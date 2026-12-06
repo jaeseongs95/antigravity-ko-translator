@@ -17,24 +17,17 @@ const { resolveKnownCloudPresetId, validateCloudApiConfig } = require('../transl
 const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../translators/endpoint-validator');
 const { validateCustomProviderSpec } = require('../translators/custom-provider');
 const { normalizeProviderId } = require('../../core/provider-registry');
+const {
+  SECRET_QUERY_RE,
+  findForbiddenSecretKey,
+  findForbiddenSecretKeyDeep,
+} = require('../../core/secret-redactor');
 
 const SETTINGS_BACKUP_MAX_BYTES = 65536;
 const SETTINGS_BACKUP_FILENAME = 'ko-translator-settings-backup.json';
 const DANGEROUS_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const BUILTIN_PROVIDER_SET = new Set(BUILTIN_PROVIDER_IDS);
-const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
-const FORBIDDEN_CLOUD_SECRET_KEYS = new Set([
-  'apikey',
-  'api_key',
-  'key',
-  'secret',
-  'token',
-  'accesstoken',
-  'access_token',
-  'authorization',
-  'password',
-]);
 const BOOLEAN_SETTING_KEYS = Object.freeze([
   'enabled',
   'translateThinking',
@@ -79,27 +72,14 @@ function parseSafeJsonStrict(rawText) {
 }
 
 function assertNoForbiddenSecretKeys(obj, errorCode) {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
-  for (const key of Object.keys(obj)) {
-    if (FORBIDDEN_CLOUD_SECRET_KEYS.has(String(key).toLowerCase())) {
-      throw new Error(errorCode);
-    }
+  if (findForbiddenSecretKey(obj)) {
+    throw new Error(errorCode);
   }
 }
 
-function assertNoForbiddenSecretKeysDeep(value, errorCode, depth = 0) {
-  if (depth > 16 || !value || typeof value !== 'object') return;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i += 1) {
-      assertNoForbiddenSecretKeysDeep(value[i], errorCode, depth + 1);
-    }
-    return;
-  }
-  for (const key of Object.keys(value)) {
-    if (FORBIDDEN_CLOUD_SECRET_KEYS.has(String(key).toLowerCase())) {
-      throw new Error(errorCode);
-    }
-    assertNoForbiddenSecretKeysDeep(value[key], errorCode, depth + 1);
+function assertNoForbiddenSecretKeysDeep(value, errorCode) {
+  if (findForbiddenSecretKeyDeep(value)) {
+    throw new Error(errorCode);
   }
 }
 

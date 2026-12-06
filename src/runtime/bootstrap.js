@@ -85,7 +85,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.10.5',
+  version = '3.10.6',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -245,20 +245,34 @@ function createTranslatorRuntime({
     missingBridgeProvider ||
     invalidInitialProvider;
 
+  const LLM_CONFIG_KEYS = Object.freeze(['baseUrl', 'model', 'apiFormat', 'allowRemoteHttps', 'timeoutMs']);
+  const CLOUD_API_CONFIG_KEYS = Object.freeze(['preset', 'baseUrl', 'model', 'timeoutMs']);
+
+  function pickKnownConfigFields(defaultsObj, currentObj, incomingObj, fallbackKeys) {
+    const out = { ...defaultsObj };
+    const defaultKeys = Object.keys(defaultsObj);
+    const allowedKeys = defaultKeys.length > 0 ? defaultKeys : fallbackKeys;
+    if (currentObj && typeof currentObj === 'object' && !Array.isArray(currentObj)) {
+      for (const k of allowedKeys) {
+        if (currentObj[k] !== undefined) out[k] = currentObj[k];
+      }
+    }
+    if (incomingObj && typeof incomingObj === 'object' && !Array.isArray(incomingObj)) {
+      for (const k of allowedKeys) {
+        if (incomingObj[k] !== undefined) out[k] = incomingObj[k];
+      }
+    }
+    return out;
+  }
+
   let state = {
     enabled: failClosed ? false : initCfg.enabled !== false,
     translateThinking: resolveBooleanOption(initCfg.translateThinking, true),
     showThinking: resolveBooleanOption(initCfg.showThinking, true),
     translateStaticUi: resolveBooleanOption(initCfg.translateStaticUi, true),
     provider: failClosed ? null : resolvedInitialProvider,
-    llmConfig: {
-      ...defaultLlmConfig,
-      ...(initCfg.llmConfig && typeof initCfg.llmConfig === 'object' ? initCfg.llmConfig : {}),
-    },
-    cloudApiConfig: {
-      ...defaultCloudApiConfig,
-      ...(initCfg.cloudApiConfig && typeof initCfg.cloudApiConfig === 'object' ? initCfg.cloudApiConfig : {}),
-    },
+    llmConfig: pickKnownConfigFields(defaultLlmConfig, null, initCfg.llmConfig, LLM_CONFIG_KEYS),
+    cloudApiConfig: pickKnownConfigFields(defaultCloudApiConfig, null, initCfg.cloudApiConfig, CLOUD_API_CONFIG_KEYS),
     customProviders: Array.isArray(initCfg.customProviders) ? initCfg.customProviders.slice() : [],
   };
 
@@ -710,14 +724,8 @@ function createTranslatorRuntime({
       translateThinking: resolveBooleanOption(data.translateThinking, true),
       showThinking: resolveBooleanOption(data.showThinking, true),
       translateStaticUi: resolveBooleanOption(data.translateStaticUi, true),
-      llmConfig: {
-        ...defaultLlmConfig,
-        ...(data.llmConfig && typeof data.llmConfig === 'object' ? data.llmConfig : {}),
-      },
-      cloudApiConfig: {
-        ...defaultCloudApiConfig,
-        ...(data.cloudApiConfig && typeof data.cloudApiConfig === 'object' ? data.cloudApiConfig : {}),
-      },
+      llmConfig: pickKnownConfigFields(defaultLlmConfig, null, data.llmConfig, LLM_CONFIG_KEYS),
+      cloudApiConfig: pickKnownConfigFields(defaultCloudApiConfig, null, data.cloudApiConfig, CLOUD_API_CONFIG_KEYS),
       customProviders: Array.isArray(data.customProviders) ? data.customProviders : [],
       provider: rawProv,
     });
@@ -826,11 +834,16 @@ function createTranslatorRuntime({
     if (typeof next.translateStaticUi === 'boolean') {
       state.translateStaticUi = next.translateStaticUi;
     }
-    if (next.llmConfig && typeof next.llmConfig === 'object') {
-      state.llmConfig = { ...state.llmConfig, ...next.llmConfig };
+    if (next.llmConfig && typeof next.llmConfig === 'object' && !Array.isArray(next.llmConfig)) {
+      state.llmConfig = pickKnownConfigFields(defaultLlmConfig, state.llmConfig, next.llmConfig, LLM_CONFIG_KEYS);
     }
-    if (next.cloudApiConfig && typeof next.cloudApiConfig === 'object') {
-      state.cloudApiConfig = { ...state.cloudApiConfig, ...next.cloudApiConfig };
+    if (next.cloudApiConfig && typeof next.cloudApiConfig === 'object' && !Array.isArray(next.cloudApiConfig)) {
+      state.cloudApiConfig = pickKnownConfigFields(
+        defaultCloudApiConfig,
+        state.cloudApiConfig,
+        next.cloudApiConfig,
+        CLOUD_API_CONFIG_KEYS
+      );
     }
     const nextLlmSig = getConfigSig(state.llmConfig);
     const nextCloudSig = getCloudSig(state.cloudApiConfig);
@@ -1010,13 +1023,26 @@ function createTranslatorRuntime({
       };
     }
 
+    if (patch.llmConfig !== undefined && (!patch.llmConfig || typeof patch.llmConfig !== 'object' || Array.isArray(patch.llmConfig))) {
+      return { ok: false, persisted: false, reason: 'INVALID_LLM_CONFIG', status: getStatus() };
+    }
+    if (
+      patch.cloudApiConfig !== undefined &&
+      (!patch.cloudApiConfig || typeof patch.cloudApiConfig !== 'object' || Array.isArray(patch.cloudApiConfig))
+    ) {
+      return { ok: false, persisted: false, reason: 'INVALID_CLOUD_API_CONFIG', status: getStatus() };
+    }
+    if (patch.customProviders !== undefined && !Array.isArray(patch.customProviders)) {
+      return { ok: false, persisted: false, reason: 'INVALID_CUSTOM_PROVIDERS_LIST', status: getStatus() };
+    }
+
     const nextLlmConfig =
-      patch.llmConfig && typeof patch.llmConfig === 'object' && !Array.isArray(patch.llmConfig)
+      patch.llmConfig !== undefined
         ? { ...defaultLlmConfig, ...state.llmConfig, ...patch.llmConfig }
         : { ...defaultLlmConfig, ...state.llmConfig };
 
     const nextCloudApiConfig =
-      patch.cloudApiConfig && typeof patch.cloudApiConfig === 'object' && !Array.isArray(patch.cloudApiConfig)
+      patch.cloudApiConfig !== undefined
         ? { ...defaultCloudApiConfig, ...state.cloudApiConfig, ...patch.cloudApiConfig }
         : { ...defaultCloudApiConfig, ...state.cloudApiConfig };
 

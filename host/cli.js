@@ -33,7 +33,7 @@ const {
   unregisterAddonManifest,
 } = require('./addon-registry');
 
-const PKG_VERSION = require('../package.json').version || '3.10.5';
+const PKG_VERSION = require('../package.json').version || '3.10.6';
 const MIN_REQUIRED_HOST_VERSION = '3.9.3';
 const HOST_INSTALL_HINT =
   'Install/upgrade Extenra (>= v3.9.3) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
@@ -51,7 +51,13 @@ function evaluateHostCompatibility(loaderScriptPath, minVersion = MIN_REQUIRED_H
 function buildStatusReport(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROFILE) {
   const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
-  const manifest = readRegisteredManifest(p.MANIFEST_PATH);
+  let manifest = null;
+  let manifestReadError = null;
+  try {
+    manifest = readRegisteredManifest(p.MANIFEST_PATH);
+  } catch (err) {
+    manifestReadError = err && err.message ? err.message : 'ERR_MANIFEST_UNREADABLE';
+  }
   const { addonHostInstalled, addonHostVersion, addonHostCompatible } = evaluateHostCompatibility(
     p.LOADER_SCRIPT_PATH,
     (manifest && manifest.compatibility && manifest.compatibility.minHostVersion) || MIN_REQUIRED_HOST_VERSION
@@ -62,7 +68,7 @@ function buildStatusReport(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROF
         hostVersion: addonHostVersion,
         checkFilesExist: true,
       })
-    : { ok: false, reason: 'MANIFEST_NOT_FOUND' };
+    : { ok: false, reason: manifestReadError || 'MANIFEST_NOT_FOUND' };
 
   let settings = null;
   let settingsCorrupted = false;
