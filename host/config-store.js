@@ -25,6 +25,12 @@ const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../src/adapter
 const { resolveKnownCloudPresetId, validateCloudApiConfig } = require('../src/adapters/translators/cloud-api');
 const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../src/adapters/translators/endpoint-validator');
 const { validateCustomProviderSpec } = require('../src/adapters/translators/custom-provider');
+const {
+  SECRET_HEADER_RE,
+  SECRET_QUERY_RE,
+  findForbiddenSecretKey,
+  findForbiddenSecretKeyDeep,
+} = require('../src/core/secret-redactor');
 
 const activeLockReleases = new Map();
 
@@ -253,44 +259,19 @@ function normalizeProviderId(raw) {
   throw new Error(`Invalid provider id: ${raw}`);
 }
 
-const SECRET_HEADER_RE =
-  /^(?:authorization|proxy-authorization|x-api-key|api-key|x-goog-api-key|x-auth-token|x-access-token|x-secret|cookie)$/i;
-const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
-const FORBIDDEN_SECRET_FIELDS = new Set([
-  'apikey',
-  'api_key',
-  'key',
-  'secret',
-  'token',
-  'accesstoken',
-  'access_token',
-  'authorization',
-  'password',
-]);
 
 function assertNoForbiddenSecretFields(obj, errorPrefix) {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
-  for (const k of Object.keys(obj)) {
-    if (FORBIDDEN_SECRET_FIELDS.has(String(k).toLowerCase())) {
-      throw new Error(`${errorPrefix}:${k}`);
-    }
+  const hit = findForbiddenSecretKey(obj);
+  if (hit) {
+    throw new Error(`${errorPrefix}:${hit}`);
   }
 }
 
-function assertNoForbiddenSecretFieldsDeep(value, errorPrefix, depth = 0) {
-  if (depth > 16 || !value || typeof value !== 'object') return;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i += 1) {
-      assertNoForbiddenSecretFieldsDeep(value[i], errorPrefix, depth + 1);
-    }
-    return;
-  }
-  for (const k of Object.keys(value)) {
-    if (FORBIDDEN_SECRET_FIELDS.has(String(k).toLowerCase())) {
-      throw new Error(`${errorPrefix}:${k}`);
-    }
-    assertNoForbiddenSecretFieldsDeep(value[k], errorPrefix, depth + 1);
+function assertNoForbiddenSecretFieldsDeep(value, errorPrefix) {
+  const hit = findForbiddenSecretKeyDeep(value);
+  if (hit) {
+    throw new Error(`${errorPrefix}:${hit}`);
   }
 }
 

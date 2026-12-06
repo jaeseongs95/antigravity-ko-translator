@@ -30,7 +30,7 @@ const {
 const { createDefaultProviderBundle } = require('./adapters/translators/default-providers');
 const { createUserscriptFetch } = require('./adapters/translators/gm-fetch');
 
-const PLUGIN_VERSION = '3.10.5';
+const PLUGIN_VERSION = '3.10.6';
 
 function createKoTranslator(options = {}) {
   const adaptedHostCap = createHostCapabilityAdapter(options.hostCapability || null);
