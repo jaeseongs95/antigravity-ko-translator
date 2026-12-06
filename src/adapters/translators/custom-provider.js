@@ -11,11 +11,13 @@ const {
   normalizeLlmTranslationInput,
   isValidLlmTranslationCandidate,
 } = require('./llm-batch-protocol');
+const {
+  FORBIDDEN_SECRET_KEY_SET,
+  SECRET_HEADER_RE,
+  SECRET_QUERY_RE,
+} = require('../../core/secret-redactor');
 
 const HEADER_NAME_REGEX = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-const SECRET_HEADER_RE =
-  /^(?:authorization|proxy-authorization|x-api-key|api-key|x-goog-api-key|x-auth-token|x-access-token|x-secret|cookie)$/i;
-const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
 const FORBIDDEN_HEADER_NAMES = new Set([
   '__proto__',
   'prototype',
@@ -81,18 +83,6 @@ function sanitizeHeaders(rawHeaders) {
   return Object.freeze(out);
 }
 
-const FORBIDDEN_SECRET_FIELDS = new Set([
-  'apikey',
-  'api_key',
-  'key',
-  'secret',
-  'token',
-  'accesstoken',
-  'access_token',
-  'authorization',
-  'password',
-]);
-
 function sanitizeBodyTemplate(val, depth = 0) {
   if (depth > 16) {
     throw new RangeError('bodyTemplate exceeds maximum nesting depth (16)');
@@ -109,7 +99,7 @@ function sanitizeBodyTemplate(val, depth = 0) {
       if (FORBIDDEN_PATH_SEGMENTS.has(k)) {
         continue;
       }
-      if (FORBIDDEN_SECRET_FIELDS.has(String(k).toLowerCase())) {
+      if (FORBIDDEN_SECRET_KEY_SET.has(String(k).toLowerCase())) {
         throw new RangeError(`FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY:${k}`);
       }
       clone[k] = sanitizeBodyTemplate(v, depth + 1);
@@ -181,7 +171,7 @@ function validateCustomProviderSpec(
     throw new TypeError('CustomProviderSpec must be an object');
   }
   for (const k of Object.keys(rawSpec)) {
-    if (FORBIDDEN_SECRET_FIELDS.has(String(k).toLowerCase())) {
+    if (FORBIDDEN_SECRET_KEY_SET.has(String(k).toLowerCase())) {
       throw new RangeError(`FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER:${k}`);
     }
   }

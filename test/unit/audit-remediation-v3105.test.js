@@ -566,25 +566,84 @@ test('host/config-store and host/cli eliminate existsSync and reject NTFS juncti
   }
 });
 
-test('docs/reference/configuration.md documents all validation error codes and bodyTemplate secret prohibition 1:1', () => {
-  const cfgDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'reference', 'configuration.md'), 'utf8');
-  const requiredCodes = [
-    'ERR_SETTINGS_SYMLINK_FORBIDDEN',
-    'FORBIDDEN_SECRET_FIELD_IN_SETTINGS',
-    'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG',
-    'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG',
-    'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER',
-    'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY',
-    'INVALID_LLM_BASE_URL',
-    'INVALID_LLM_MODEL',
-    'INVALID_TIMEOUT_MS',
-    'INVALID_CLOUD_API_PRESET',
-    'INVALID_CLOUD_API_BASE_URL',
-    'INVALID_CLOUD_API_MODEL',
-    'INVALID_CLOUD_API_TIMEOUT_MS',
-  ];
-  for (const code of requiredCodes) {
-    assert.equal(cfgDoc.includes(`\`${code}\``), true, `docs/reference/configuration.md missing error code: ${code}`);
+function extractSourceSlice(src, startMarker, endMarker) {
+  const start = src.indexOf(startMarker);
+  assert.ok(start >= 0, `Missing start marker in source: ${startMarker}`);
+  const end = endMarker ? src.indexOf(endMarker, start) : src.length;
+  assert.ok(end > start, `Missing end marker in source: ${endMarker}`);
+  return src.slice(start, end);
+}
+
+function collectErrorCodesFromSourceText(text) {
+  const out = new Set();
+  const re = /['"`]((?:ERR_|INVALID_|FORBIDDEN_|SETTINGS_|UNSUPPORTED_|TOO_MANY_|DUPLICATE_)[A-Z0-9_]+)(?::|['"`]|\$\{)/g;
+  for (const m of text.matchAll(re)) {
+    const code = m[1];
+    if (code.endsWith('_')) continue;
+    out.add(code);
   }
+  return out;
+}
+
+function collectAllSettingsValidationErrorCodesFromSource() {
+  const configStoreSrc = fs.readFileSync(path.join(REPO_ROOT, 'host', 'config-store.js'), 'utf8');
+  const fsSafetySrc = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'fs-safety.js'), 'utf8');
+  const backupSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'adapters', 'antigravity', 'settings-backup.js'), 'utf8');
+  const adapterSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'adapters', 'antigravity', 'host-capability-adapter.js'), 'utf8');
+  const cloudSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'adapters', 'translators', 'cloud-api.js'), 'utf8');
+  const customSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'adapters', 'translators', 'custom-provider.js'), 'utf8');
+
+  const codes = new Set();
+  for (const c of collectErrorCodesFromSourceText(configStoreSrc)) codes.add(c);
+
+  const fsUsedSlice = extractSourceSlice(fsSafetySrc, 'function assertSafePathSegments', 'function assertSafeOutputFilePath');
+  for (const c of collectErrorCodesFromSourceText(fsUsedSlice)) {
+    if (c === 'ERR_RELEASE_MISSING_DIR') continue;
+    codes.add(c.replace(/^ERR_RELEASE_/, 'ERR_SETTINGS_'));
+  }
+
+  for (const c of collectErrorCodesFromSourceText(backupSrc)) codes.add(c);
+
+  const adapterValSlice = extractSourceSlice(adapterSrc, 'function resolveStrictLlmApiFormat', 'function sanitizeStoredSettings');
+  const bridgeStart = adapterSrc.indexOf('function createV3StorageSettingsBridge');
+  const bridgeEnd = adapterSrc.indexOf('\nfunction ', bridgeStart + 10);
+  const adapterBridgeSlice = adapterSrc.slice(bridgeStart, bridgeEnd);
+  for (const c of collectErrorCodesFromSourceText(`${adapterValSlice}\n${adapterBridgeSlice}`)) {
+    if (c === 'ERR_STORAGE_CONFLICT') continue;
+    codes.add(c);
+  }
+
+  const cloudValSlice = extractSourceSlice(cloudSrc, 'function validateCloudApiConfig', 'function buildCloudApiUrl');
+  for (const c of collectErrorCodesFromSourceText(cloudValSlice)) codes.add(c);
+
+  const customValSlice = extractSourceSlice(customSrc, 'function sanitizeBodyTemplate', 'function createCustomProviderAdapter');
+  for (const c of collectErrorCodesFromSourceText(customValSlice)) codes.add(c);
+
+  return codes;
+}
+
+function parseErrorCodeTableFromConfigDoc(cfgDoc) {
+  const sectionIdx = cfgDoc.indexOf('## 검증 및 저장소 오류 코드');
+  assert.ok(sectionIdx >= 0, 'docs/reference/configuration.md missing "## 검증 및 저장소 오류 코드" section');
+  const section = cfgDoc.slice(sectionIdx);
+  const docCodes = new Set();
+  for (const line of section.split(/\r?\n/)) {
+    const m = /^\|\s*`([A-Z][A-Z0-9_]+)`\s*\|/.exec(line.trim());
+    if (m) docCodes.add(m[1]);
+  }
+  return docCodes;
+}
+
+test('docs/reference/configuration.md documents all validation error codes and bodyTemplate secret prohibition 1:1 (bidirectional)', () => {
+  const cfgDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'reference', 'configuration.md'), 'utf8');
+  const sourceCodes = collectAllSettingsValidationErrorCodesFromSource();
+  const docCodes = parseErrorCodeTableFromConfigDoc(cfgDoc);
+
+  const missingInDoc = [...sourceCodes].filter((c) => !docCodes.has(c)).sort();
+  const extraInDoc = [...docCodes].filter((c) => !sourceCodes.has(c)).sort();
+
+  assert.deepEqual(missingInDoc, [], `Error codes emitted by source but missing in docs/reference/configuration.md: ${missingInDoc.join(', ')}`);
+  assert.deepEqual(extraInDoc, [], `Error codes documented in docs/reference/configuration.md but not emitted by source: ${extraInDoc.join(', ')}`);
+  assert.ok(sourceCodes.size >= 40, `Expected full auto-extracted error code set, got ${sourceCodes.size}`);
   assert.match(cfgDoc, /bodyTemplate.*평문 비밀 필드/, 'docs/reference/configuration.md must document bodyTemplate secret prohibition');
 });

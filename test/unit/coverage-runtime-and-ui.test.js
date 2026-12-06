@@ -570,12 +570,15 @@ test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/e
   const bad2 = await adapted.saveSettings([]);
   assert.equal(bad2.ok, false);
 
-  // saveSettings sanitizes forbidden keys, functions, deep objects, invalid llmConfig & cloudApiConfig
+  // Prototype-pollution keys, secret queries, invalid llmConfig & cloudApiConfig are Fail-Closed rejected by saveSettings
   let deep = { leaf: 1 };
   for (let i = 0; i < 12; i += 1) deep = { child: deep };
   const payload = JSON.parse('{"__proto__":{"polluted":true},"enabled":true}');
   payload.extraFn = () => {};
   payload.deepObj = deep;
+  assert.equal((await adapted.saveSettings(payload)).reason, 'ERR_UNSAFE_JSON_PROTO_KEY');
+  assert.equal(({}).polluted, undefined);
+
   // Plaintext secrets in cloudApiConfig and blank llmConfig.model are Fail-Closed rejected by saveSettings
   const rejectedSecret = await adapted.saveSettings({
     cloudApiConfig: { preset: 'openai', apiKey: 'sk-leaked', secret: 'no' },
@@ -588,35 +591,86 @@ test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/e
   assert.equal(rejectedBlankModel.ok, false);
   assert.equal(rejectedBlankModel.reason, 'INVALID_LLM_MODEL');
 
-  // Non-secret deep object + invalid URL/apiFormat/timeoutMs sanitizes cleanly and strips __proto__
-  payload.llmConfig = {
+  // Secret query baseUrl, unsupported apiFormat, out-of-range timeoutMs, and non-HTTPS cloud URL are rejected fail-closed on write
+  assert.equal(
+    (await adapted.saveSettings({ llmConfig: { baseUrl: 'http://127.0.0.1:11434/?api_key=secret' } })).reason,
+    'FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL'
+  );
+  assert.equal(
+    (await adapted.saveSettings({ llmConfig: { apiFormat: 'unsupported-format' } })).reason,
+    'INVALID_API_FORMAT'
+  );
+  assert.equal(
+    (await adapted.saveSettings({ llmConfig: { timeoutMs: 50 } })).reason,
+    'INVALID_TIMEOUT_MS'
+  );
+  assert.equal(
+    (await adapted.saveSettings({ cloudApiConfig: { preset: 'openai', baseUrl: 'http://evil.invalid/v1' } })).reason,
+    'INVALID_CLOUD_API_BASE_URL'
+  );
+  assert.equal(
+    (await adapted.saveSettings({ cloudApiConfig: { preset: 'openai', baseUrl: 'http://127.0.0.1:11434/v1' } })).reason,
+    'ERR_CLOUD_API_HTTPS_REQUIRED'
+  );
+  assert.equal(
+    (await adapted.saveSettings({ llmConfig: { baseUrl: 'http://169.254.169.254/latest', allowRemoteHttps: true } })).reason,
+    'INVALID_LLM_BASE_URL'
+  );
+
+  // Valid write strips unknown top-level non-secret keys and publishes exactly one new revision
+  const resValidSave = await adapted.saveSettings({
+    enabled: true,
+    extraFn: () => {},
+    deepObj: deep,
+    llmConfig: {
+      baseUrl: 'http://127.0.0.1:11434',
+      apiFormat: 'ollama',
+      timeoutMs: 15000,
+      model: 'gemma3:4b',
+      allowRemoteHttps: false,
+    },
+    cloudApiConfig: {
+      preset: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+    },
+  });
+  assert.equal(resValidSave.ok, true);
+  assert.equal(resValidSave.snapshot.data.llmConfig.baseUrl, 'http://127.0.0.1:11434');
+  assert.equal(resValidSave.snapshot.data.llmConfig.apiFormat, 'ollama');
+  assert.equal(resValidSave.snapshot.data.llmConfig.allowRemoteHttps, false);
+  assert.equal(resValidSave.snapshot.data.llmConfig.model, 'gemma3:4b');
+  assert.equal(resValidSave.snapshot.data.cloudApiConfig.preset, 'openai');
+  assert.equal(seenRevs.length, revCountBeforeSave + 1, 'saveSettings must publish exactly one new revision');
+
+  // External storage read (onDidChange) still sanitizes pre-existing tampered/corrupted stored objects gracefully
+  const tamperedStored = JSON.parse('{"__proto__":{"polluted":true},"enabled":true}');
+  tamperedStored.extraFn = () => {};
+  tamperedStored.deepObj = deep;
+  tamperedStored.llmConfig = {
     baseUrl: 'http://127.0.0.1:11434/?api_key=secret',
     apiFormat: 'unsupported-format',
     timeoutMs: 50,
     model: 'gemma3:4b',
     allowRemoteHttps: true,
   };
-  payload.cloudApiConfig = {
+  tamperedStored.cloudApiConfig = {
     preset: 'openai',
     baseUrl: 'http://evil.invalid/v1',
+    apiKey: 'sk-tampered',
   };
-  const resSanitized = await adapted.saveSettings(payload);
-  assert.equal(resSanitized.ok, true);
-  assert.equal(resSanitized.snapshot.data.llmConfig.baseUrl, 'http://127.0.0.1:11434');
-  assert.equal(resSanitized.snapshot.data.llmConfig.apiFormat, 'ollama');
-  assert.equal(resSanitized.snapshot.data.llmConfig.allowRemoteHttps, false);
-  assert.equal(resSanitized.snapshot.data.llmConfig.model, 'gemma3:4b');
-  assert.equal(resSanitized.snapshot.data.cloudApiConfig.preset, 'openai');
+  didChangeCb({ key: V3_SETTINGS_STORAGE_KEY, newValue: tamperedStored });
+  assert.equal(adapted.getSettings().data.llmConfig.baseUrl, 'http://127.0.0.1:11434');
+  assert.equal(adapted.getSettings().data.llmConfig.apiFormat, 'ollama');
+  assert.equal(adapted.getSettings().data.llmConfig.allowRemoteHttps, false);
+  assert.equal(adapted.getSettings().data.cloudApiConfig.preset, 'openai');
   assert.equal(({}).polluted, undefined);
-  assert.equal(seenRevs.length, revCountBeforeSave + 1, 'saveSettings must publish exactly one new revision');
 
-  // Invalid URL in llmConfig triggers catch reset
-  const resBadUrl = await adapted.saveSettings({
-    llmConfig: { baseUrl: 'http://169.254.169.254/latest', allowRemoteHttps: true },
+  didChangeCb({
+    key: V3_SETTINGS_STORAGE_KEY,
+    newValue: { llmConfig: { baseUrl: 'http://169.254.169.254/latest', allowRemoteHttps: true } },
   });
-  assert.equal(resBadUrl.ok, true);
-  assert.equal(resBadUrl.snapshot.data.llmConfig.baseUrl, 'http://127.0.0.1:11434');
-  assert.equal(resBadUrl.snapshot.data.llmConfig.allowRemoteHttps, false);
+  assert.equal(adapted.getSettings().data.llmConfig.baseUrl, 'http://127.0.0.1:11434');
+  assert.equal(adapted.getSettings().data.llmConfig.allowRemoteHttps, false);
 
   // storage.set rejection returns ok: false with reason / default reason
   setShouldFail = true;

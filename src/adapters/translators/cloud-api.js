@@ -16,7 +16,7 @@ const {
   stripTrailingSlashes,
   validateTranslationEndpointUrl,
 } = require('./endpoint-validator');
-const { redactSensitiveText } = require('../../core/secret-redactor');
+const { SECRET_QUERY_RE, redactSensitiveText } = require('../../core/secret-redactor');
 const { createLinkedAbort } = require('./google-translate');
 const {
   LLM_SYSTEM_PROMPT,
@@ -27,7 +27,6 @@ const {
   executeLlmBatchTranslation,
 } = require('./llm-batch-protocol');
 
-const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
 const SAFE_MODEL_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,127}$/;
 const LEGACY_OPENAI_TEMP_MODEL_RE = /^(?:gpt-3\.5|gpt-4(?:$|o$|o-|[-.])|chatgpt-4o)/i;
 const REASONING_OR_MODERN_OPENAI_MODEL_RE = /^(?:o[1-9](?:$|-|\.)|gpt-(?:[5-9]|\d{2,})(?:$|-|\.)|codex(?:$|-|\.))/i;

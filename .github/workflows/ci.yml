@@ -21,6 +21,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: ko-thought-translator
+          fetch-depth: 0
           persist-credentials: false
       - name: Checkout sibling Extenra host SDK (0-skip SDK & Userscript parity)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -45,3 +46,15 @@ jobs:
       - name: Verify deterministic bundle and run full test suite (0 skipped)
         working-directory: ko-thought-translator
         run: npm test
+      - name: Verify release-note public text security hygiene
+        working-directory: ko-thought-translator
+        run: npm run hygiene:check
+      - name: Verify PR title, body, and commit message security hygiene
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        working-directory: ko-thought-translator
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node ./scripts/check-public-text-hygiene.js --kind pr --env-var PR_TITLE --env-var PR_BODY --commit-range "$PR_BASE_SHA..$PR_HEAD_SHA"
