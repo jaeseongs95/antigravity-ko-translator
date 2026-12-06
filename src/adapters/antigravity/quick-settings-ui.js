@@ -54,7 +54,7 @@ const {
   buildExportableSettingsPayload,
   parseAndValidateImportedSettingsJson,
 } = require('./settings-backup');
-const { SECRET_QUERY_RE } = require('../../core/secret-redactor');
+const { hasForbiddenSecretUrlParam } = require('../../core/secret-redactor');
 
 const STATUSBAR_ADDON_ID = 'ko-translator';
 const QUICK_SETTINGS_MODAL_SLOT_ID = 'ko-translator.quick-settings-modal';
@@ -2810,7 +2810,7 @@ function createQuickSettingsUi({
     function readValidatedLlmInput() {
       const rawUrl = String(urlInput.value || '').trim();
       const allowRemoteHttps = Boolean(remoteChk.checked);
-      if (SECRET_QUERY_RE.test(rawUrl)) {
+      if (hasForbiddenSecretUrlParam(rawUrl)) {
         throw new Error('서버 주소에 비밀 쿼리 파라미터(key/token 등)를 넣을 수 없습니다.');
       }
       const parsedUrl = validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps });

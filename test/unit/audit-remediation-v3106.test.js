@@ -922,6 +922,8 @@ test('I-0121: enqueueBatchGroup outer catch enforces epoch & effectiveId guard (
   const reportedErrors = [];
   let resolveBatch = null;
   let throwOnCacheSet = false;
+  let switchProviderInsideCacheSet = false;
+  let stalePostprocessThrowCount = 0;
 
   const reg = createProviderRegistry();
   reg.registerProvider({
@@ -939,16 +941,21 @@ test('I-0121: enqueueBatchGroup outer catch enforces epoch & effectiveId guard (
     },
   });
 
+  let svc = null;
   const sharedMemCache = new Map();
   const origSet = sharedMemCache.set.bind(sharedMemCache);
   sharedMemCache.set = (k, v) => {
     if (throwOnCacheSet) {
+      if (switchProviderInsideCacheSet && svc) {
+        stalePostprocessThrowCount += 1;
+        svc.syncDesiredProviderFromExternal('custom-not-yet');
+      }
       throw new Error('UNEXPECTED_BATCH_POSTPROCESS_FAILURE');
     }
     return origSet(k, v);
   };
 
-  const svc = createTranslationService({
+  svc = createTranslationService({
     registry: reg,
     defaultProviderId: 'batch-prov',
     sharedMemCache,
@@ -970,18 +977,24 @@ test('I-0121: enqueueBatchGroup outer catch enforces epoch & effectiveId guard (
     assert.equal(reportedErrors[0].providerId, 'batch-prov');
     assert.equal(reportedErrors[0].message, 'UNEXPECTED_BATCH_POSTPROCESS_FAILURE');
 
-    // 2. Stale context: provider changes via unregistered sync before post-process throws -> 0 stale errors reported
+    // 2. Stale context AFTER passing line 689 early-abort check:
+    // resolveBatch runs while still active, enters post-processing (sharedMemCache.set), switches provider
+    // (bumping epoch), and throws into enqueueBatchGroup outer .catch(:730) -> 0 stale errors reported.
     reportedErrors.length = 0;
     resolveBatch = null;
+    switchProviderInsideCacheSet = true;
     const p3 = svc.translateText('Stale batch sentence one before switch.');
     const p4 = svc.translateText('Stale batch sentence two before switch.');
     await new Promise((r) => setTimeout(r, 25));
     assert.ok(resolveBatch);
 
-    // Switch effective provider (without bootstrap) via unregistered sync
-    svc.syncDesiredProviderFromExternal('custom-not-yet');
     resolveBatch(['구 컨텍스트 번역 1', '구 컨텍스트 번역 2']);
     await Promise.all([p3, p4]);
+    assert.equal(
+      stalePostprocessThrowCount,
+      1,
+      'post-processing must pass line 689 and throw into enqueueBatchGroup outer catch under stale epoch'
+    );
     assert.equal(reportedErrors.length, 0, 'stale batch post-process error must report 0 errors after provider switch');
   } finally {
     svc.dispose();

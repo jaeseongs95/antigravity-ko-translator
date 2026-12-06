@@ -1143,10 +1143,6 @@ test('scripts/build: generateBundleSource, buildBundle check/write branches, and
     }
   }
 
-  const origExistsSync = fs.existsSync;
-  const origMkdirSync = fs.mkdirSync;
-  const origWriteFileSync = fs.writeFileSync;
-
   // 1. Empty esbuild output -> throws
   withStubbedBuildModule(
     () => ({ outputFiles: [] }),
@@ -1155,21 +1151,18 @@ test('scripts/build: generateBundleSource, buildBundle check/write branches, and
     }
   );
 
-  // 2. checkOnly: true when dist/renderer.js is reported missing -> throws Missing built bundle
-  withStubbedBuildModule(
-    () => ({ outputFiles: [{ text: 'var bundleCheck = 1;\n' }] }),
-    (mod) => {
-      fs.existsSync = (p) => {
-        if (path.resolve(String(p)) === path.resolve(realDistPath)) return false;
-        return origExistsSync(p);
-      };
-      try {
-        assert.throws(() => mod.buildBundle({ checkOnly: true }), /Missing built bundle: dist\/renderer\.js/);
-      } finally {
-        fs.existsSync = origExistsSync;
+  // 2. checkOnly: true when dist/renderer.js is missing in isolated repoRoot -> throws Missing built bundle
+  withTempDir('ko-cov-build-missing-', (tmpRepo) => {
+    withStubbedBuildModule(
+      () => ({ outputFiles: [{ text: 'var bundleCheck = 1;\n' }] }),
+      (mod) => {
+        assert.throws(
+          () => mod.buildBundle({ checkOnly: true, repoRoot: tmpRepo }),
+          /Missing built bundle: dist\/renderer\.js/
+        );
       }
-    }
-  );
+    );
+  });
 
   // 3. checkOnly: true when dist/renderer.js differs -> throws Stale bundle detected
   withStubbedBuildModule(
@@ -1179,33 +1172,23 @@ test('scripts/build: generateBundleSource, buildBundle check/write branches, and
     }
   );
 
-  // 4. checkOnly: false write branch (intercepted so real dist/renderer.js is NEVER mutated)
-  withStubbedBuildModule(
-    () => ({ outputFiles: [{ text: 'var writtenBundle = 42;\n' }] }),
-    (mod) => {
-      let capturedWrite = null;
-      let capturedMkdir = null;
-      fs.mkdirSync = (dirPath, opts) => {
-        capturedMkdir = { dirPath, opts };
-        return undefined;
-      };
-      fs.writeFileSync = (filePath, content, enc) => {
-        capturedWrite = { filePath, content, enc };
-      };
-      try {
-        const res = mod.buildBundle();
+  // 4. checkOnly: false write branch in isolated repoRoot (real dist/renderer.js is NEVER mutated)
+  withTempDir('ko-cov-build-write-', (tmpRepo) => {
+    withStubbedBuildModule(
+      () => ({ outputFiles: [{ text: 'var writtenBundle = 42;\n' }] }),
+      (mod) => {
+        const res = mod.buildBundle({ checkOnly: false, repoRoot: tmpRepo });
         assert.equal(res.ok, true);
         assert.equal(res.checkOnly, false);
         assert.equal(res.output, OUTPUT_BUNDLE_REL_PATH);
-        assert.equal(path.resolve(capturedWrite.filePath), path.resolve(realDistPath));
-        assert.equal(capturedWrite.content, 'var writtenBundle = 42;\n');
-        assert.equal(capturedMkdir.opts.recursive, true);
-      } finally {
-        fs.mkdirSync = origMkdirSync;
-        fs.writeFileSync = origWriteFileSync;
+        const writtenPath = path.join(tmpRepo, OUTPUT_BUNDLE_REL_PATH);
+        assert.equal(fs.readFileSync(writtenPath, 'utf8'), 'var writtenBundle = 42;\n');
+        const checkOk = mod.buildBundle({ checkOnly: true, repoRoot: tmpRepo });
+        assert.equal(checkOk.ok, true);
+        assert.equal(checkOk.sha256, res.sha256);
       }
-    }
-  );
+    );
+  });
 
   // 5. CLI entrypoint (`require.main === module`): --check success & failure via preload
   const buildScriptPath = path.join(REPO_ROOT, 'scripts', 'build.js');

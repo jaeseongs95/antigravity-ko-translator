@@ -6,16 +6,28 @@
  * - `dist/renderer.js` — self-contained browser IIFE for Isolated World 998 & Remote Web (`AddonManifest.v3`, renderer-only).
  */
 
-const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const esbuild = require('esbuild');
+const {
+  lstatNoFollow,
+  isStrictlyInsideDir,
+  assertSafeLocalPath,
+  assertNoSymlinkAncestors,
+  assertSafeExistingDirectory,
+  ensureSafeDirectorySync,
+  readRegularFileNoSymlink,
+  readRegularFileInsideDir,
+  writeRegularFileNoSymlink,
+} = require('./fs-safety');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const SRC_ROOT = path.join(REPO_ROOT, 'src');
 const ENTRY_FILE = path.join(SRC_ROOT, 'index.js');
 const OUTPUT_BUNDLE_REL_PATH = 'dist/renderer.js';
-const PLUGIN_VERSION = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version || '3.10.6';
+const PLUGIN_VERSION =
+  JSON.parse(readRegularFileNoSymlink(path.join(REPO_ROOT, 'package.json'), { label: 'packageJson' }).toString('utf8'))
+    .version || '3.10.7';
 
 function generateBundleSource(entryAbs = ENTRY_FILE) {
   const result = esbuild.buildSync({
@@ -43,25 +55,38 @@ function generateBundleSource(entryAbs = ENTRY_FILE) {
     throw new Error('esbuild produced no renderer output files');
   }
 
-  const bundleSource = result.outputFiles[0].text.replace(/\r\n/g, '\n');
+  const bundleSource = result.outputFiles[0].text.replaceAll('\r\n', '\n');
   esbuild.transformSync(bundleSource, { loader: 'js', target: 'es2020' });
   return bundleSource;
 }
 
-function writeOrCheckArtifact(relPath, sourceText, checkOnly) {
+function writeOrCheckArtifact(relPath, sourceText, checkOnly, repoRoot = REPO_ROOT) {
+  const safeRepoRoot = assertSafeExistingDirectory(repoRoot, { label: 'repoRoot' });
+  const outPath = assertSafeLocalPath(path.join(safeRepoRoot, relPath), { label: 'bundleOutPath' });
+  if (!isStrictlyInsideDir(safeRepoRoot, outPath)) {
+    throw new Error(`ERR_RELEASE_PATH_OUTSIDE_OUT_DIR:${outPath}`);
+  }
+  const outDir = path.dirname(outPath);
+  const fileName = path.basename(outPath);
   const sha256 = crypto.createHash('sha256').update(sourceText, 'utf8').digest('hex');
-  const outPath = path.join(REPO_ROOT, relPath);
+
   if (checkOnly) {
-    if (!fs.existsSync(outPath)) {
+    assertNoSymlinkAncestors(outPath);
+    const st = lstatNoFollow(outPath);
+    if (!st) {
       throw new Error(`Missing built bundle: ${relPath}`);
     }
-    const existing = fs.readFileSync(outPath, 'utf8').replace(/\r\n/g, '\n');
+    const { content } = readRegularFileInsideDir(outDir, outPath, {
+      label: 'bundleOut',
+      rejectHardlinks: true,
+    });
+    const existing = content.toString('utf8').replaceAll('\r\n', '\n');
     if (existing !== sourceText) {
       throw new Error(`Stale bundle detected at ${relPath}; run "npm run build"`);
     }
   } else {
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, sourceText, 'utf8');
+    const safeOutDir = ensureSafeDirectorySync(outDir, { label: 'bundleOutDir' });
+    writeRegularFileNoSymlink(safeOutDir, fileName, sourceText, 'utf8');
   }
   return {
     output: relPath,
@@ -70,8 +95,13 @@ function writeOrCheckArtifact(relPath, sourceText, checkOnly) {
   };
 }
 
-function buildBundle({ checkOnly = false } = {}) {
-  const rendererInfo = writeOrCheckArtifact(OUTPUT_BUNDLE_REL_PATH, generateBundleSource(), checkOnly);
+function buildBundle({ checkOnly = false, repoRoot = REPO_ROOT, entryAbs = ENTRY_FILE } = {}) {
+  const rendererInfo = writeOrCheckArtifact(
+    OUTPUT_BUNDLE_REL_PATH,
+    generateBundleSource(entryAbs),
+    checkOnly,
+    repoRoot
+  );
   return {
     ok: true,
     checkOnly: Boolean(checkOnly),
@@ -94,6 +124,7 @@ if (require.main === module) {
 
 module.exports = {
   OUTPUT_BUNDLE_REL_PATH,
+  writeOrCheckArtifact,
   generateBundleSource,
   buildBundle,
 };

@@ -18,7 +18,9 @@ const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../tra
 const { validateCustomProviderSpec } = require('../translators/custom-provider');
 const { normalizeProviderId } = require('../../core/provider-registry');
 const {
-  SECRET_QUERY_RE,
+  hasForbiddenSecretUrlParam,
+  hasDangerousProtoKey,
+  findForbiddenSecretHeaderKey,
   findForbiddenSecretKey,
   findForbiddenSecretKeyDeep,
 } = require('../../core/secret-redactor');
@@ -43,13 +45,7 @@ function measureUtf8Bytes(str) {
 }
 
 function hasDangerousJsonKey(value) {
-  if (!value || typeof value !== 'object') return false;
-  if (Array.isArray(value)) return value.some((item) => hasDangerousJsonKey(item));
-  for (const key of Object.keys(value)) {
-    if (DANGEROUS_JSON_KEYS.has(key)) return true;
-    if (hasDangerousJsonKey(value[key])) return true;
-  }
-  return false;
+  return hasDangerousProtoKey(value);
 }
 
 function parseSafeJsonStrict(rawText) {
@@ -97,7 +93,7 @@ function validateImportedLlmConfig(rawLlm) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
   }
   const rawUrl = src.baseUrl === undefined ? DEFAULT_LLM_CONFIG.baseUrl : src.baseUrl.trim();
-  if (SECRET_QUERY_RE.test(rawUrl)) {
+  if (hasForbiddenSecretUrlParam(rawUrl)) {
     throw new Error('FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL');
   }
   const parsedUrl = validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps });
@@ -180,6 +176,13 @@ function validateImportedCustomProviders(rawList) {
     if (item && typeof item === 'object' && !Array.isArray(item)) {
       assertNoForbiddenSecretKeys(item, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER');
       assertNoForbiddenSecretKeysDeep(item.bodyTemplate, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY');
+      if (findForbiddenSecretHeaderKey(item.headers)) {
+        throw new Error('FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS');
+      }
+      const rawEp = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
+      if (hasForbiddenSecretUrlParam(String(rawEp || ''))) {
+        throw new Error('FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS');
+      }
     }
     const spec = validateCustomProviderSpec(item);
     if (seenIds.has(spec.id)) {
@@ -191,13 +194,122 @@ function validateImportedCustomProviders(rawList) {
   return validated;
 }
 
+function sanitizeExportableLlmConfig(rawLlm) {
+  const llm = rawLlm && typeof rawLlm === 'object' && !Array.isArray(rawLlm) ? rawLlm : DEFAULT_LLM_CONFIG;
+  let allowRemoteHttps = llm.allowRemoteHttps === true;
+  let baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
+  if (
+    typeof llm.baseUrl === 'string' &&
+    llm.baseUrl.trim() &&
+    !CONTROL_CHAR_RE.test(llm.baseUrl) &&
+    !hasForbiddenSecretUrlParam(llm.baseUrl)
+  ) {
+    try {
+      const parsed = validateTranslationEndpointUrl(llm.baseUrl.trim(), { allowRemoteHttps });
+      baseUrl = stripTrailingSlashes(parsed.href);
+    } catch (_err) {
+      baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
+      allowRemoteHttps = false;
+    }
+  } else {
+    allowRemoteHttps = false;
+  }
+  const model =
+    typeof llm.model === 'string' &&
+    llm.model.trim() &&
+    !CONTROL_CHAR_RE.test(llm.model) &&
+    llm.model.trim().length <= 128
+      ? llm.model.trim()
+      : DEFAULT_LLM_CONFIG.model;
+  const apiFormat = llm.apiFormat === 'openai' || llm.apiFormat === 'openai-compat' ? 'openai' : 'ollama';
+  const rawTimeout = Number(llm.timeoutMs);
+  const timeoutMs =
+    Number.isFinite(rawTimeout) && rawTimeout >= 1000 && rawTimeout <= 120000
+      ? Math.floor(rawTimeout)
+      : DEFAULT_LLM_CONFIG.timeoutMs;
+  return { baseUrl, model, apiFormat, allowRemoteHttps, timeoutMs };
+}
+
+function sanitizeExportableCloudApiConfig(rawCloud) {
+  const cloud = rawCloud && typeof rawCloud === 'object' && !Array.isArray(rawCloud) ? rawCloud : DEFAULT_CLOUD_API_CONFIG;
+  if (
+    (cloud.baseUrl !== undefined &&
+      (typeof cloud.baseUrl !== 'string' ||
+        CONTROL_CHAR_RE.test(cloud.baseUrl) ||
+        hasForbiddenSecretUrlParam(cloud.baseUrl))) ||
+    (cloud.model !== undefined && (typeof cloud.model !== 'string' || CONTROL_CHAR_RE.test(cloud.model)))
+  ) {
+    return { ...DEFAULT_CLOUD_API_CONFIG };
+  }
+  try {
+    const v = validateCloudApiConfig(
+      {
+        preset: cloud.preset,
+        baseUrl: cloud.baseUrl,
+        model: cloud.model,
+        timeoutMs: cloud.timeoutMs,
+      },
+      { requireModel: false }
+    );
+    return { preset: v.preset, baseUrl: v.baseUrl, model: v.model, timeoutMs: v.timeoutMs };
+  } catch (_err) {
+    return { ...DEFAULT_CLOUD_API_CONFIG };
+  }
+}
+
+function sanitizeExportableCustomProviders(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of rawList.slice(0, 16)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    if (
+      hasDangerousJsonKey(item) ||
+      findForbiddenSecretKey(item) ||
+      findForbiddenSecretKeyDeep(item.bodyTemplate) ||
+      findForbiddenSecretHeaderKey(item.headers)
+    ) {
+      continue;
+    }
+    const rawEp = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
+    if (typeof rawEp !== 'string' || CONTROL_CHAR_RE.test(rawEp) || hasForbiddenSecretUrlParam(rawEp)) {
+      continue;
+    }
+    try {
+      const spec = validateCustomProviderSpec({
+        ...item,
+        endpointUrl: rawEp,
+        allowRemoteHttps: item.allowRemoteHttps === true,
+      });
+      if (seen.has(spec.id)) continue;
+      seen.add(spec.id);
+      out.push({
+        id: spec.id,
+        label: spec.label,
+        endpointUrl: spec.endpointUrl,
+        method: spec.method,
+        headers: { ...spec.headers },
+        bodyTemplate: spec.bodyTemplate,
+        responsePath: spec.responsePath,
+        allowRemoteHttps: spec.allowRemoteHttps,
+        maxConcurrency: spec.maxConcurrency,
+        timeoutMs: spec.timeoutMs,
+      });
+    } catch (_err) {}
+  }
+  return out;
+}
+
 function buildExportableSettingsPayload(configSnapshot) {
   const snap = configSnapshot && typeof configSnapshot === 'object' ? configSnapshot : {};
-  const llm = snap.llmConfig && typeof snap.llmConfig === 'object' ? snap.llmConfig : DEFAULT_LLM_CONFIG;
-  const cloud = snap.cloudApiConfig && typeof snap.cloudApiConfig === 'object' ? snap.cloudApiConfig : DEFAULT_CLOUD_API_CONFIG;
-  const customProviders = Array.isArray(snap.customProviders)
-    ? snap.customProviders.filter((cp) => cp && typeof cp === 'object').map((cp) => ({ ...cp }))
-    : [];
+  const customProviders = sanitizeExportableCustomProviders(snap.customProviders);
+  const customIdSet = new Set(customProviders.map((cp) => cp.id));
+  const rawProv = typeof snap.provider === 'string' && !CONTROL_CHAR_RE.test(snap.provider) ? snap.provider.trim() : '';
+  const normProv = normalizeProviderId(rawProv, PROVIDER_ALIAS_MAP);
+  const provider =
+    normProv && !DANGEROUS_JSON_KEYS.has(normProv) && (BUILTIN_PROVIDER_SET.has(normProv) || customIdSet.has(normProv))
+      ? normProv
+      : DEFAULT_PROVIDER_ID;
 
   return {
     schemaVersion: 1,
@@ -205,20 +317,9 @@ function buildExportableSettingsPayload(configSnapshot) {
     translateThinking: snap.translateThinking !== false,
     showThinking: snap.showThinking !== false,
     translateStaticUi: snap.translateStaticUi !== false,
-    provider: typeof snap.provider === 'string' && snap.provider.trim() ? snap.provider.trim() : DEFAULT_PROVIDER_ID,
-    llmConfig: {
-      baseUrl: typeof llm.baseUrl === 'string' ? llm.baseUrl : DEFAULT_LLM_CONFIG.baseUrl,
-      model: typeof llm.model === 'string' ? llm.model : DEFAULT_LLM_CONFIG.model,
-      apiFormat: llm.apiFormat === 'openai' ? 'openai' : 'ollama',
-      allowRemoteHttps: Boolean(llm.allowRemoteHttps),
-      timeoutMs: Number.isFinite(Number(llm.timeoutMs)) ? Math.floor(Number(llm.timeoutMs)) : DEFAULT_LLM_CONFIG.timeoutMs,
-    },
-    cloudApiConfig: {
-      preset: typeof cloud.preset === 'string' ? cloud.preset : DEFAULT_CLOUD_API_CONFIG.preset,
-      baseUrl: typeof cloud.baseUrl === 'string' ? cloud.baseUrl : DEFAULT_CLOUD_API_CONFIG.baseUrl,
-      model: typeof cloud.model === 'string' ? cloud.model : '',
-      timeoutMs: Number.isFinite(Number(cloud.timeoutMs)) ? Math.floor(Number(cloud.timeoutMs)) : DEFAULT_CLOUD_API_CONFIG.timeoutMs,
-    },
+    provider,
+    llmConfig: sanitizeExportableLlmConfig(snap.llmConfig),
+    cloudApiConfig: sanitizeExportableCloudApiConfig(snap.cloudApiConfig),
     customProviders,
   };
 }
