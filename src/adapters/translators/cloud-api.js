@@ -16,7 +16,7 @@ const {
   stripTrailingSlashes,
   validateTranslationEndpointUrl,
 } = require('./endpoint-validator');
-const { SECRET_QUERY_RE, redactSensitiveText } = require('../../core/secret-redactor');
+const { hasForbiddenSecretUrlParam, redactSensitiveText } = require('../../core/secret-redactor');
 const { createLinkedAbort } = require('./google-translate');
 const {
   LLM_SYSTEM_PROMPT,
@@ -222,7 +222,7 @@ function validateCloudApiConfig(rawCfg = {}, { requireModel = false } = {}) {
 
   const rawUrl =
     typeof src.baseUrl === 'string' && src.baseUrl.trim() ? src.baseUrl.trim() : preset.baseUrl;
-  if (SECRET_QUERY_RE.test(rawUrl)) {
+  if (hasForbiddenSecretUrlParam(rawUrl)) {
     throw new Error('ERR_CLOUD_API_SECRET_QUERY_FORBIDDEN');
   }
   const parsed = validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps: true });

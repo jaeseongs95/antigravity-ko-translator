@@ -22,12 +22,19 @@ const {
   ensureSafeDirectorySync,
 } = require('../scripts/fs-safety');
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../src/adapters/translators/default-providers');
-const { resolveKnownCloudPresetId, validateCloudApiConfig } = require('../src/adapters/translators/cloud-api');
+const {
+  resolveKnownCloudPresetId,
+  normalizeCloudPresetId,
+  validateCloudApiConfig,
+} = require('../src/adapters/translators/cloud-api');
 const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../src/adapters/translators/endpoint-validator');
 const { validateCustomProviderSpec } = require('../src/adapters/translators/custom-provider');
 const {
   SECRET_HEADER_RE,
   SECRET_QUERY_RE,
+  hasForbiddenSecretUrlParam,
+  hasDangerousProtoKey,
+  findForbiddenSecretHeaderKey,
   findForbiddenSecretKey,
   findForbiddenSecretKeyDeep,
 } = require('../src/core/secret-redactor');
@@ -62,13 +69,7 @@ function syncSleepMs(delayMs) {
 }
 
 function hasDangerousJsonKey(value) {
-  if (!value || typeof value !== 'object') return false;
-  if (Array.isArray(value)) return value.some((item) => hasDangerousJsonKey(item));
-  for (const key of Object.keys(value)) {
-    if (DANGEROUS_JSON_KEYS.has(key)) return true;
-    if (hasDangerousJsonKey(value[key])) return true;
-  }
-  return false;
+  return hasDangerousProtoKey(value);
 }
 
 function parseSafeJson(rawText) {
@@ -282,6 +283,10 @@ function sanitizeLlmConfig(raw, existing = DEFAULT_LLM_CONFIG, { strict = false 
     if (strict) throw new Error('INVALID_LLM_CONFIG');
     return base;
   }
+  if (hasDangerousJsonKey(raw)) {
+    if (strict) throw new Error('ERR_UNSAFE_JSON_PROTO_KEY');
+    return base;
+  }
   assertNoForbiddenSecretFields(raw, 'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG');
 
   if (raw.allowRemoteHttps !== undefined && typeof raw.allowRemoteHttps !== 'boolean') {
@@ -298,7 +303,7 @@ function sanitizeLlmConfig(raw, existing = DEFAULT_LLM_CONFIG, { strict = false 
     typeof raw.baseUrl === 'string' && raw.baseUrl.trim() && !CONTROL_CHAR_RE.test(raw.baseUrl)
       ? raw.baseUrl.trim()
       : base.baseUrl;
-  if (SECRET_QUERY_RE.test(rawUrl)) {
+  if (hasForbiddenSecretUrlParam(rawUrl) || SECRET_QUERY_RE.test(rawUrl)) {
     throw new Error('FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL');
   }
   const parsedUrl = validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps });
@@ -356,6 +361,10 @@ function sanitizeCloudApiConfig(raw, existing = DEFAULT_CLOUD_API_CONFIG, { stri
     if (strict) throw new Error('INVALID_CLOUD_API_CONFIG');
     return base;
   }
+  if (hasDangerousJsonKey(raw)) {
+    if (strict) throw new Error('ERR_UNSAFE_JSON_PROTO_KEY');
+    return base;
+  }
   assertNoForbiddenSecretFields(raw, 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG');
   if (strict) {
     if (raw.preset !== undefined && (typeof raw.preset !== 'string' || !resolveKnownCloudPresetId(raw.preset))) {
@@ -378,7 +387,7 @@ function sanitizeCloudApiConfig(raw, existing = DEFAULT_CLOUD_API_CONFIG, { stri
     const presetChanged =
       raw.preset !== undefined &&
       typeof raw.preset === 'string' &&
-      raw.preset.trim().toLowerCase() !== String(base.preset || '').trim().toLowerCase();
+      normalizeCloudPresetId(raw.preset) !== normalizeCloudPresetId(base.preset);
     const merged = {
       ...base,
       ...raw,
@@ -412,23 +421,33 @@ function sanitizeCustomProviders(rawList, { strict = false } = {}) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
         throw new Error('INVALID_CUSTOM_PROVIDER_SPEC');
       }
+      if (hasDangerousJsonKey(item)) {
+        throw new Error('ERR_UNSAFE_JSON_PROTO_KEY');
+      }
       assertNoForbiddenSecretFields(item, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER');
       assertNoForbiddenSecretFieldsDeep(item.bodyTemplate, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY');
       if (item.headers && typeof item.headers === 'object' && !Array.isArray(item.headers)) {
+        const secretHdr = findForbiddenSecretHeaderKey(item.headers);
+        if (secretHdr) {
+          throw new Error(`FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS:${secretHdr}`);
+        }
         for (const k of Object.keys(item.headers)) {
           if (SECRET_HEADER_RE.test(String(k || '').trim())) {
             throw new Error(`FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS:${k}`);
           }
         }
       }
+      if (item.allowRemoteHttps !== undefined && typeof item.allowRemoteHttps !== 'boolean') {
+        throw new Error('INVALID_ALLOW_REMOTE_HTTPS');
+      }
       const rawEndpoint = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
-      if (SECRET_QUERY_RE.test(String(rawEndpoint || ''))) {
+      if (hasForbiddenSecretUrlParam(String(rawEndpoint || '')) || SECRET_QUERY_RE.test(String(rawEndpoint || ''))) {
         throw new Error('FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS');
       }
       const normalizedInput = {
         ...item,
         endpointUrl: rawEndpoint,
-        allowRemoteHttps: Boolean(item.allowRemoteHttps),
+        allowRemoteHttps: item.allowRemoteHttps === true,
       };
       const spec = validateCustomProviderSpec(normalizedInput);
       if (seen.has(spec.id)) {
@@ -497,6 +516,9 @@ function readTranslatorSettings(pathOverrides = null, { strict = false } = {}) {
     }
     if (strict) {
       assertNoForbiddenSecretFields(parsed, 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS');
+      if (parsed.provider !== undefined && (typeof parsed.provider !== 'string' || !parsed.provider.trim())) {
+        throw new Error(`INVALID_PROVIDER_ID:${String(parsed.provider)}`);
+      }
       for (const boolKey of ['enabled', 'translateThinking', 'showThinking', 'translateStaticUi']) {
         if (parsed[boolKey] !== undefined && typeof parsed[boolKey] !== 'boolean') {
           throw new Error(`INVALID_BOOLEAN_SETTING:${boolKey}`);
@@ -534,7 +556,16 @@ function saveTranslatorSettings(patch, pathOverrides = null, { allowCorruptedRec
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new Error('INVALID_SETTINGS_PATCH');
   }
+  if (hasDangerousJsonKey(patch)) {
+    throw new Error('ERR_UNSAFE_JSON_PROTO_KEY');
+  }
   assertNoForbiddenSecretFields(patch, 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS');
+  if (patch.schemaVersion !== undefined && patch.schemaVersion !== 1) {
+    throw new Error(`UNSUPPORTED_SETTINGS_SCHEMA_VERSION:${patch.schemaVersion}`);
+  }
+  if (patch.provider !== undefined && (typeof patch.provider !== 'string' || !patch.provider.trim())) {
+    throw new Error(`INVALID_PROVIDER_ID:${String(patch.provider)}`);
+  }
   const p = { ...resolveHostPaths(process.env), ...(pathOverrides || {}) };
   inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');
   const lockToken = acquireExclusiveLock(p.SETTINGS_LOCK_PATH);
@@ -624,6 +655,7 @@ module.exports = {
   normalizeProviderId,
   sanitizeLlmConfig,
   sanitizeCloudApiConfig,
+  sanitizeCustomProviders,
   isPluginEnabled,
   readTranslatorSettings,
   saveTranslatorSettings,

@@ -2,7 +2,7 @@
 
 [문서 목차](../guide.md)
 
-`package.json`의 npm 스크립트, 명시적 호스트 수명주기 CLI(`scripts/ensure_ko_thought_patch.js` → `host/cli.js`), 재현 가능한 Userscript 빌더(`scripts/build-userscript.js`), 결정적 릴리즈 패키저(`scripts/pack-release.js`)의 정확한 명령 계약입니다.
+`package.json`의 npm 스크립트, 명시적 호스트 수명주기 CLI(`scripts/ensure_ko_thought_patch.js` → `host/cli.js`), 재현 가능한 Userscript 빌더(`scripts/build-userscript.js`), 결정적 릴리즈 패키저(`scripts/pack-release.js`), 공개 텍스트 위생 검사기(`scripts/check-public-text-hygiene.js`)의 정확한 명령 계약입니다.
 
 ## npm 스크립트 (`package.json`)
 
@@ -12,6 +12,7 @@
 | `npm run build:check` | `node ./scripts/build.js --check` | 아니오 | `dist/renderer.js`가 소스와 바이트 단위로 일치하는지 검증 |
 | `npm run build:userscript` | `node ./scripts/build-userscript.js` | 예 | 인접 Extenra를 호출해 `.user.js` 및 `.meta.js` 생성 |
 | `npm run pack:release` | `node ./scripts/pack-release.js` | 예 | 결정적 `.tar.gz`, Userscript 및 `SHA256SUMS.txt` 릴리즈 자산 패키징 |
+| `npm run hygiene:check` | `node ./scripts/check-public-text-hygiene.js --release-notes --public-docs` | 아니오 | 릴리즈 노트 및 공개 마크다운 문서(`README.md`, `SECURITY.md`, `docs/**/*.md`)의 보안 위생·제어문자 검사 |
 | `npm run test:unit` | `node --test test/unit/*.test.js` | 아니오 | 전체 단위·SDK 패리티·정책·Chromium E2E 테스트 실행 |
 | `npm run test:coverage` | `node --test --experimental-test-coverage ...` | 예 (`coverage/`) | 전체 테스트 실행 및 `coverage/lcov.info` 생성 |
 | `npm test` | `node ./scripts/build.js --check && node --test test/unit/*.test.js` | 아니오 | 번들 결정성 검증 및 전체 테스트 스위트 실행 |
@@ -102,3 +103,30 @@ Extenra `v3.9.3+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아
 | `ERR_RELEASE_MISSING_DIR` / `ERR_RELEASE_NON_DIRECTORY` | `1` | 필수 패키징 디렉터리(`dist`, `host`, `scripts`, `skills`) 누락 또는 비디렉터리 |
 | `ERR_RELEASE_SYMLINK_FORBIDDEN` | `1` | 패키징 대상 파일 또는 디렉터리에 심볼릭 링크·정션 포함 |
 | `ERR_RELEASE_UNSAFE_ENTRY_PATH` / `ERR_TAR_PATH_TOO_LONG` | `1` | 아카이브 엔트리 경로가 안전 규격 또는 USTAR 길이 제한 위반 |
+
+## 공개 텍스트 위생 검사기 (`scripts/check-public-text-hygiene.js`)
+
+공개 커밋 메시지, Pull Request 제목·본문, 릴리즈 노트, 공개 마크다운 문서에 내부 감사 식별자, 내부 프로덕션 모듈·심볼·라인 표기, 제어문자, 로컬 워크스테이션 경로, 미완료 검증 표기가 포함되었는지 검사하고 JSON 요약(`{ ok, scanned, violationCount, violations }`)을 출력합니다. 위반이 1건 이상이거나 인자가 잘못되면 종료 코드 `1`을 반환하고, 위반이 `0`건이면 종료 코드 `0`을 반환합니다.
+
+| 플래그 | 필수 | 기본값 | 설명 |
+| --- | :---: | --- | --- |
+| `--release-notes` | 아니오 | *(단독 실행 시 기본 포함)* | `docs/releases/RELEASE_NOTES_v*.md` 전체 검사 |
+| `--public-docs` | 아니오 | *(단독 실행 시 기본 포함)* | `README.md`, `SECURITY.md` 및 `docs/**/*.md` 공개 문서 검사 |
+| `--file <path>` | 아니오 | — | 지정한 로컬 텍스트 파일을 `--kind` 규칙으로 검사(반복 지정 가능) |
+| `--env-var <name>` | 아니오 | — | 지정한 환경변수 문자열 값을 `--kind` 규칙으로 검사(반복 지정 가능) |
+| `--commit-range <range>` | 아니오 | — | `git log <range>` 범위 내 커밋 메시지를 `commit` 규칙으로 검사 |
+| `--before-sha <sha>` | 아니오 | — | `--after-sha`와 함께 지정해 CI `push` 이벤트 커밋 범위 검사(신규 브랜치 0-SHA 포함) |
+| `--after-sha <sha>` | 아니오 | — | `--before-sha`와 함께 지정할 대상 40자리 커밋 SHA |
+| `--kind <kind>` | 아니오 | `release-note` | `--file`·`--env-var`에 적용할 검사 프로필 (`release-note` \| `pr` \| `commit` \| `doc`) |
+
+### 위생 검사기 오류 코드
+
+| 코드 | 종료 | 의미 |
+| --- | :---: | --- |
+| `ERR_INVALID_CLI_ARG` | `1` | 값이 필요한 CLI 플래그의 인자가 누락되었거나 비어 있음 |
+| `ERR_UNKNOWN_CLI_ARG` | `1` | 지원하지 않는 CLI 플래그가 전달됨 |
+| `ERR_INVALID_HYGIENE_KIND` | `1` | `--kind` 값이 허용된 프로필(`release-note`, `pr`, `commit`, `doc`)이 아님 |
+| `ERR_INCOMPLETE_PUSH_SHA_PAIR` | `1` | `--before-sha`와 `--after-sha` 중 하나만 단독 지정됨 |
+| `ERR_INVALID_GIT_RANGE` | `1` | `--commit-range` 인자가 허용된 Git 참조 범위 형식을 위반함 |
+| `ERR_INVALID_COMMIT_SHA` | `1` | `--before-sha` 또는 `--after-sha`가 유효한 40자리 16진수 SHA가 아님 |
+| `ERR_GIT_BINARY_NOT_FOUND` | `1` | 고정된 시스템 경로에서 `git` 실행 파일을 찾지 못함 |

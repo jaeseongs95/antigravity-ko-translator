@@ -77,7 +77,7 @@
 | 증상 / 오류 코드 | 원인 | 해결 방법 |
 | --- | --- | --- |
 | `ERR_CLOUD_API_HTTPS_REQUIRED` | Cloud API URL이 HTTP이거나 루프백·사설 주소임 | 공개 `https://` 엔드포인트 사용 |
-| `ERR_CLOUD_API_HOST_MISMATCH` | 공식 1st-party 프리셋에 비공식 호스트명이 지정됨 | 공식 프리셋 오리진으로 초기화하거나 `openai-compat` 선택 |
+| `ERR_CLOUD_API_PRESET_HOST_MISMATCH` | 공식 1st-party 프리셋에 비공식 호스트명이 지정됨 | 공식 프리셋 오리진으로 초기화하거나 `openai-compat` 선택 |
 | `ERR_NET_HOST_NOT_ALLOWED` | 대상 HTTPS 호스트가 `addon-manifest.v3.json` `httpsHosts` 또는 사용자 승인 목록에 없음 | Extenra에서 해당 호스트를 승인하거나 사전 선언된 제공자 호스트 사용 |
 | `ERR_NET_LOOPBACK_NOT_ALLOWED` | `11434` 외 포트이거나 실행 표면에서 루프백이 허용되지 않음 | 로컬 LLM을 `127.0.0.1:11434`에 바인딩하고 Extenra 루프백 권한 확인 |
 | `FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG` | `ko_translator_settings.json`에 평문 API 키 필드가 기록됨 | JSON에서 평문 키 필드를 제거하고 빠른 설정 모달(`ctx.secrets`)로 저장 |
