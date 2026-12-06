@@ -66,7 +66,7 @@ API 키는 `cloudApiConfig`에 저장되지 않으며, Extenra `ctx.secrets`(`al
 | `label` | string | 아니오 | `id` | 제어 문자 제거, 최대 `80`자 |
 | `endpointUrl` | string | 예 | — | 루프백 HTTP 또는 공개 HTTPS(`allowRemoteHttps: true`); 제어문자 및 비밀 쿼리·프래그먼트 금지 |
 | `method` | string | 아니오 | `"POST"` | 반드시 `"POST"` |
-| `headers` | object | 아니오 | `{}` | 유효한 RFC 헤더명; 인증·홉별·`Content-Type`·`Sec-*`·`Proxy-*` 헤더 금지 |
+| `headers` | object | 아니오 | `{}` | 유효한 RFC 헤더명; 인증·쿠키·정본 비밀 키(`apiKey`, `token`, `password`, `secret` 등)·홉별·`Content-Type`·`Sec-*`·`Proxy-*` 헤더 금지 |
 | `bodyTemplate` | JSON 값 | 예 | — | 최대 중첩 깊이 `16`; 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등) 중첩 포함 금지; `{{text}}`, `{{sourceLang}}`, `{{targetLang}}` 지원 |
 | `responsePath` | string | 예 | — | 비어 있지 않은 점(`.`) 구분 경로; `__proto__`, `prototype`, `constructor` 금지 |
 | `allowRemoteHttps` | boolean | 아니오 | `false` | 공개 HTTPS 엔드포인트 허용 여부 |
@@ -102,7 +102,7 @@ API 키는 `cloudApiConfig`에 저장되지 않으며, Extenra `ctx.secrets`(`al
 | `FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG` | 아니오 | `cloudApiConfig`에 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등 9종)가 포함됨 |
 | `FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER` | 아니오 | `customProviders[]` 항목 최상위에 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등 9종)가 포함됨 |
 | `FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY` | 아니오 | `customProviders[].bodyTemplate` 내부(중첩 객체·배열 포함)에 평문 비밀 필드가 포함됨 |
-| `FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS` | 아니오 | `customProviders[].headers`에 인증·쿠키 헤더가 포함됨 |
+| `FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS` | 아니오 | `customProviders[].headers`에 인증·쿠키 또는 정본 비밀 키 이름 헤더가 포함됨 |
 | `FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS` | 아니오 | `customProviders[].endpointUrl`에 비밀 형태 쿼리·프래그먼트 파라미터가 포함됨 |
 | `FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL` | 아니오 | `llmConfig.baseUrl`에 비밀 형태 쿼리·프래그먼트 파라미터가 포함됨 |
 | `INVALID_LLM_CONFIG` | 아니오 | `llmConfig`가 일반 객체가 아님 |

@@ -6,7 +6,10 @@ const {
   stripTrailingSlashes,
   validateTranslationEndpointUrl,
 } = require('./endpoint-validator');
+const { hasForbiddenSecretUrlParam } = require('../../core/secret-redactor');
 const { createLinkedAbort } = require('./google-translate');
+
+const MODEL_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const {
   LLM_SYSTEM_PROMPT,
   LLM_BATCH_SYSTEM_PROMPT,
@@ -52,10 +55,18 @@ function createLocalLlmAdapter({
   let lastActiveLoopbackOllama = null;
 
   function readValidatedConfig() {
-    const cfg = llmConfigPort.getLlmConfig();
+    const cfg = llmConfigPort.getLlmConfig() || {};
+    if (hasForbiddenSecretUrlParam(String(cfg.baseUrl || ''))) {
+      throw new RangeError('FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL');
+    }
     const parsed = validateTranslationEndpointUrl(cfg.baseUrl, {
-      allowRemoteHttps: Boolean(cfg.allowRemoteHttps),
+      allowRemoteHttps: cfg.allowRemoteHttps === true,
     });
+    if (cfg.model !== undefined && cfg.model !== null) {
+      if (typeof cfg.model !== 'string' || MODEL_CONTROL_CHAR_RE.test(cfg.model) || cfg.model.trim().length > 128) {
+        throw new RangeError('INVALID_LLM_MODEL');
+      }
+    }
     const timeoutRaw = Number(cfg.timeoutMs);
     const timeoutMs = Number.isFinite(timeoutRaw) ? Math.min(120000, Math.max(1000, Math.trunc(timeoutRaw))) : 15000;
     const apiFormat = cfg.apiFormat === 'openai' || cfg.apiFormat === 'openai-compat' ? 'openai' : 'ollama';
@@ -65,7 +76,7 @@ function createLocalLlmAdapter({
       hostname: parsed.hostname,
       model,
       apiFormat,
-      allowRemoteHttps: Boolean(cfg.allowRemoteHttps),
+      allowRemoteHttps: cfg.allowRemoteHttps === true,
       timeoutMs,
     };
   }
@@ -171,7 +182,7 @@ function createLocalLlmAdapter({
     get supportsRemote() {
       try {
         const cfg = llmConfigPort.getLlmConfig();
-        return Boolean(cfg.allowRemoteHttps && isHttpsNonLoopbackEndpoint(cfg.baseUrl));
+        return Boolean(cfg && cfg.allowRemoteHttps === true && isHttpsNonLoopbackEndpoint(cfg.baseUrl));
       } catch (_err) {
         return false;
       }

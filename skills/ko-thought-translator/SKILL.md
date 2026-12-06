@@ -3,7 +3,7 @@ name: ko-thought-translator
 description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v3.9.3+, AddonManifest.v3) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
 ---
 
-# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v3.10.6 · AddonManifest.v3)
+# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v3.10.7 · AddonManifest.v3)
 
 ## 역할 및 안전 경계
 

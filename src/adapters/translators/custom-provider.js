@@ -12,9 +12,10 @@ const {
   isValidLlmTranslationCandidate,
 } = require('./llm-batch-protocol');
 const {
-  FORBIDDEN_SECRET_KEY_SET,
   SECRET_HEADER_RE,
-  SECRET_QUERY_RE,
+  isForbiddenSecretFieldName,
+  isForbiddenSecretHeaderName,
+  hasForbiddenSecretUrlParam,
 } = require('../../core/secret-redactor');
 
 const HEADER_NAME_REGEX = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
@@ -66,9 +67,11 @@ function sanitizeHeaders(rawHeaders) {
       throw new RangeError(`Invalid HTTP header name: "${rawName}"`);
     }
     const lower = name.toLowerCase();
+    if (isForbiddenSecretHeaderName(lower) || SECRET_HEADER_RE.test(lower)) {
+      throw new RangeError(`Forbidden HTTP header name (FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS): "${name}"`);
+    }
     if (
       FORBIDDEN_HEADER_NAMES.has(lower) ||
-      SECRET_HEADER_RE.test(lower) ||
       lower.startsWith('sec-') ||
       lower.startsWith('proxy-')
     ) {
@@ -99,7 +102,7 @@ function sanitizeBodyTemplate(val, depth = 0) {
       if (FORBIDDEN_PATH_SEGMENTS.has(k)) {
         continue;
       }
-      if (FORBIDDEN_SECRET_KEY_SET.has(String(k).toLowerCase())) {
+      if (isForbiddenSecretFieldName(k)) {
         throw new RangeError(`FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY:${k}`);
       }
       clone[k] = sanitizeBodyTemplate(v, depth + 1);
@@ -171,7 +174,7 @@ function validateCustomProviderSpec(
     throw new TypeError('CustomProviderSpec must be an object');
   }
   for (const k of Object.keys(rawSpec)) {
-    if (FORBIDDEN_SECRET_KEY_SET.has(String(k).toLowerCase())) {
+    if (isForbiddenSecretFieldName(k)) {
       throw new RangeError(`FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER:${k}`);
     }
   }
@@ -185,9 +188,14 @@ function validateCustomProviderSpec(
   }
   const id = canonicalId;
   const label = sanitizeLabel(rawSpec.label, id);
-  const allowRemoteHttps = Boolean(rawSpec.allowRemoteHttps);
-  if (SECRET_QUERY_RE.test(String(rawSpec.endpointUrl || ''))) {
-    throw new RangeError('Forbidden secret query parameter in custom provider endpointUrl');
+  if (rawSpec.allowRemoteHttps !== undefined && typeof rawSpec.allowRemoteHttps !== 'boolean') {
+    throw new TypeError('allowRemoteHttps must be a boolean');
+  }
+  const allowRemoteHttps = rawSpec.allowRemoteHttps === true;
+  if (hasForbiddenSecretUrlParam(String(rawSpec.endpointUrl || ''))) {
+    throw new RangeError(
+      'FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS: Forbidden secret query parameter in custom provider endpointUrl'
+    );
   }
   const parsedUrl = validateTranslationEndpointUrl(rawSpec.endpointUrl, { allowRemoteHttps });
   const method = rawSpec.method === undefined ? 'POST' : String(rawSpec.method).toUpperCase();

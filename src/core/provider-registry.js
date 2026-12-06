@@ -57,69 +57,38 @@ function createProviderRegistry({ aliasMap = null } = {}) {
       throw new TypeError(`Translation provider "${normId}" must implement translate(text, ctx)`);
     }
 
-    const record = Object.create(null);
-    Object.defineProperties(record, {
-      id: { value: normId, enumerable: true },
-      label: {
-        enumerable: true,
-        get() {
-          return typeof provider.label === 'string' && provider.label.trim() ? provider.label.trim() : normId;
-        },
+    const record = {
+      id: normId,
+      get label() {
+        return typeof provider.label === 'string' && provider.label.trim() ? provider.label.trim() : normId;
       },
-      description: {
-        enumerable: true,
-        get() {
-          return typeof provider.description === 'string' ? provider.description : '';
-        },
+      get description() {
+        return typeof provider.description === 'string' ? provider.description : '';
       },
-      supportsRemote: {
-        enumerable: true,
-        get() {
-          return provider.supportsRemote === undefined ? false : Boolean(provider.supportsRemote);
-        },
+      get supportsRemote() {
+        return provider.supportsRemote === undefined ? false : Boolean(provider.supportsRemote);
       },
-      maxConcurrency: {
-        enumerable: true,
-        get() {
-          const raw = Number(provider.maxConcurrency);
-          return Number.isFinite(raw) && raw > 0 ? Math.min(8, Math.max(1, Math.trunc(raw))) : 2;
-        },
+      get maxConcurrency() {
+        const raw = Number(provider.maxConcurrency);
+        return Number.isFinite(raw) && raw > 0 ? Math.min(8, Math.max(1, Math.trunc(raw))) : 2;
       },
-      maxBatchItems: {
-        enumerable: true,
-        get() {
-          if (typeof provider.translateBatch !== 'function') return 1;
-          const raw = Number(provider.maxBatchItems);
-          return Number.isFinite(raw) && raw > 0 ? Math.min(20, Math.max(1, Math.trunc(raw))) : 8;
-        },
+      get maxBatchItems() {
+        if (typeof provider.translateBatch !== 'function') return 1;
+        const raw = Number(provider.maxBatchItems);
+        return Number.isFinite(raw) && raw > 0 ? Math.min(20, Math.max(1, Math.trunc(raw))) : 8;
       },
-      maxBatchChars: {
-        enumerable: true,
-        get() {
-          const raw = Number(provider.maxBatchChars);
-          return Number.isFinite(raw) && raw > 0 ? Math.min(12000, Math.max(256, Math.trunc(raw))) : 3000;
-        },
+      get maxBatchChars() {
+        const raw = Number(provider.maxBatchChars);
+        return Number.isFinite(raw) && raw > 0 ? Math.min(12000, Math.max(256, Math.trunc(raw))) : 3000;
       },
-      batchWindowMs: {
-        enumerable: true,
-        get() {
-          const raw = Number(provider.batchWindowMs);
-          return Number.isFinite(raw) && raw >= 0 ? Math.min(250, Math.max(0, Math.trunc(raw))) : 25;
-        },
+      get batchWindowMs() {
+        const raw = Number(provider.batchWindowMs);
+        return Number.isFinite(raw) && raw >= 0 ? Math.min(250, Math.max(0, Math.trunc(raw))) : 25;
       },
-      translate: {
-        enumerable: true,
-        value: (...args) => provider.translate(...args),
-      },
-      translateBatch: {
-        enumerable: true,
-        value: typeof provider.translateBatch === 'function' ? (...args) => provider.translateBatch(...args) : null,
-      },
-      onDeactivate: {
-        enumerable: true,
-        value: typeof provider.onDeactivate === 'function' ? () => provider.onDeactivate() : null,
-      },
-    });
+      translate: (...args) => provider.translate(...args),
+      translateBatch: typeof provider.translateBatch === 'function' ? (...args) => provider.translateBatch(...args) : null,
+      onDeactivate: typeof provider.onDeactivate === 'function' ? () => provider.onDeactivate() : null,
+    };
 
     providers[normId] = Object.freeze(record);
     notify({ type: 'register', id: normId, provider: providers[normId] });

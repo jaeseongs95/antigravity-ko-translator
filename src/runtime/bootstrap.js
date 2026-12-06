@@ -85,7 +85,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.10.6',
+  version = '3.10.7',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -380,25 +380,34 @@ function createTranslatorRuntime({
 
   function syncDeclarativeCustomProviders(hostList) {
     customProviderError = null;
-    if (typeof providerBundle.createCustomProvider !== 'function') return;
+    const validDeclarativeSpecs = [];
+    if (typeof providerBundle.createCustomProvider !== 'function') {
+      return validDeclarativeSpecs;
+    }
     const nextIds = new Set();
     const mergedById = new Map();
     for (const [id, spec] of imperativeCustomProviders.entries()) {
-      mergedById.set(id, spec);
+      mergedById.set(id, { spec, isImperative: true });
     }
     for (const spec of Array.isArray(hostList) ? hostList : []) {
       if (spec && typeof spec === 'object' && spec.id) {
-        mergedById.set(String(spec.id).trim().toLowerCase(), spec);
+        mergedById.set(String(spec.id).trim().toLowerCase(), { spec, isImperative: false });
+      } else if (spec !== undefined) {
+        customProviderError = 'custom-provider(invalid): CustomProviderSpec must have a valid id';
       }
     }
-    for (const spec of mergedById.values()) {
+    for (const { spec, isImperative } of mergedById.values()) {
       try {
         assertCustomProviderIdAllowed(spec.id);
         const provider = providerBundle.createCustomProvider(spec, { fetchFn: effectiveFetch });
         const canonicalId = assertCustomProviderIdAllowed(provider && provider.id);
+        const cleanSpec = provider.spec ? { ...provider.spec } : { ...spec, id: canonicalId };
         providerRegistry.registerProvider(provider);
-        customProviderSpecFingerprints.set(canonicalId, buildCustomProviderFingerprint(provider.spec || spec));
+        customProviderSpecFingerprints.set(canonicalId, buildCustomProviderFingerprint(cleanSpec));
         nextIds.add(canonicalId);
+        if (!isImperative) {
+          validDeclarativeSpecs.push(cleanSpec);
+        }
       } catch (err) {
         customProviderError = `custom-provider(${spec.id}): ${err && err.message ? err.message : String(err)}`;
       }
@@ -415,8 +424,11 @@ function createTranslatorRuntime({
     for (const id of nextIds) {
       registeredDeclarativeIds.add(id);
     }
+    return validDeclarativeSpecs;
   }
-  syncDeclarativeCustomProviders(state.customProviders);
+  if (typeof providerBundle.createCustomProvider === 'function') {
+    state.customProviders = syncDeclarativeCustomProviders(state.customProviders);
+  }
 
   translationService = createTranslationService({
     registry: providerRegistry,
@@ -858,8 +870,10 @@ function createTranslatorRuntime({
     let customProvidersChanged = false;
     if (Array.isArray(next.customProviders)) {
       customProvidersChanged = true;
-      state.customProviders = next.customProviders;
-      syncDeclarativeCustomProviders(state.customProviders);
+      state.customProviders =
+        typeof providerBundle.createCustomProvider === 'function'
+          ? syncDeclarativeCustomProviders(next.customProviders)
+          : next.customProviders;
       if (state.provider && !providerRegistry.hasProvider(state.provider)) {
         translationService.syncDesiredProviderFromExternal(state.provider);
       }

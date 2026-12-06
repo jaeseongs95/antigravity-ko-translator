@@ -4,10 +4,11 @@
 /**
  * Automated Public-Text Security & Publishing Hygiene Checker.
  *
- * Scans public commit messages, Pull Request titles/bodies, and release notes
- * to block disclosure of internal audit/tracking IDs, vulnerable internal file/line/
- * function identifiers, bypass/exploit syntax, local workstation paths, internal URLs,
- * control characters, and unfinished PR verification placeholders.
+ * Scans public commit messages, Pull Request titles/bodies, release notes, and
+ * public markdown documentation to block disclosure of internal audit/tracking IDs,
+ * vulnerable internal file/line/function identifiers, bypass/exploit syntax,
+ * local workstation paths, internal URLs, control characters, and unfinished PR
+ * verification placeholders.
  */
 
 const fs = require('node:fs');
@@ -17,6 +18,11 @@ const { lstatNoFollow, readRegularFileNoSymlink } = require('./fs-safety');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const SAFE_GIT_REF_PART_RE = /^[A-Za-z0-9._/^~-]+$/;
+const SAFE_COMMIT_SHA_RE = /^[0-9a-f]{40}$/i;
+const ZERO_COMMIT_SHA_RE = /^0{40}$/;
+const GENERIC_BARE_STEMS = new Set(['index', 'build', 'cli', 'paths', 'antigravity']);
+const PUBLIC_ASSET_JS_NAMES = new Set(['ko-thought-translator.user.js', 'ko-thought-translator.meta.js']);
+
 const FIXED_GIT_CANDIDATES =
   process.platform === 'win32'
     ? Object.freeze([
@@ -34,11 +40,51 @@ function resolveFixedGitBinary() {
   throw new Error('ERR_GIT_BINARY_NOT_FOUND');
 }
 
+function escapeRegexLiteral(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function walkFilesByExt(dirPath, ext, out = []) {
+  const st = lstatNoFollow(dirPath);
+  if (!st || !st.isDirectory()) return out;
+  const entries = fs.readdirSync(dirPath, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  for (const ent of entries) {
+    const childPath = path.join(dirPath, ent.name);
+    if (ent.isDirectory()) {
+      walkFilesByExt(childPath, ext, out);
+    } else if (ent.isFile() && ent.name.endsWith(ext)) {
+      out.push(childPath);
+    }
+  }
+  return out;
+}
+
+function collectProductionJsModuleStems(repoRoot = REPO_ROOT) {
+  const stems = new Set();
+  for (const dirName of ['src', 'host', 'scripts']) {
+    const files = walkFilesByExt(path.join(repoRoot, dirName), '.js');
+    for (const filePath of files) {
+      stems.add(path.basename(filePath, '.js'));
+    }
+  }
+  return Array.from(stems).sort((a, b) => b.length - a.length || a.localeCompare(b));
+}
+
+function buildInternalModuleRegex(repoRoot = REPO_ROOT) {
+  const allStems = collectProductionJsModuleStems(repoRoot);
+  const dotJsAlternatives = allStems.map((s) => `${escapeRegexLiteral(s)}\\.js(?::\\d+(?:-\\d+)?)?`);
+  const bareAlternatives = allStems
+    .filter((s) => !GENERIC_BARE_STEMS.has(s))
+    .map((s) => escapeRegexLiteral(s));
+  const combined = [...dotJsAlternatives, ...bareAlternatives].join('|');
+  return new RegExp(`(?<!ko-translator-)\\b(?:${combined})\\b`, 'gi');
+}
+
 const COMMON_HYGIENE_RULES = Object.freeze([
   { id: 'control-char', re: /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g },
   { id: 'internal-audit-id', re: /\b(?:[IDTS]-\d{4}|SEC-\d+|W\d+-\d+|Rev\d+-F\d+|TC-SEC-\d+|KO-BUG-\d+|KOTRANS-[A-Z]\d+)\b/gi },
   { id: 'internal-wave-ref', re: /\bWave\s+\d+\b|\bRule\s+[67]\b|\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]/gi },
-  { id: 'scanner-suppression', re: new RegExp('\\b(?:' + 'NO' + 'SONAR|eslint-' + 'disable|@SuppressWarnings|S(?:1523|1529|1848|2871|3358|3776|5852|6544|7773|8786|9383))\\b', 'gi') },
+  { id: 'scanner-suppression', re: new RegExp('\\b(?:' + 'NO' + 'SONAR|eslint-' + 'disable|@SuppressWarnings|S(?:1523|1529|1848|2871|3358|3776|4036|5852|6544|7773|8786|9383))\\b', 'gi') },
   { id: 'local-or-internal-infra', re: /[a-zA-Z]:\\(?:gemini|Users)\\|\b(?:sonar|ledger-mcp)\.[a-z0-9-]+\.[a-z]{2,}\b/gi },
   { id: 'exploit-or-bypass-syntax', re: /\b(?:ReDoS|XSS|SSRF|TOCTOU|PoC|vm\.Script)\b|raw\s+@\s*userinfo|non-canonical\s+slash|dangling\s+symlink|64:ff9b:1|169\.254\.169\.254|localhost\.localdomain|data-agy-orig-attr|cloud_api_key_|Blocking\s+Remediation|Security\s*\(D\s*[→>-]/gi },
 ]);
@@ -49,12 +95,16 @@ const INTERNAL_DISCLOSURE_RULES = Object.freeze([
     re: /\b(?:src|host|scripts)\/[A-Za-z0-9_./-]+\.js(?::\d+(?:-\d+)?)?\b/g,
   },
   {
+    id: 'internal-file-line',
+    re: /\b[A-Za-z0-9_.-]+\.js:\d+(?:-\d+)?\b/g,
+  },
+  {
     id: 'internal-module-name',
-    re: /(?<!ko-translator-)\b(?:host-capability-adapter|config-store|addon-registry|secret-redactor|translation-service|endpoint-validator|custom-provider|settings-backup|quick-settings-ui|cloud-api|build-userscript|fs-safety)(?:\.js(?::\d+)?)?\b/g,
+    re: buildInternalModuleRegex(REPO_ROOT),
   },
   {
     id: 'internal-security-symbol',
-    re: /\b(?:existsSync|lstatSync|lstatNoFollow|assertNoSymlinkAncestors|unlinkSync|readFileSync|writeFileAtomicSync|readJsonFileSafe|unregisterAddonManifest|validateV3SettingsWritePayload|prepareStrictV3SettingsWrite|sanitizeStoredSettings|sanitizeStoredCustomProviders|validateCustomProviderSpec|REDACT_SECRET_RE|REDACT_SECRET_QUERY_RE|SECRET_QUERY_RE|bumpEpoch|abortActiveInflightEntries|reportTranslationError|syncDesiredProviderFromExternal|openExternal|fallbackFetch|createV3StorageSettingsBridge|nativeSettingsBridge|applyHostSettingsSnapshot|mapSettingsFsError)\b/g,
+    re: /\b(?:existsSync|lstatSync|lstatNoFollow|assertNoSymlinkAncestors|assertSafeLocalPath|unlinkSync|readFileSync|writeFileAtomicSync|readJsonFileSafe|unregisterAddonManifest|resolveConfinedScript|writeOrCheckArtifact|validateV3SettingsWritePayload|prepareStrictV3SettingsWrite|validateStrictHostSettingsSnapshot|sanitizeStoredSettings|sanitizeStoredCustomProviders|validateCustomProviderSpec|sanitizeBodyTemplate|sanitizeHeaders|hasDangerousJsonKey|hasDangerousProtoKey|hasForbiddenSecretUrlParam|isForbiddenSecretHeaderName|findForbiddenSecretHeaderKey|REDACT_SECRET_RE|REDACT_SECRET_QUERY_RE|SECRET_QUERY_RE|redactQuotedSecretFields|redactUnquotedSecretsLinear|redactSecretUrlParamsLinear|bumpEpoch|abortActiveInflightEntries|reportTranslationError|syncDesiredProviderFromExternal|openExternal|fallbackFetch|createV3StorageSettingsBridge|nativeSettingsBridge|applyHostSettingsSnapshot|mapSettingsFsError)\b/g,
   },
 ]);
 
@@ -91,6 +141,7 @@ function scanPublicText(text, { kind = 'release-note', source = 'input' } = {}) 
   for (const rule of rules) {
     const matcher = new RegExp(rule.re.source, rule.re.flags);
     for (const match of raw.matchAll(matcher)) {
+      if (PUBLIC_ASSET_JS_NAMES.has(match[0])) continue;
       const idx = match.index || 0;
       const line = raw.slice(0, idx).split(/\r?\n/).length;
       violations.push({
@@ -121,14 +172,14 @@ function assertSafeGitRange(range) {
   return range;
 }
 
-function scanCommitRange(range, { cwd = REPO_ROOT } = {}) {
-  const safeRange = assertSafeGitRange(range);
-  const gitBin = resolveFixedGitBinary();
-  const out = execFileSync(gitBin, ['log', '--format=%H%x1f%B%x1e', safeRange], {
-    cwd,
-    encoding: 'utf8',
-    shell: false,
-  });
+function assertSafeCommitSha(sha) {
+  if (typeof sha !== 'string' || !SAFE_COMMIT_SHA_RE.test(sha.trim())) {
+    throw new Error(`ERR_INVALID_COMMIT_SHA:${String(sha)}`);
+  }
+  return sha.trim();
+}
+
+function parseGitLogRecords(out) {
   const records = out.split('\u001e').filter((entry) => entry.trim().length > 0);
   const violations = [];
   for (const rec of records) {
@@ -138,6 +189,47 @@ function scanCommitRange(range, { cwd = REPO_ROOT } = {}) {
     violations.push(...scanPublicText(body, { kind: 'commit', source: `commit:${sha.slice(0, 12)}` }));
   }
   return { scanned: records.length, violations };
+}
+
+function scanCommitRange(range, { cwd = REPO_ROOT } = {}) {
+  const safeRange = assertSafeGitRange(range);
+  const gitBin = resolveFixedGitBinary();
+  const out = execFileSync(gitBin, ['log', '--format=%H%x1f%B%x1e', safeRange], {
+    cwd,
+    encoding: 'utf8',
+    shell: false,
+  });
+  return parseGitLogRecords(out);
+}
+
+function scanPushRange(beforeSha, afterSha, { cwd = REPO_ROOT } = {}) {
+  const safeBefore = assertSafeCommitSha(beforeSha);
+  const safeAfter = assertSafeCommitSha(afterSha);
+  if (!ZERO_COMMIT_SHA_RE.test(safeBefore)) {
+    try {
+      return scanCommitRange(`${safeBefore}..${safeAfter}`, { cwd });
+    } catch (_err) {
+      // Unreachable orphaned beforeSha (e.g., force-push rebase): fall back to branch/single scan.
+    }
+  }
+  const gitBin = resolveFixedGitBinary();
+  try {
+    const branchOut = execFileSync(gitBin, ['log', '--format=%H%x1f%B%x1e', `origin/main..${safeAfter}`], {
+      cwd,
+      encoding: 'utf8',
+      shell: false,
+    });
+    const parsed = parseGitLogRecords(branchOut);
+    if (parsed.scanned > 0) return parsed;
+  } catch (_err) {
+    // Fallback to single commit scan when origin/main is absent in isolated repos.
+  }
+  const singleOut = execFileSync(gitBin, ['log', '-n', '1', '--format=%H%x1f%B%x1e', safeAfter], {
+    cwd,
+    encoding: 'utf8',
+    shell: false,
+  });
+  return parseGitLogRecords(singleOut);
 }
 
 function scanReleaseNotesDir(repoRoot = REPO_ROOT) {
@@ -158,27 +250,80 @@ function scanReleaseNotesDir(repoRoot = REPO_ROOT) {
   return { scanned: fileNames.length, violations };
 }
 
+function scanPublicDocs(repoRoot = REPO_ROOT) {
+  const targets = [];
+  for (const rootDoc of ['README.md', 'SECURITY.md']) {
+    const full = path.join(repoRoot, rootDoc);
+    const st = lstatNoFollow(full);
+    if (st && st.isFile()) targets.push(full);
+  }
+  const docsFiles = walkFilesByExt(path.join(repoRoot, 'docs'), '.md').filter(
+    (filePath) => !/^RELEASE_NOTES_v\d+\.\d+\.\d+\.md$/.test(path.basename(filePath))
+  );
+  targets.push(...docsFiles);
+
+  const violations = [];
+  for (const filePath of targets) {
+    const rel = path.relative(repoRoot, filePath).replaceAll('\\', '/');
+    const content = readRegularFileNoSymlink(filePath, { label: 'publicDoc' }).toString('utf8');
+    violations.push(...scanPublicText(content, { kind: 'doc', source: rel }));
+  }
+  return { scanned: targets.length, violations };
+}
+
+const ALLOWED_HYGIENE_KINDS = new Set(['release-note', 'pr', 'commit', 'doc']);
+
+function requireCliArgValue(argv, index, flag) {
+  if (index + 1 >= argv.length || typeof argv[index + 1] !== 'string' || !argv[index + 1].trim()) {
+    throw new Error(`ERR_INVALID_CLI_ARG:${flag}`);
+  }
+  return argv[index + 1];
+}
+
 function parseCliArgs(argv) {
   const opts = {
     releaseNotes: false,
+    publicDocs: false,
     files: [],
     envVars: [],
     commitRange: null,
+    beforeSha: null,
+    afterSha: null,
     kind: 'release-note',
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--release-notes') {
       opts.releaseNotes = true;
-    } else if (arg === '--file' && argv[i + 1]) {
-      opts.files.push(argv[++i]);
-    } else if (arg === '--env-var' && argv[i + 1]) {
-      opts.envVars.push(argv[++i]);
-    } else if (arg === '--commit-range' && argv[i + 1]) {
-      opts.commitRange = argv[++i];
-    } else if (arg === '--kind' && argv[i + 1]) {
-      opts.kind = argv[++i];
+    } else if (arg === '--public-docs') {
+      opts.publicDocs = true;
+    } else if (arg === '--file') {
+      opts.files.push(requireCliArgValue(argv, i, arg));
+      i += 1;
+    } else if (arg === '--env-var') {
+      opts.envVars.push(requireCliArgValue(argv, i, arg));
+      i += 1;
+    } else if (arg === '--commit-range') {
+      opts.commitRange = requireCliArgValue(argv, i, arg);
+      i += 1;
+    } else if (arg === '--before-sha') {
+      opts.beforeSha = requireCliArgValue(argv, i, arg);
+      i += 1;
+    } else if (arg === '--after-sha') {
+      opts.afterSha = requireCliArgValue(argv, i, arg);
+      i += 1;
+    } else if (arg === '--kind') {
+      opts.kind = requireCliArgValue(argv, i, arg);
+      i += 1;
+    } else {
+      throw new Error(`ERR_UNKNOWN_CLI_ARG:${arg}`);
     }
+  }
+  if (!ALLOWED_HYGIENE_KINDS.has(opts.kind)) {
+    throw new Error(`ERR_INVALID_HYGIENE_KIND:${opts.kind}`);
+  }
+  if (Boolean(opts.beforeSha) !== Boolean(opts.afterSha)) {
+    throw new Error('ERR_INCOMPLETE_PUSH_SHA_PAIR');
   }
   return opts;
 }
@@ -192,20 +337,30 @@ function runHygieneCheck(opts, { repoRoot = REPO_ROOT, env = process.env } = {})
     scanned += res.scanned;
     violations.push(...res.violations);
   }
-  for (const filePath of opts.files) {
+  if (opts.publicDocs) {
+    const res = scanPublicDocs(repoRoot);
+    scanned += res.scanned;
+    violations.push(...res.violations);
+  }
+  for (const filePath of Array.isArray(opts.files) ? opts.files : []) {
     const content = readRegularFileNoSymlink(filePath, { label: 'hygieneFile' }).toString('utf8');
     scanned += 1;
-    violations.push(...scanPublicText(content, { kind: opts.kind, source: filePath }));
+    violations.push(...scanPublicText(content, { kind: opts.kind || 'release-note', source: filePath }));
   }
-  for (const envName of opts.envVars) {
+  for (const envName of Array.isArray(opts.envVars) ? opts.envVars : []) {
     const val = env[envName];
     if (typeof val === 'string' && val.length > 0) {
       scanned += 1;
-      violations.push(...scanPublicText(val, { kind: opts.kind, source: `env:${envName}` }));
+      violations.push(...scanPublicText(val, { kind: opts.kind || 'release-note', source: `env:${envName}` }));
     }
   }
   if (opts.commitRange) {
     const res = scanCommitRange(opts.commitRange, { cwd: repoRoot });
+    scanned += res.scanned;
+    violations.push(...res.violations);
+  }
+  if (opts.beforeSha && opts.afterSha) {
+    const res = scanPushRange(opts.beforeSha, opts.afterSha, { cwd: repoRoot });
     scanned += res.scanned;
     violations.push(...res.violations);
   }
@@ -221,8 +376,16 @@ function runHygieneCheck(opts, { repoRoot = REPO_ROOT, env = process.env } = {})
 if (require.main === module) {
   try {
     const opts = parseCliArgs(process.argv.slice(2));
-    if (!opts.releaseNotes && opts.files.length === 0 && opts.envVars.length === 0 && !opts.commitRange) {
+    if (
+      !opts.releaseNotes &&
+      !opts.publicDocs &&
+      opts.files.length === 0 &&
+      opts.envVars.length === 0 &&
+      !opts.commitRange &&
+      !(opts.beforeSha && opts.afterSha)
+    ) {
       opts.releaseNotes = true;
+      opts.publicDocs = true;
     }
     const result = runHygieneCheck(opts);
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
@@ -239,10 +402,14 @@ module.exports = {
   COMMON_HYGIENE_RULES,
   INTERNAL_DISCLOSURE_RULES,
   PR_ONLY_RULES,
+  collectProductionJsModuleStems,
   scanPublicText,
   assertSafeGitRange,
+  assertSafeCommitSha,
   scanCommitRange,
+  scanPushRange,
   scanReleaseNotesDir,
+  scanPublicDocs,
   parseCliArgs,
   runHygieneCheck,
 };
