@@ -7,6 +7,7 @@ on:
   push:
     branches: [main, develop, 'feature/**', 'fix/**', 'release/**']
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     branches: [main, develop]
 
 jobs:
@@ -46,7 +47,7 @@ jobs:
       - name: Verify deterministic bundle and run full test suite (0 skipped)
         working-directory: ko-thought-translator
         run: npm test
-      - name: Verify release-note public text security hygiene
+      - name: Verify release-note and public-doc text security hygiene
         working-directory: ko-thought-translator
         run: npm run hygiene:check
       - name: Verify PR title, body, and commit message security hygiene
@@ -58,3 +59,10 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node ./scripts/check-public-text-hygiene.js --kind pr --env-var PR_TITLE --env-var PR_BODY --commit-range "$PR_BASE_SHA..$PR_HEAD_SHA"
+      - name: Verify pushed commit message security hygiene
+        if: github.event_name == 'push' && runner.os == 'Linux'
+        working-directory: ko-thought-translator
+        env:
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_AFTER_SHA: ${{ github.sha }}
+        run: node ./scripts/check-public-text-hygiene.js --kind commit --before-sha "$PUSH_BEFORE_SHA" --after-sha "$PUSH_AFTER_SHA"

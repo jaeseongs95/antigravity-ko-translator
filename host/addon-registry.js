@@ -19,7 +19,11 @@ const {
   releaseExclusiveLock,
   writeFileAtomicSync,
 } = require('./config-store');
-const { lstatNoFollow } = require('../scripts/fs-safety');
+const {
+  lstatNoFollow,
+  assertSafeLocalPath,
+  assertNoSymlinkAncestors,
+} = require('../scripts/fs-safety');
 
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
 const HOST_PROFILE_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
@@ -92,56 +96,93 @@ function isDirectChildOfDir(dirPath, candidatePath) {
   return Boolean(rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep));
 }
 
-function resolveConfinedScript(relScript, pluginDir, pluginsRootDir, { checkFilesExist = true } = {}) {
+function validateRelScriptSyntax(relScript) {
   if (typeof relScript !== 'string' || !relScript.trim()) {
     return { ok: false, reason: 'ERR_EMPTY_ENTRY_SCRIPT' };
   }
-  if (path.isAbsolute(relScript) || /^[A-Za-z]:/.test(relScript) || relScript.includes('\0')) {
+  const trimmed = relScript.trim();
+  const unsafePrefix =
+    path.isAbsolute(relScript) ||
+    /^[A-Za-z]:/.test(relScript) ||
+    /^[\\/]{2}/.test(relScript) ||
+    /^[\\/]{2}/.test(trimmed) ||
+    path.win32.normalize(trimmed).startsWith('\\\\') ||
+    relScript.includes('\0');
+  if (unsafePrefix) {
     return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR' };
   }
   const normalized = path.normalize(relScript);
   if (normalized.startsWith('..') || normalized.includes(`..${path.sep}`)) {
     return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR' };
   }
-  const resolvedPluginDir = path.resolve(pluginDir);
-  const resolvedTarget = path.resolve(resolvedPluginDir, normalized);
+  return { ok: true, normalized };
+}
+
+function resolveStaticConfinedPaths(normalized, pluginDir, pluginsRootDir) {
+  let resolvedRoot = null;
+  if (pluginsRootDir !== null && pluginsRootDir !== undefined && pluginsRootDir !== '') {
+    try {
+      resolvedRoot = assertSafeLocalPath(String(pluginsRootDir), { label: 'pluginsRootDir' });
+    } catch (_err) {
+      return { ok: false, reason: 'ERR_PLUGIN_DIR_ESCAPES_ROOT' };
+    }
+  }
+  let resolvedPluginDir;
+  let resolvedTarget;
+  try {
+    resolvedPluginDir = assertSafeLocalPath(String(pluginDir), { label: 'pluginDir' });
+    resolvedTarget = assertSafeLocalPath(path.resolve(resolvedPluginDir, normalized), { label: 'entryScript' });
+  } catch (_err) {
+    return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR' };
+  }
   if (!isPathStrictlyInside(resolvedPluginDir, resolvedTarget)) {
     return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR' };
   }
-  if (pluginsRootDir && !isPathStrictlyInside(path.resolve(pluginsRootDir), resolvedPluginDir)) {
+  if (resolvedRoot && !isPathStrictlyInside(resolvedRoot, resolvedPluginDir)) {
     return { ok: false, reason: 'ERR_PLUGIN_DIR_ESCAPES_ROOT' };
   }
-  if (!checkFilesExist) {
-    return { ok: true, resolvedPath: resolvedTarget };
-  }
+  return { ok: true, resolvedRoot, resolvedPluginDir, resolvedTarget };
+}
+
+function verifyExistingEntryTarget(resolvedTarget) {
   let targetLstat = null;
   try {
+    assertNoSymlinkAncestors(resolvedTarget);
     targetLstat = lstatNoFollow(resolvedTarget);
+  } catch (err) {
+    const msg = err && typeof err.message === 'string' ? err.message : '';
+    const reason = msg.startsWith('ERR_RELEASE_SYMLINK_FORBIDDEN')
+      ? 'ERR_ENTRY_ESCAPES_PLUGIN_DIR'
+      : 'ERR_ENTRY_SCRIPT_NOT_FOUND';
+    return { ok: false, reason, resolvedPath: resolvedTarget };
+  }
+  if (!targetLstat || !targetLstat.isFile()) {
+    const reason = targetLstat && targetLstat.isSymbolicLink()
+      ? 'ERR_ENTRY_ESCAPES_PLUGIN_DIR'
+      : 'ERR_ENTRY_SCRIPT_NOT_FOUND';
+    return { ok: false, reason, resolvedPath: resolvedTarget };
+  }
+  return { ok: true };
+}
+
+function verifyConfinedRealPaths(resolvedRoot, resolvedPluginDir, resolvedTarget) {
+  try {
+    if (resolvedRoot) assertNoSymlinkAncestors(resolvedRoot);
+    assertNoSymlinkAncestors(resolvedPluginDir);
   } catch (_err) {
-    return { ok: false, reason: 'ERR_ENTRY_SCRIPT_NOT_FOUND', resolvedPath: resolvedTarget };
+    return { ok: false, reason: 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE' };
   }
-  if (!targetLstat) {
-    return { ok: false, reason: 'ERR_ENTRY_SCRIPT_NOT_FOUND', resolvedPath: resolvedTarget };
-  }
-  if (targetLstat.isSymbolicLink()) {
-    return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR', resolvedPath: resolvedTarget };
-  }
-  if (!targetLstat.isFile()) {
-    return { ok: false, reason: 'ERR_ENTRY_SCRIPT_NOT_FOUND', resolvedPath: resolvedTarget };
-  }
+  const targetCheck = verifyExistingEntryTarget(resolvedTarget);
+  if (!targetCheck.ok) return targetCheck;
   try {
     const realBase = fs.realpathSync(resolvedPluginDir);
-    if (pluginsRootDir) {
-      const resolvedRoot = path.resolve(pluginsRootDir);
+    if (resolvedRoot) {
       const rootStat = lstatNoFollow(resolvedRoot);
       if (rootStat && rootStat.isSymbolicLink()) {
         return { ok: false, reason: 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE' };
       }
-      if (rootStat) {
-        const realRoot = fs.realpathSync(resolvedRoot);
-        if (!isPathStrictlyInside(realRoot, realBase)) {
-          return { ok: false, reason: 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE' };
-        }
+      if (rootStat && !isPathStrictlyInside(fs.realpathSync(resolvedRoot), realBase)) {
+        return { ok: false, reason: 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE' };
       }
     }
     const realTarget = fs.realpathSync(resolvedTarget);
@@ -152,6 +193,17 @@ function resolveConfinedScript(relScript, pluginDir, pluginsRootDir, { checkFile
   } catch (_err) {
     return { ok: false, reason: 'ERR_ENTRY_REALPATH_FAILED' };
   }
+}
+
+function resolveConfinedScript(relScript, pluginDir, pluginsRootDir, { checkFilesExist = true } = {}) {
+  const syntax = validateRelScriptSyntax(relScript);
+  if (!syntax.ok) return syntax;
+  const confined = resolveStaticConfinedPaths(syntax.normalized, pluginDir, pluginsRootDir);
+  if (!confined.ok) return confined;
+  if (!checkFilesExist) {
+    return { ok: true, resolvedPath: confined.resolvedTarget };
+  }
+  return verifyConfinedRealPaths(confined.resolvedRoot, confined.resolvedPluginDir, confined.resolvedTarget);
 }
 
 function isSafeUpdateAssetName(raw) {
@@ -208,7 +260,12 @@ function validateAddonManifestContract(
   if (manifest.schemaVersion === 3 && manifest.apiVersion !== undefined && manifest.apiVersion !== 3) {
     return { ok: false, reason: 'ERR_INVALID_API_VERSION' };
   }
-  if (typeof manifest.pluginId !== 'string' || !PLUGIN_ID_RE.test(manifest.pluginId) || FORBIDDEN_IDS.has(manifest.pluginId)) {
+  if (
+    typeof manifest.pluginId !== 'string' ||
+    !PLUGIN_ID_RE.test(manifest.pluginId) ||
+    FORBIDDEN_IDS.has(manifest.pluginId) ||
+    WINDOWS_DOS_DEVICE_RE.test(manifest.pluginId)
+  ) {
     return { ok: false, reason: 'ERR_INVALID_PLUGIN_ID' };
   }
   if (typeof manifest.displayName !== 'string' || !manifest.displayName.trim()) {

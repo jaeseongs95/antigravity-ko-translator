@@ -810,7 +810,7 @@ test(
     }
   const sdk = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
   const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v3.json'), 'utf8'));
-  assert.equal(manifest.version, '3.10.6');
+  assert.equal(manifest.version, '3.10.7');
   assert.equal(manifest.permissions.ui.dialogs, true);
 
   const host = sdk.createTestHost({

@@ -22,8 +22,10 @@ const {
 const { validateCustomProviderSpec } = require('../translators/custom-provider');
 const {
   FORBIDDEN_SECRET_KEY_SET,
-  SECRET_HEADER_RE,
   SECRET_QUERY_RE,
+  hasForbiddenSecretUrlParam,
+  hasDangerousProtoKey,
+  findForbiddenSecretHeaderKey,
   findForbiddenSecretKey,
   findForbiddenSecretKeyDeep,
 } = require('../../core/secret-redactor');
@@ -115,19 +117,6 @@ function buildDefaultSettings() {
   };
 }
 
-function hasDangerousProtoKey(value, depth = 0) {
-  if (depth > 24 || !value || typeof value !== 'object') return false;
-  if (Array.isArray(value)) {
-    return value.some((item) => hasDangerousProtoKey(item, depth + 1));
-  }
-  for (const k of Object.keys(value)) {
-    if (FORBIDDEN_KEYS.has(k) || hasDangerousProtoKey(value[k], depth + 1)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function isValidTimeoutNumber(val) {
   return typeof val === 'number' && Number.isFinite(val) && val >= 1000 && val <= 120000;
 }
@@ -158,7 +147,7 @@ function validateStrictLlmBaseUrl(rawBaseUrl, baseLlm, allowRemoteHttps) {
   }
   const effectiveBaseUrl =
     rawBaseUrl !== undefined ? rawBaseUrl.trim() : String(baseLlm.baseUrl || DEFAULT_LLM_CONFIG.baseUrl);
-  if (SECRET_QUERY_RE.test(effectiveBaseUrl)) {
+  if (hasForbiddenSecretUrlParam(effectiveBaseUrl) || SECRET_QUERY_RE.test(effectiveBaseUrl)) {
     return { ok: false, reason: 'FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL' };
   }
   try {
@@ -232,7 +221,10 @@ function validateStrictCloudApiRawFields(rawCloud) {
   if (rawCloud.baseUrl !== undefined && isInvalidRequiredUrlString(rawCloud.baseUrl)) {
     return 'INVALID_CLOUD_API_BASE_URL';
   }
-  if (rawCloud.baseUrl !== undefined && SECRET_QUERY_RE.test(rawCloud.baseUrl)) {
+  if (
+    rawCloud.baseUrl !== undefined &&
+    (hasForbiddenSecretUrlParam(rawCloud.baseUrl) || SECRET_QUERY_RE.test(rawCloud.baseUrl))
+  ) {
     return 'ERR_CLOUD_API_SECRET_QUERY_FORBIDDEN';
   }
   if (
@@ -288,6 +280,12 @@ function mapCustomProviderValidationError(err) {
   if (msg.startsWith('FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER')) {
     return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER';
   }
+  if (msg.includes('FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS')) {
+    return 'FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS';
+  }
+  if (msg.includes('FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS')) {
+    return 'FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS';
+  }
   if (CUSTOM_URL_ERROR_RE.test(msg)) {
     return 'ERR_INVALID_CUSTOM_PROVIDER_URL';
   }
@@ -295,18 +293,15 @@ function mapCustomProviderValidationError(err) {
 }
 
 function hasForbiddenSecretHeaderKey(headers) {
-  if (!headers || typeof headers !== 'object' || Array.isArray(headers)) return false;
-  for (const k of Object.keys(headers)) {
-    if (SECRET_HEADER_RE.test(String(k || '').trim())) {
-      return true;
-    }
-  }
-  return false;
+  return Boolean(findForbiddenSecretHeaderKey(headers));
 }
 
 function validateStrictCustomProviderItem(item, seen) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) {
     return { ok: false, reason: 'INVALID_CUSTOM_PROVIDER_SPEC' };
+  }
+  if (hasDangerousProtoKey(item)) {
+    return { ok: false, reason: 'ERR_UNSAFE_JSON_PROTO_KEY' };
   }
   if (findForbiddenSecretKey(item)) {
     return { ok: false, reason: 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER' };
@@ -320,11 +315,14 @@ function validateStrictCustomProviderItem(item, seen) {
   if (hasForbiddenSecretHeaderKey(item.headers)) {
     return { ok: false, reason: 'FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS' };
   }
+  if (item.allowRemoteHttps !== undefined && typeof item.allowRemoteHttps !== 'boolean') {
+    return { ok: false, reason: 'INVALID_ALLOW_REMOTE_HTTPS' };
+  }
   const rawEndpoint = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
   if (typeof rawEndpoint === 'string' && SETTINGS_CONTROL_CHAR_RE.test(rawEndpoint)) {
     return { ok: false, reason: 'ERR_INVALID_CUSTOM_PROVIDER_URL' };
   }
-  if (SECRET_QUERY_RE.test(String(rawEndpoint || ''))) {
+  if (hasForbiddenSecretUrlParam(String(rawEndpoint || '')) || SECRET_QUERY_RE.test(String(rawEndpoint || ''))) {
     return { ok: false, reason: 'FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS' };
   }
   let spec;
@@ -332,7 +330,7 @@ function validateStrictCustomProviderItem(item, seen) {
     spec = validateCustomProviderSpec({
       ...item,
       endpointUrl: rawEndpoint,
-      allowRemoteHttps: Boolean(item.allowRemoteHttps),
+      allowRemoteHttps: item.allowRemoteHttps === true,
     });
   } catch (err) {
     return { ok: false, reason: mapCustomProviderValidationError(err) };
@@ -398,7 +396,7 @@ function validateStrictTopLevelMeta(raw) {
       return `INVALID_PROVIDER_ID:${String(raw.provider)}`;
     }
     const p = raw.provider.trim().toLowerCase();
-    if (p && (FORBIDDEN_KEYS.has(p) || !PROVIDER_ID_RE.test(p))) {
+    if (!p || FORBIDDEN_KEYS.has(p) || !PROVIDER_ID_RE.test(p)) {
       return `INVALID_PROVIDER_ID:${raw.provider}`;
     }
   }
@@ -438,8 +436,7 @@ function copyValidatedTopLevelFields(raw, out) {
     if (raw[boolKey] !== undefined) out[boolKey] = raw[boolKey];
   }
   if (raw.provider !== undefined) {
-    const p = raw.provider.trim().toLowerCase();
-    if (p) out.provider = p;
+    out.provider = raw.provider.trim().toLowerCase();
   }
 }
 
@@ -469,6 +466,78 @@ function prepareStrictV3SettingsWrite(raw, fallbackBase = buildDefaultSettings()
   return { ok: true, reason: null, data: out };
 }
 
+const ALLOWED_TOP_LEVEL_SETTINGS_KEYS = new Set([
+  'schemaVersion',
+  'enabled',
+  'translateThinking',
+  'showThinking',
+  'translateStaticUi',
+  'provider',
+  'llmConfig',
+  'cloudApiConfig',
+  'customProviders',
+]);
+
+function isTrivialCleanTopLevelSnapshot(data) {
+  if (data.llmConfig !== undefined || data.cloudApiConfig !== undefined || data.customProviders !== undefined) {
+    return false;
+  }
+  for (const k of Object.keys(data)) {
+    if (!ALLOWED_TOP_LEVEL_SETTINGS_KEYS.has(k)) return false;
+  }
+  if (typeof data.provider === 'string' && data.provider !== data.provider.trim().toLowerCase()) {
+    return false;
+  }
+  return true;
+}
+
+function validateStrictHostSettingsSnapshot(rawSnap, { allowInvalidProviderPassThrough = false } = {}) {
+  if (!rawSnap || typeof rawSnap !== 'object' || rawSnap.status !== 'ok') {
+    return rawSnap;
+  }
+  const rev = typeof rawSnap.revision === 'number' ? rawSnap.revision : 0;
+  if (!rawSnap.data || typeof rawSnap.data !== 'object' || Array.isArray(rawSnap.data)) {
+    return Object.freeze({
+      status: 'error',
+      revision: rev,
+      data: null,
+      reason: 'SETTINGS_FILE_CORRUPTED: ERR_SETTINGS_MUST_BE_OBJECT',
+    });
+  }
+  let prepared = prepareStrictV3SettingsWrite(rawSnap.data, buildDefaultSettings(), { mergeWithBase: false });
+  if (
+    !prepared.ok &&
+    allowInvalidProviderPassThrough &&
+    typeof prepared.reason === 'string' &&
+    prepared.reason.startsWith('INVALID_PROVIDER_ID:')
+  ) {
+    const withoutProvider = { ...rawSnap.data };
+    delete withoutProvider.provider;
+    const restCheck = prepareStrictV3SettingsWrite(withoutProvider, buildDefaultSettings(), { mergeWithBase: false });
+    if (restCheck.ok) {
+      return rawSnap;
+    }
+    prepared = restCheck;
+  }
+  if (!prepared.ok || !prepared.data) {
+    return Object.freeze({
+      status: 'error',
+      revision: rev,
+      data: null,
+      reason: `SETTINGS_FILE_CORRUPTED: ${prepared.reason || 'ERR_SETTINGS_INVALID_JSON'}`,
+    });
+  }
+  if (isTrivialCleanTopLevelSnapshot(rawSnap.data)) {
+    return rawSnap;
+  }
+  return Object.freeze({
+    ...rawSnap,
+    status: 'ok',
+    revision: rev,
+    data: Object.freeze(prepared.data),
+    reason: null,
+  });
+}
 function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const clean = sanitizeDeepPlain(raw);
@@ -501,13 +570,14 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
   if (clean.llmConfig && typeof clean.llmConfig === 'object' && !Array.isArray(clean.llmConfig)) {
     const srcLlm = clean.llmConfig;
     let allowRemoteHttps =
-      srcLlm.allowRemoteHttps !== undefined ? Boolean(srcLlm.allowRemoteHttps) : Boolean(next.llmConfig.allowRemoteHttps);
+      srcLlm.allowRemoteHttps !== undefined ? srcLlm.allowRemoteHttps === true : next.llmConfig.allowRemoteHttps === true;
     const candidateBaseUrl = srcLlm.baseUrl !== undefined ? srcLlm.baseUrl : next.llmConfig.baseUrl;
     let baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
     if (
       typeof candidateBaseUrl === 'string' &&
       candidateBaseUrl.trim() &&
       !SETTINGS_CONTROL_CHAR_RE.test(candidateBaseUrl) &&
+      !hasForbiddenSecretUrlParam(candidateBaseUrl) &&
       !SECRET_QUERY_RE.test(candidateBaseUrl)
     ) {
       try {
@@ -522,7 +592,8 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
       allowRemoteHttps = false;
     }
     const candidateApiFormat = srcLlm.apiFormat !== undefined ? srcLlm.apiFormat : next.llmConfig.apiFormat;
-    const apiFormat = candidateApiFormat === 'openai' || candidateApiFormat === 'ollama' ? candidateApiFormat : 'ollama';
+    const apiFormat =
+      candidateApiFormat === 'openai' || candidateApiFormat === 'openai-compat' ? 'openai' : 'ollama';
     const rawTimeout = Number(srcLlm.timeoutMs !== undefined ? srcLlm.timeoutMs : next.llmConfig.timeoutMs);
     const timeoutMs =
       Number.isFinite(rawTimeout) && rawTimeout >= 1000 && rawTimeout <= 120000
@@ -586,7 +657,7 @@ function sanitizeStoredCustomProviders(rawList) {
       const spec = validateCustomProviderSpec({
         ...item,
         endpointUrl: rawEndpoint,
-        allowRemoteHttps: Boolean(item.allowRemoteHttps),
+        allowRemoteHttps: item.allowRemoteHttps === true,
       });
       if (seen.has(spec.id)) continue;
       seen.add(spec.id);
@@ -1619,6 +1690,26 @@ function createHostCapabilityAdapter(rawHostCapability) {
 
   if (!pureV3) {
     // V2 handle (or v2CompatAdapter with optional `.v3` bridge, or unit test mock)
+    const wrappedV2GetSettings =
+      typeof rawHostCapability.getSettings === 'function'
+        ? () =>
+            validateStrictHostSettingsSnapshot(rawHostCapability.getSettings(), {
+              allowInvalidProviderPassThrough: true,
+            })
+        : rawHostCapability.getSettings;
+    const wrappedV2OnSettingsChange =
+      typeof rawHostCapability.onSettingsChange === 'function'
+        ? (cb) => {
+            if (typeof cb !== 'function') return () => {};
+            return rawHostCapability.onSettingsChange((snap) => {
+              cb(
+                validateStrictHostSettingsSnapshot(snap, {
+                  allowInvalidProviderPassThrough: true,
+                })
+              );
+            });
+          }
+        : rawHostCapability.onSettingsChange;
     const wrappedV2SaveSettings =
       typeof rawHostCapability.saveSettings === 'function'
         ? wrapStrictHostSave(
@@ -1628,6 +1719,10 @@ function createHostCapabilityAdapter(rawHostCapability) {
         : rawHostCapability.saveSettings;
     return Object.freeze({
       ...rawHostCapability,
+      ...(typeof rawHostCapability.getSettings === 'function' ? { getSettings: wrappedV2GetSettings } : {}),
+      ...(typeof rawHostCapability.onSettingsChange === 'function'
+        ? { onSettingsChange: wrappedV2OnSettingsChange }
+        : {}),
       ...(typeof rawHostCapability.saveSettings === 'function' ? { saveSettings: wrappedV2SaveSettings } : {}),
       __isHostCapabilityAdapter: true,
       v3: v3Ctx,
@@ -1701,7 +1796,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.6',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.7',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
@@ -1720,12 +1815,19 @@ function createHostCapabilityAdapter(rawHostCapability) {
     createStyleElementSafe,
     hostStorage,
     getSettings() {
-      if (nativeSettingsBridge) return nativeSettingsBridge.get();
+      if (nativeSettingsBridge) {
+        return validateStrictHostSettingsSnapshot(nativeSettingsBridge.get());
+      }
       return fallbackStorageBridge.getSettings();
     },
     onSettingsChange(cb) {
       if (nativeSettingsBridge) {
-        return typeof nativeSettingsBridge.onChange === 'function' ? nativeSettingsBridge.onChange(cb) : () => {};
+        if (typeof nativeSettingsBridge.onChange !== 'function' || typeof cb !== 'function') {
+          return () => {};
+        }
+        return nativeSettingsBridge.onChange((snap) => {
+          cb(validateStrictHostSettingsSnapshot(snap));
+        });
       }
       return fallbackStorageBridge.onSettingsChange(cb);
     },
