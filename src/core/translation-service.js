@@ -33,6 +33,7 @@ function createTranslationService({
   const isExternalMemCache = sharedMemCache instanceof Map;
   const memCache = isExternalMemCache ? sharedMemCache : new Map();
   const inflightMap = new Map();
+  const activeBatchControllers = new Set();
   const queue = [];
   let queueHead = 0;
   const subscribers = new Set();
@@ -77,6 +78,24 @@ function createTranslationService({
     }
   }
 
+  let lastEffectiveProvider = resolveEffectiveProvider();
+
+  function reconcileEffectiveProviderChange(forceBump = false) {
+    const prevEff = lastEffectiveProvider;
+    const nextEff = resolveEffectiveProvider();
+    const effChanged = prevEff !== nextEff;
+    lastEffectiveProvider = nextEff;
+    if (effChanged && prevEff && typeof prevEff.onDeactivate === 'function') {
+      try {
+        prevEff.onDeactivate();
+      } catch (_err) {}
+    }
+    if (effChanged || forceBump) {
+      bumpEpoch();
+    }
+    return effChanged;
+  }
+
   const offRegistry =
     typeof registry.onChange === 'function'
       ? registry.onChange(({ type, id }) => {
@@ -87,6 +106,7 @@ function createTranslationService({
               storage.setItem(providerStorageKey, id);
             }
           }
+          reconcileEffectiveProviderChange();
           drainQueue();
           notifySubscribers();
         })
@@ -228,6 +248,15 @@ function createTranslationService({
         } catch (_err) {}
       }
     }
+    const batchCtrls = Array.from(activeBatchControllers);
+    activeBatchControllers.clear();
+    for (const ctrl of batchCtrls) {
+      if (ctrl && typeof ctrl.abort === 'function' && (!ctrl.signal || !ctrl.signal.aborted)) {
+        try {
+          ctrl.abort();
+        } catch (_err) {}
+      }
+    }
   }
 
   function bumpEpoch() {
@@ -258,23 +287,12 @@ function createTranslationService({
       );
     }
     const prevDesired = desiredProviderId;
-    const prevEffective = resolveEffectiveProvider();
     desiredProviderId = normId;
     pendingSavedCustomProviderId = null;
     if (persist && hasProviderStorage && typeof storage.setItem === 'function') {
       storage.setItem(providerStorageKey, desiredProviderId);
     }
-    const nextEffective = resolveEffectiveProvider();
-    if (prevEffective && (!nextEffective || prevEffective.id !== nextEffective.id)) {
-      if (typeof prevEffective.onDeactivate === 'function') {
-        try {
-          prevEffective.onDeactivate();
-        } catch (_err) {}
-      }
-    }
-    if (prevDesired !== desiredProviderId) {
-      bumpEpoch();
-    }
+    reconcileEffectiveProviderChange(prevDesired !== desiredProviderId);
     drainQueue();
     notifySubscribers();
     return {
@@ -298,23 +316,18 @@ function createTranslationService({
           return false;
         }
         desiredProviderId = normId;
+        reconcileEffectiveProviderChange();
+        drainQueue();
         notifySubscribers();
         return true;
       }
       pendingSavedCustomProviderId = null;
       if (desiredProviderId !== normId) {
-        const prevEff = resolveEffectiveProvider();
         desiredProviderId = normId;
         if (hasProviderStorage && typeof storage.setItem === 'function') {
           storage.setItem(providerStorageKey, normId);
         }
-        const nextEff = resolveEffectiveProvider();
-        if (prevEff && (!nextEff || prevEff.id !== nextEff.id) && typeof prevEff.onDeactivate === 'function') {
-          try {
-            prevEff.onDeactivate();
-          } catch (_err) {}
-        }
-        bumpEpoch();
+        reconcileEffectiveProviderChange(true);
         drainQueue();
         notifySubscribers();
         return true;
@@ -326,6 +339,8 @@ function createTranslationService({
     if (hasProviderStorage && typeof storage.setItem === 'function' && !storage.getItem(providerStorageKey)) {
       storage.setItem(providerStorageKey, normId);
     }
+    reconcileEffectiveProviderChange();
+    drainQueue();
     notifySubscribers();
     return true;
   }
@@ -526,7 +541,7 @@ function createTranslationService({
     return live;
   }
 
-  function reportTranslationError(err, providerId, reqEpoch = null, reqEffectiveId = null) {
+  function reportTranslationError(err, providerId, reqEpoch, reqEffectiveId) {
     if (
       disposed ||
       !err ||
@@ -534,7 +549,9 @@ function createTranslationService({
       err.message === 'ABORTED' ||
       err.message === 'DISPOSED' ||
       err.name === 'AbortError' ||
-      (reqEpoch !== null && isRequestContextStale(reqEpoch, reqEffectiveId)) ||
+      typeof reqEpoch !== 'number' ||
+      !reqEffectiveId ||
+      isRequestContextStale(reqEpoch, reqEffectiveId) ||
       typeof onTranslationError !== 'function'
     ) {
       return;
@@ -611,9 +628,10 @@ function createTranslationService({
 
   function enqueueBatchGroup(items, reqEpoch, reqEffectiveId) {
     const batchCtrl = new AbortController();
+    activeBatchControllers.add(batchCtrl);
     const cleanups = [];
     const checkAllAborted = () => {
-      if (!batchCtrl.signal.aborted && items.every((it) => it.upstreamSignal.aborted)) {
+      if (!batchCtrl.signal.aborted && items.every((it) => it.settled || it.upstreamSignal.aborted)) {
         batchCtrl.abort();
       }
     };
@@ -633,6 +651,7 @@ function createTranslationService({
       if (!provider) return [];
 
       const active = filterLiveBatchItems(items);
+      checkAllAborted();
       if (active.length === 0) return [];
       if (active.length === 1) {
         await runSingleItemTranslation(active[0], provider, active[0].upstreamSignal);
@@ -708,9 +727,10 @@ function createTranslationService({
         }
       })
       .catch((err) => {
-        reportTranslationError(err, reqEffectiveId);
+        reportTranslationError(err, reqEffectiveId, reqEpoch, reqEffectiveId);
       })
       .finally(() => {
+        activeBatchControllers.delete(batchCtrl);
         for (const off of cleanups) {
           try {
             off();

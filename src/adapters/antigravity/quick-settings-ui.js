@@ -54,6 +54,7 @@ const {
   buildExportableSettingsPayload,
   parseAndValidateImportedSettingsJson,
 } = require('./settings-backup');
+const { SECRET_QUERY_RE } = require('../../core/secret-redactor');
 
 const STATUSBAR_ADDON_ID = 'ko-translator';
 const QUICK_SETTINGS_MODAL_SLOT_ID = 'ko-translator.quick-settings-modal';
@@ -62,7 +63,6 @@ const HOST_ACTION_IDS = Object.freeze({
   openQuickSettings: 'open-quick-settings',
   toggleEngine: 'toggle-engine',
 });
-const SECRET_QUERY_RE = /[?&](?:key|api_key|apikey|token|access_token|secret|auth)=/i;
 
 const MODAL_CSS = `
 :host {
