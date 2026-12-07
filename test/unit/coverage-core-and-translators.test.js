@@ -134,9 +134,9 @@ test('endpoint-validator: extractEmbeddedIpv4FromIpv6, isForbiddenIpv4Uint32, is
   assert.equal(endpointValidator.isForbiddenIp('[2001:db8::1]'), true);
   assert.equal(endpointValidator.isForbiddenIp('[2001:0000:4136:e378:8000:63bf:3fff:fdd2]'), true);
   assert.equal(endpointValidator.isForbiddenIp('[::ffff:127.0.0.1]'), true);
-  assert.equal(endpointValidator.isForbiddenIp('[::ffff:8.8.8.8]'), false);
+  assert.equal(endpointValidator.isForbiddenIp('[::ffff:8.8.8.8]'), true);
   assert.equal(endpointValidator.isForbiddenIp('[64:ff9b::10.0.0.1]'), true);
-  assert.equal(endpointValidator.isForbiddenIp('[64:ff9b::8.8.8.8]'), false);
+  assert.equal(endpointValidator.isForbiddenIp('[64:ff9b::8.8.8.8]'), true);
   assert.equal(endpointValidator.isForbiddenIp('[2002:0a00:0001::1]'), true);
   assert.equal(endpointValidator.isForbiddenIp('[2002:0808:0808::1]'), true);
   assert.equal(endpointValidator.isForbiddenIp('[64:ff9b:1::10.0.0.1]'), true);
@@ -367,7 +367,7 @@ test('cloud-api: response extraction, error detail parsing, formatting, and mode
   );
   assert.equal(cloudApi.extractCloudApiResponseText('openai', {}), '');
 
-  // extractCloudApiErrorDetail
+  // extractCloudApiErrorDetail (v4.1.0 Zero-Raw-Echo: returns ONLY allowlisted provider standard error codes)
   assert.equal(await cloudApi.extractCloudApiErrorDetail(null), '');
   assert.equal(
     await cloudApi.extractCloudApiErrorDetail({
@@ -380,38 +380,45 @@ test('cloud-api: response extraction, error detail parsing, formatting, and mode
   assert.equal(await cloudApi.extractCloudApiErrorDetail(makeJsonResponse('   ')), '');
   assert.equal(
     await cloudApi.extractCloudApiErrorDetail(makeJsonResponse({ error: { message: 'Nested error sk-secret12345678' } })),
-    'Nested error [REDACTED]'
+    ''
+  );
+  assert.equal(
+    await cloudApi.extractCloudApiErrorDetail(
+      makeJsonResponse({ error: { code: 'invalid_api_key', message: 'Nested error sk-secret12345678' } })
+    ),
+    'ERR_CLOUD_API_AUTH_FAILED'
   );
   assert.equal(
     await cloudApi.extractCloudApiErrorDetail(makeJsonResponse({ error: 'String error AIzaSy1234567890abcdef' })),
-    'String error [REDACTED]'
+    ''
   );
   assert.equal(
     await cloudApi.extractCloudApiErrorDetail(makeJsonResponse({ message: 'Top message Bearer tok12345678' })),
-    'Top message [REDACTED]'
+    ''
   );
   assert.equal(await cloudApi.extractCloudApiErrorDetail(makeJsonResponse({})), '');
   const longPlain = 'A'.repeat(200);
-  const truncated = await cloudApi.extractCloudApiErrorDetail(makeJsonResponse(longPlain));
-  assert.equal(truncated.length, 160);
-  assert.ok(truncated.endsWith('...'));
+  assert.equal(await cloudApi.extractCloudApiErrorDetail(makeJsonResponse(longPlain)), '');
 
   // isTemperatureUnsupportedError
   assert.equal(cloudApi.isTemperatureUnsupportedError(500, 'temperature unsupported'), false);
   assert.equal(cloudApi.isTemperatureUnsupportedError(400, 'temperature is not supported'), true);
   assert.equal(cloudApi.isTemperatureUnsupportedError(400, 'unrelated bad request'), false);
 
-  // formatCloudApiError
-  assert.match(cloudApi.formatCloudApiError(401, 'bad key'), /API 인증 실패 \(HTTP 401\).*: bad key/);
+  // formatCloudApiError (v4.1.0 Zero-Raw-Echo: HTTP status + allowlisted provider code -> fixed Korean guidance)
+  assert.match(cloudApi.formatCloudApiError(401, 'bad key'), /^API 인증 실패 \(HTTP 401\)/);
+  assert.equal(cloudApi.formatCloudApiError(401, 'bad key').includes('bad key'), false);
   assert.match(cloudApi.formatCloudApiError(403), /API 인증 실패 \(HTTP 403\)/);
-  assert.match(cloudApi.formatCloudApiError(429, 'slow down'), /API 호출 한도 초과 \(HTTP 429\).*: slow down/);
-  assert.match(cloudApi.formatCloudApiError(502), /외부 API HTTP 오류 \(502\)/);
+  assert.match(cloudApi.formatCloudApiError(429, 'slow down'), /^API 호출 한도 초과 \(HTTP 429\)/);
+  assert.equal(cloudApi.formatCloudApiError(429, 'slow down').includes('slow down'), false);
+  assert.match(cloudApi.formatCloudApiError(429, 'insufficient_quota'), /한도\/잔액 부족 \(HTTP 429\)/);
+  assert.match(cloudApi.formatCloudApiError(502), /외부 API 서버 일시 오류 \(HTTP 502\)/);
   assert.match(cloudApi.formatCloudApiError(new Error('ERR_CLOUD_API_MODEL_REQUIRED')), /모델이 선택되지 않았습니다/);
   assert.match(cloudApi.formatCloudApiError('ERR_SECRET_NOT_FOUND:cloud_api_key_openai'), /API 키가 등록되지 않았습니다/);
   assert.match(cloudApi.formatCloudApiError('ERR_SECRETS_NOT_DECLARED'), /시크릿 저장소/);
   assert.match(cloudApi.formatCloudApiError('ERR_SECRETS_NET_BRIDGE_REQUIRED'), /시크릿 저장소/);
   assert.match(cloudApi.formatCloudApiError('ERR_NET_HOST_NOT_ALLOWED'), /허용 목록/);
-  assert.equal(cloudApi.formatCloudApiError('custom msg'), 'custom msg');
+  assert.equal(cloudApi.formatCloudApiError('custom msg'), '외부 API 요청에 실패했습니다 (ERR_CLOUD_API_REQUEST_FAILED)');
   assert.equal(cloudApi.formatCloudApiError(''), '외부 API 요청에 실패했습니다.');
 
   // parseCloudApiModelsResponse (inactive metadata + all protocols + sorting + fallback)
@@ -669,7 +676,7 @@ test('cloud-api: fetchCloudApiModels, probeCloudApiConnection, and createCloudAp
 
   // Non-temperature HTTP failure -> throws formatted error
   adapterFetch = async () => makeJsonResponse({ error: { message: 'bad gateway' } }, { ok: false, status: 502 });
-  await assert.rejects(() => adapter.translate('Check gateway'), /외부 API HTTP 오류 \(502\)/);
+  await assert.rejects(() => adapter.translate('Check gateway'), /외부 API 서버 일시 오류 \(HTTP 502\)/);
 
   // AbortError propagates unchanged
   adapterFetch = async () => {

@@ -62,7 +62,8 @@ test('I-0072: REDACT_SECRET_RE masks base64/JWT/+/:=/= Bearer and x-api-key toke
       assert.equal(msg.includes('abc+def'), false, `Bearer tail leaked in error: ${msg}`);
       assert.equal(msg.includes('ghi=='), false, `Bearer padding leaked in error: ${msg}`);
       assert.equal(msg.includes('key+part'), false, `x-api-key leaked in error: ${msg}`);
-      assert.ok(msg.includes('[REDACTED]'), `Expected [REDACTED] in error: ${msg}`);
+      assert.equal(msg.includes('Bad credentials'), false, `Raw HTTP body must never echo: ${msg}`);
+      assert.match(msg, /API 인증 실패 \(HTTP 401\)/);
       return true;
     }
   );

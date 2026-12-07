@@ -139,7 +139,7 @@ test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail 
       null,
       null
     );
-    assert.equal(statusReport.version, '4.0.1');
+    assert.equal(statusReport.version, '4.1.0');
   } finally {
     fs.rmSync(nullOptsTmp, { recursive: true, force: true });
   }
@@ -180,12 +180,12 @@ test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail 
 test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved settingsBridge files and entry syntax guards', () => {
   const baseManifest = loadSourceAddonManifest(MANIFEST_PATH);
 
-  // 1. Live manifest requires Extenra >= 4.0.0
-  assert.equal(baseManifest.version, '4.0.1');
-  assert.equal(baseManifest.compatibility.minHostVersion, '4.0.0');
+  // 1. Live manifest requires Extenra >= 4.1.0
+  assert.equal(baseManifest.version, '4.1.0');
+  assert.equal(baseManifest.compatibility.minHostVersion, '4.1.0');
   const oldHost = validateAddonManifestContract(baseManifest, null, {
     expectedHostProfileId: 'antigravity-desktop',
-    hostVersion: '3.10.3',
+    hostVersion: '4.0.0',
     checkFilesExist: false,
   });
   assert.equal(oldHost.ok, false);
@@ -193,17 +193,17 @@ test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved se
 
   const v4Host = validateAddonManifestContract(baseManifest, null, {
     expectedHostProfileId: 'antigravity-desktop',
-    hostVersion: '4.0.0',
+    hostVersion: '4.1.0',
     checkFilesExist: false,
   });
   assert.equal(v4Host.ok, true);
 
-  // 2. All 4 newly synced Extenra v4.0.0 reserved settingsBridge filenames fail closed
+  // 2. All 4 newly synced Extenra v4.0.0+ reserved settingsBridge filenames fail closed
   for (const reservedFile of ['trusted-sources.json', 'plugin-sources.json', 'update-state.json', 'remote-bridge.json']) {
     const res = validateAddonManifestContract(
       { ...baseManifest, settingsBridge: { fileName: reservedFile, maxBytes: 65536 } },
       null,
-      { hostVersion: '4.0.0', checkFilesExist: false }
+      { hostVersion: '4.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `Expected reserved file ${reservedFile} to be rejected`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE');
@@ -214,7 +214,7 @@ test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved se
     const res = validateAddonManifestContract(
       { ...baseManifest, entry: { rendererScript: badEntry } },
       null,
-      { hostVersion: '4.0.0', checkFilesExist: false }
+      { hostVersion: '4.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `Expected entry "${badEntry}" to be rejected`);
     assert.equal(res.reason, 'ERR_ENTRY_ESCAPES_PLUGIN_DIR');
@@ -557,7 +557,7 @@ test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and
     'docs/templates/RELEASE_NOTES_TEMPLATE.md',
   ]) {
     const content = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-    assert.match(content, /4\.0\.0|4\.0\.x/, `${rel} must reference Extenra 4.0.0 / 4.0.x`);
+    assert.match(content, /4\.1\.0|4\.1\.x/, `${rel} must reference Extenra 4.1.0 / 4.1.x`);
     assert.doesNotMatch(content, /Node\.js\s*`?>=\s*20`?/i, `${rel} must not retain stale Node.js >= 20 prerequisite`);
   }
   for (const rel of [
@@ -612,14 +612,14 @@ test(
     const { scanUnsafeSinksAst } = require(path.join(extenraRoot, 'packages', 'sdk', 'bin', 'ag-addon.js'));
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
 
-    // 1. Extenra v4.0.0 manifest validator rejects 3.10.3 and accepts 4.0.0 on both profiles
+    // 1. Extenra v4.1.0 manifest validator rejects 4.0.0 and accepts 4.1.0 on both profiles
     for (const hostProfileId of ['antigravity-desktop', 'antigravity-remote-web']) {
-      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '3.10.3', checkFilesExist: false });
+      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '4.0.0', checkFilesExist: false });
       assert.equal(oldRes.ok, false);
       assert.equal(oldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
 
-      const okRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '4.0.0', checkFilesExist: false });
-      assert.equal(okRes.ok, true, `Extenra v4.0.0 manifest validation failed on ${hostProfileId}: ${JSON.stringify(okRes)}`);
+      const okRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '4.1.0', checkFilesExist: false });
+      assert.equal(okRes.ok, true, `Extenra v4.1.0 manifest validation failed on ${hostProfileId}: ${JSON.stringify(okRes)}`);
     }
 
     // 2. BOTH Acorn AST AND zero-dep fallback ESTree scanners report 0 violations on dist/renderer.js & built userscript
@@ -657,7 +657,7 @@ test(
     for (const surface of ['desktop', 'remote-web']) {
       const host = createTestHost({
         surface,
-        hostVersion: '4.0.0',
+        hostVersion: '4.1.0',
         themeMode: 'dark',
         initialSettings:
           surface === 'desktop'
@@ -701,7 +701,7 @@ test(
         ui.start();
       });
       try {
-        assert.equal(mountedCtx.env.hostVersion, '4.0.0');
+        assert.equal(mountedCtx.env.hostVersion, '4.1.0');
         assert.equal(host.getSettingsPages()[0].id, QUICK_SETTINGS_TAB_ID);
         assert.equal(host.getSettingsPages()[0].showLocaleSwitch, false);
         assert.equal(host.disposePlugin('ko-thought-translator'), true);

@@ -411,7 +411,7 @@ test('secret-redactor masks escaped JSON quoted headers and all 8 secret header 
     const masked = redactSensitiveText(sample);
     assert.equal(masked.includes('[REDACTED]'), true, `expected redaction for: ${sample}`);
     assert.equal(
-      /(secret-escaped|secret-truncated|tok-escaped|dXNlcjpwYXNz|raw-apikey|goog-key|auth-tok|access-tok|my-top-secret)/.test(
+      /(secret-escaped|secret-truncated|tok-escaped|dXNlcjpwYXNz|raw-apikey|goog-key|auth-tok-12345678|access-tok-12345678|my-top-secret)/.test(
         masked
       ),
       false,

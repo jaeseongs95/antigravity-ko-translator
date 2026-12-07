@@ -95,7 +95,7 @@ function makeMinimalV3Ctx(overrides = {}) {
 
 test('host/addon-registry validates optional AddonManifest.v3.update metadata and rejects unsafe shapes', () => {
   const base = loadSourceAddonManifest(MANIFEST_V3_PATH);
-  const okRes = validateAddonManifestContract(base, null, { hostVersion: '4.0.0', checkFilesExist: false });
+  const okRes = validateAddonManifestContract(base, null, { hostVersion: '4.1.0', checkFilesExist: false });
   assert.equal(okRes.ok, true);
 
   const okWithAsset = validateAddonManifestContract(
@@ -109,7 +109,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
       },
     },
     null,
-    { hostVersion: '4.0.0', checkFilesExist: false }
+    { hostVersion: '4.1.0', checkFilesExist: false }
   );
   assert.equal(okWithAsset.ok, true);
 
@@ -126,7 +126,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
   ];
   for (const badUpdate of invalidCases) {
     const res = validateAddonManifestContract({ ...base, update: badUpdate }, null, {
-      hostVersion: '4.0.0',
+      hostVersion: '4.1.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, false, `must reject update=${JSON.stringify(badUpdate)}`);
@@ -663,7 +663,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '4.0.0',
+        hostVersion: '4.1.0',
         minVersionExclusive: '3.3.0',
         fetchJson,
         fetchBuffer,
@@ -691,7 +691,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '4.0.0',
+        hostVersion: '4.1.0',
         minVersionExclusive: packed.version,
         fetchJson,
         fetchBuffer,
@@ -711,7 +711,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '4.0.0',
+        hostVersion: '4.1.0',
         fetchJson: async () => ({
           ok: true,
           status: 200,

@@ -420,7 +420,7 @@ test(
     // 2. Boot real Extenra v3.9.5 test host & verify full framework integration
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '4.0.0',
+      hostVersion: '4.1.0',
       themeMode: 'dark',
       initialSettings: {
         'ko-thought-translator': {
@@ -465,7 +465,7 @@ test(
 
     assert.ok(mountedCtx);
     try {
-      assert.equal(mountedCtx.env.hostVersion, '4.0.0');
+      assert.equal(mountedCtx.env.hostVersion, '4.1.0');
 
       // Settings page registered with showLocaleSwitch: false
       const pages = host.getSettingsPages();

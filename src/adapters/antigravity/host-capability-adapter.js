@@ -29,12 +29,15 @@ const {
   findForbiddenSecretHeaderKey,
   findForbiddenSecretKey,
   findForbiddenSecretKeyDeep,
+  isAllowedDiagnosticCode,
+  sanitizeErrorLocal,
 } = require('../../core/secret-redactor');
 const {
   stripTrailingSlashes,
   stripBracketsAndTrailingDots,
   isCanonicalLoopbackHost,
   isForbiddenIp,
+  isForbiddenInternalHostname,
   isHttpsNonLoopbackEndpoint,
   safeParseUrl,
   validateTranslationEndpointUrl,
@@ -959,12 +962,29 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
       const res = hasAbortSignal ? await Promise.race([fetchPromise, abortPromise]) : await fetchPromise;
       if (aborted) throw makeAbortError();
 
-      if (res && (res.aborted === true || res.reason === 'ERR_NET_ABORTED')) {
+      if (
+        res &&
+        (res.aborted === true ||
+          res.reason === 'ERR_NET_ABORTED' ||
+          (res.diagnostic && res.diagnostic.code === 'ERR_NET_ABORTED'))
+      ) {
         throw makeAbortError();
       }
 
-      if (!res || (res.ok === false && !res.status && res.reason)) {
-        throw new Error((res && res.reason) || 'ERR_NET_FETCH_FAILED');
+      if (!res || (res.ok === false && !res.status && (res.diagnostic || res.reason))) {
+        const diagCode =
+          res && res.diagnostic && isAllowedDiagnosticCode(res.diagnostic.code) ? res.diagnostic.code : null;
+        const errCode =
+          diagCode ||
+          (res && res.reason
+            ? sanitizeErrorLocal(res.reason, { fallbackCode: 'ERR_NET_FETCH_FAILED' }).code
+            : 'ERR_NET_FETCH_FAILED');
+        const netErr = new Error(errCode);
+        netErr.code = errCode;
+        if (res && res.diagnostic && typeof res.diagnostic === 'object') {
+          netErr.diagnostic = res.diagnostic;
+        }
+        throw netErr;
       }
 
       const status = typeof res.status === 'number' ? res.status : res.ok ? 200 : 0;
@@ -1425,26 +1445,60 @@ function createUiFeedbackFacade(v3Ctx) {
   });
 }
 
+function normalizeHostSanitizedError(res, err, opts) {
+  if (!res || typeof res !== 'object' || !isAllowedDiagnosticCode(res.code)) {
+    return sanitizeErrorLocal(err, opts);
+  }
+  const code = res.code;
+  return Object.freeze({
+    code,
+    reason: code,
+    category: typeof res.category === 'string' && res.category ? res.category : 'internal',
+    httpStatus: typeof res.httpStatus === 'number' ? res.httpStatus : null,
+    retryable: Boolean(res.retryable),
+    safeSummary: typeof res.safeSummary === 'string' ? res.safeSummary : '',
+  });
+}
+
+function runHostRedactText(sec, hasRedactText, text) {
+  const str = String(text == null ? '' : text);
+  if (!str || !hasRedactText) return str;
+  try {
+    const redacted = sec.redactText(str);
+    return typeof redacted === 'string' ? redacted : str;
+  } catch (_err) {
+    return str;
+  }
+}
+
+function isFallbackDiagnosticCode(code, expectedFallback) {
+  return code === 'ERR_UNKNOWN' || code === expectedFallback;
+}
+
+function runHostSanitizeError(sec, hasSanitizeError, err, opts) {
+  if (!hasSanitizeError) return sanitizeErrorLocal(err, opts);
+  const expectedFallback =
+    opts && typeof opts === 'object' && isAllowedDiagnosticCode(opts.fallbackCode) ? opts.fallbackCode : 'ERR_UNKNOWN';
+  try {
+    const normalized = normalizeHostSanitizedError(sec.sanitizeError(err, opts), err, opts);
+    if (!isFallbackDiagnosticCode(normalized.code, expectedFallback)) return normalized;
+    const local = sanitizeErrorLocal(err, opts);
+    return !isFallbackDiagnosticCode(local.code, expectedFallback) ? local : normalized;
+  } catch (_err) {
+    return sanitizeErrorLocal(err, opts);
+  }
+}
+
 function createSecurityFacade(v3Ctx) {
   const sec = v3Ctx && v3Ctx.security && typeof v3Ctx.security === 'object' ? v3Ctx.security : null;
-  if (!sec || typeof sec.redactText !== 'function') {
-    return Object.freeze({
-      available: false,
-      redactText: (text) => String(text == null ? '' : text),
-    });
-  }
+  const hasRedactText = Boolean(sec && typeof sec.redactText === 'function');
+  const hasSanitizeError = Boolean(sec && typeof sec.sanitizeError === 'function');
+
   return Object.freeze({
-    available: true,
-    redactText: (text) => {
-      const str = String(text == null ? '' : text);
-      if (!str) return '';
-      try {
-        const redacted = sec.redactText(str);
-        return typeof redacted === 'string' ? redacted : str;
-      } catch (_err) {
-        return str;
-      }
-    },
+    available: hasRedactText || hasSanitizeError,
+    hasSanitizeError,
+    redactText: (text) => runHostRedactText(sec, hasRedactText, text),
+    sanitizeError: (err, opts) => runHostSanitizeError(sec, hasSanitizeError, err, opts),
   });
 }
 
@@ -1514,13 +1568,7 @@ function isDisallowedExternalHostname(rawHostname) {
   if (!rawHostname || rawHostname.includes('%')) return true;
   const cleanHost = stripBracketsAndTrailingDots(rawHostname);
   if (!cleanHost) return true;
-  if (
-    cleanHost === 'localdomain' ||
-    cleanHost.endsWith('.localdomain') ||
-    cleanHost.endsWith('.localhost') ||
-    cleanHost.endsWith('.local') ||
-    cleanHost.endsWith('.internal')
-  ) {
+  if (isForbiddenInternalHostname(cleanHost)) {
     return true;
   }
   if (isCanonicalLoopbackHost(cleanHost) || isForbiddenIp(cleanHost)) {
@@ -1667,6 +1715,9 @@ function createHostCapabilityAdapter(rawHostCapability) {
   const hasHostSafeStyle = Boolean(v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.createStyleElementSafe === 'function');
   const createStyleElementSafe = (cssText) => createStyleElementSafeFromV3(v3Ctx, cssText);
   const domMethods = createDomCapabilityMethods(v3Ctx);
+  const hasStructuredDiagnostics = Boolean(
+    v3Ctx && v3Ctx.env && v3Ctx.env.capabilities && v3Ctx.env.capabilities.hasStructuredDiagnostics === true
+  );
   const hostVersion =
     v3Ctx && v3Ctx.env && typeof v3Ctx.env.hostVersion === 'string'
       ? v3Ctx.env.hostVersion
@@ -1738,6 +1789,10 @@ function createHostCapabilityAdapter(rawHostCapability) {
       v3: v3Ctx,
       surface,
       hostVersion,
+      hasStructuredDiagnostics:
+        typeof rawHostCapability.hasStructuredDiagnostics === 'boolean'
+          ? rawHostCapability.hasStructuredDiagnostics
+          : hasStructuredDiagnostics,
       isV3: Boolean(v3Ctx),
       isPureV3: false,
       secrets: rawHostCapability.secrets || secretsFacade,
@@ -1747,7 +1802,12 @@ function createHostCapabilityAdapter(rawHostCapability) {
       theme: rawHostCapability.theme || themeFacade,
       files: rawHostCapability.files || filesFacade,
       uiFeedback: rawHostCapability.uiFeedback || uiFeedbackFacade,
-      security: rawHostCapability.security || securityFacade,
+      security:
+        rawHostCapability.security &&
+        typeof rawHostCapability.security.available === 'boolean' &&
+        typeof rawHostCapability.security.sanitizeError === 'function'
+          ? rawHostCapability.security
+          : securityFacade,
       remoteBridge: rawHostCapability.remoteBridge || remoteBridgeFacade,
       externalNav: rawHostCapability.externalNav || externalNavFacade,
       clipboard: rawHostCapability.clipboard || clipboardFacade,
@@ -1804,9 +1864,10 @@ function createHostCapabilityAdapter(rawHostCapability) {
     v3: rawHostCapability,
     surface,
     hostVersion,
+    hasStructuredDiagnostics,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '4.0.1',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '4.1.0',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
