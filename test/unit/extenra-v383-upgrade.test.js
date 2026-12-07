@@ -199,6 +199,7 @@ test('packRelease normalizes CRLF text files to LF so Windows CRLF and clean LF 
       fs.mkdirSync(path.join(targetRepo, 'host'), { recursive: true });
       fs.mkdirSync(path.join(targetRepo, 'scripts'), { recursive: true });
       fs.mkdirSync(path.join(targetRepo, 'skills', 'ko-thought-translator'), { recursive: true });
+      fs.mkdirSync(path.join(targetRepo, 'src'), { recursive: true });
 
       for (const fileName of STATIC_ROOT_FILES) {
         const raw = fs.readFileSync(path.join(REPO_ROOT, fileName), 'utf8').replace(/\r\n/g, '\n');
@@ -208,6 +209,7 @@ test('packRelease normalizes CRLF text files to LF so Windows CRLF and clean LF 
       fs.writeFileSync(path.join(targetRepo, 'dist', 'renderer.js'), distSrc.replace(/\n/g, lineEnding), 'utf8');
       fs.writeFileSync(path.join(targetRepo, 'host', 'cli.js'), `'use strict';${lineEnding}module.exports = {};${lineEnding}`, 'utf8');
       fs.writeFileSync(path.join(targetRepo, 'scripts', 'build.js'), `'use strict';${lineEnding}module.exports = {};${lineEnding}`, 'utf8');
+      fs.writeFileSync(path.join(targetRepo, 'src', 'index.js'), `'use strict';${lineEnding}module.exports = {};${lineEnding}`, 'utf8');
       fs.writeFileSync(
         path.join(targetRepo, 'skills', 'ko-thought-translator', 'SKILL.md'),
         `# Skill${lineEnding}${lineEnding}Body line.${lineEnding}`,
