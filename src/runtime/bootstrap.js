@@ -106,7 +106,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '4.0.0',
+  version = '4.0.1',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -1040,6 +1040,9 @@ function createTranslatorRuntime({
     if (!isPlainRecordObject(item)) return 'INVALID_CUSTOM_PROVIDER_SPEC';
     if (findForbiddenSecretKey(item)) return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER';
     if (findForbiddenSecretKeyDeep(item.bodyTemplate)) return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY';
+    if (item.allowRemoteHttps !== undefined && typeof item.allowRemoteHttps !== 'boolean') {
+      return 'INVALID_ALLOW_REMOTE_HTTPS';
+    }
     if (item.headers !== undefined && !isPlainRecordObject(item.headers)) {
       return 'INVALID_CUSTOM_PROVIDER_SPEC';
     }
@@ -1060,10 +1063,19 @@ function createTranslatorRuntime({
     return null;
   }
 
-  function validateSaveSettingsSubConfig(rawCfg, invalidCode, secretFieldCode, secretQueryCode) {
+  function validateSaveSettingsSubConfig(
+    rawCfg,
+    invalidCode,
+    secretFieldCode,
+    secretQueryCode,
+    checkAllowRemoteHttps = false
+  ) {
     if (rawCfg === undefined) return null;
     if (!rawCfg || typeof rawCfg !== 'object' || Array.isArray(rawCfg)) return invalidCode;
     if (findForbiddenSecretKey(rawCfg)) return secretFieldCode;
+    if (checkAllowRemoteHttps && rawCfg.allowRemoteHttps !== undefined && typeof rawCfg.allowRemoteHttps !== 'boolean') {
+      return 'INVALID_ALLOW_REMOTE_HTTPS';
+    }
     if (typeof rawCfg.baseUrl === 'string' && hasForbiddenSecretUrlParam(rawCfg.baseUrl)) return secretQueryCode;
     return null;
   }
@@ -1082,7 +1094,8 @@ function createTranslatorRuntime({
       patch.llmConfig,
       'INVALID_LLM_CONFIG',
       'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG',
-      'FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL'
+      'FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL',
+      true
     );
     if (llmErr) return llmErr;
     const cloudErr = validateSaveSettingsSubConfig(

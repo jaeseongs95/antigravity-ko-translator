@@ -34,6 +34,7 @@
 | `--install` | `--register` | `0` / `1` | `<appDir>/addons.d/ko-thought-translator.json` 검증·등록, `<appDir>/ko_translator_settings.json` 부재 시 초기화 |
 | `--uninstall` | `--unregister` | `0` / `1` | `<appDir>/addons.d/ko-thought-translator.json` 및 `<appDir>/ko_translator_settings.json` 삭제 |
 | `--rollback` | — | `0` / `1` | `--uninstall`과 동일하게 플러그인 정리 후 `status: "MANIFEST_REMOVED_HOST_PRESERVED"` 반환 |
+| `--help` | `-h` | `0` / `1` | CLI 사용법 요약 출력 후 파일 변경 없이 즉시 종료 |
 
 ### `--status` JSON 출력 필드
 
