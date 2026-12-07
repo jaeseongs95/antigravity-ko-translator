@@ -18,7 +18,15 @@
 const { createDisposableRegistry } = require('../core/disposable-registry');
 const { createProviderRegistry } = require('../core/provider-registry');
 const { createTranslationService } = require('../core/translation-service');
-const { redactSensitiveText } = require('../core/secret-redactor');
+const {
+  redactSensitiveText,
+  isPlainRecordObject,
+  hasDangerousProtoKey,
+  findForbiddenSecretKey,
+  findForbiddenSecretKeyDeep,
+  findForbiddenSecretHeaderKey,
+  hasForbiddenSecretUrlParam,
+} = require('../core/secret-redactor');
 const { createObserverScheduler } = require('./observer-scheduler');
 
 function resolveBooleanOption(overrideVal, fallback) {
@@ -85,7 +93,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.10.7',
+  version = '3.10.8',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -1015,12 +1023,72 @@ function createTranslatorRuntime({
     return getStatus();
   }
 
+  function validateSaveSettingsCustomProviderItem(item) {
+    if (!isPlainRecordObject(item)) return 'INVALID_CUSTOM_PROVIDER_SPEC';
+    if (findForbiddenSecretKey(item)) return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER';
+    if (findForbiddenSecretKeyDeep(item.bodyTemplate)) return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY';
+    if (item.headers !== undefined && !isPlainRecordObject(item.headers)) {
+      return 'INVALID_CUSTOM_PROVIDER_SPEC';
+    }
+    if (findForbiddenSecretHeaderKey(item.headers)) return 'FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS';
+    const rawEp = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
+    if (typeof rawEp === 'string' && hasForbiddenSecretUrlParam(rawEp)) {
+      return 'FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS';
+    }
+    return null;
+  }
+
+  function validateSaveSettingsCustomProviders(list) {
+    if (!Array.isArray(list)) return 'INVALID_CUSTOM_PROVIDERS_LIST';
+    for (const item of list) {
+      const err = validateSaveSettingsCustomProviderItem(item);
+      if (err) return err;
+    }
+    return null;
+  }
+
+  function validateSaveSettingsSubConfig(rawCfg, invalidCode, secretFieldCode, secretQueryCode) {
+    if (rawCfg === undefined) return null;
+    if (!rawCfg || typeof rawCfg !== 'object' || Array.isArray(rawCfg)) return invalidCode;
+    if (findForbiddenSecretKey(rawCfg)) return secretFieldCode;
+    if (typeof rawCfg.baseUrl === 'string' && hasForbiddenSecretUrlParam(rawCfg.baseUrl)) return secretQueryCode;
+    return null;
+  }
+
+  function validateSaveSettingsPatch(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return 'INVALID_SETTINGS_PATCH';
+    if (hasDangerousProtoKey(patch)) return 'ERR_UNSAFE_JSON_PROTO_KEY';
+    if (findForbiddenSecretKey(patch)) return 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS';
+    if (patch.schemaVersion !== undefined && patch.schemaVersion !== 1) return 'UNSUPPORTED_SETTINGS_SCHEMA_VERSION';
+    for (const boolKey of ['enabled', 'translateThinking', 'showThinking', 'translateStaticUi']) {
+      if (patch[boolKey] !== undefined && typeof patch[boolKey] !== 'boolean') {
+        return `INVALID_BOOLEAN_SETTING:${boolKey}`;
+      }
+    }
+    const llmErr = validateSaveSettingsSubConfig(
+      patch.llmConfig,
+      'INVALID_LLM_CONFIG',
+      'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG',
+      'FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL'
+    );
+    if (llmErr) return llmErr;
+    const cloudErr = validateSaveSettingsSubConfig(
+      patch.cloudApiConfig,
+      'INVALID_CLOUD_API_CONFIG',
+      'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG',
+      'ERR_CLOUD_API_SECRET_QUERY_FORBIDDEN'
+    );
+    if (cloudErr) return cloudErr;
+    return patch.customProviders !== undefined ? validateSaveSettingsCustomProviders(patch.customProviders) : null;
+  }
+
   async function saveSettings(patch = {}) {
     if (disposed) {
       return { ok: false, persisted: false, reason: 'ERR_INSTANCE_DISPOSED', status: getStatus() };
     }
-    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
-      return { ok: false, persisted: false, reason: 'INVALID_SETTINGS_PATCH', status: getStatus() };
+    const patchError = validateSaveSettingsPatch(patch);
+    if (patchError) {
+      return { ok: false, persisted: false, reason: patchError, status: getStatus() };
     }
     const candidateProviderRaw =
       patch.provider !== undefined ? patch.provider : state.provider || defaultProviderId;
@@ -1035,19 +1103,6 @@ function createTranslatorRuntime({
         reason: `INVALID_PROVIDER_ID:${String(candidateProviderRaw)}`,
         status: getStatus(),
       };
-    }
-
-    if (patch.llmConfig !== undefined && (!patch.llmConfig || typeof patch.llmConfig !== 'object' || Array.isArray(patch.llmConfig))) {
-      return { ok: false, persisted: false, reason: 'INVALID_LLM_CONFIG', status: getStatus() };
-    }
-    if (
-      patch.cloudApiConfig !== undefined &&
-      (!patch.cloudApiConfig || typeof patch.cloudApiConfig !== 'object' || Array.isArray(patch.cloudApiConfig))
-    ) {
-      return { ok: false, persisted: false, reason: 'INVALID_CLOUD_API_CONFIG', status: getStatus() };
-    }
-    if (patch.customProviders !== undefined && !Array.isArray(patch.customProviders)) {
-      return { ok: false, persisted: false, reason: 'INVALID_CUSTOM_PROVIDERS_LIST', status: getStatus() };
     }
 
     const nextLlmConfig =

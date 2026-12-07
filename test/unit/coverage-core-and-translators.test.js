@@ -1473,8 +1473,11 @@ test('local-llm: sanitizeLlmOutput, buildChatUrl, adapter lifecycle, unload hint
 
 test('custom-provider: validation, template interpolation, response extraction, and adapter', async () => {
   // sanitizeHeaders
-  assert.deepEqual(customProvider.sanitizeHeaders(null), Object.create(null));
-  assert.deepEqual(customProvider.sanitizeHeaders([]), Object.create(null));
+  assert.deepEqual(customProvider.sanitizeHeaders(undefined), Object.create(null));
+  assert.throws(() => customProvider.sanitizeHeaders(null), /INVALID_CUSTOM_PROVIDER_SPEC/);
+  assert.throws(() => customProvider.sanitizeHeaders([]), /INVALID_CUSTOM_PROVIDER_SPEC/);
+  assert.throws(() => customProvider.sanitizeHeaders('Authorization: Bearer x'), /INVALID_CUSTOM_PROVIDER_SPEC/);
+  assert.throws(() => customProvider.sanitizeHeaders(123), /INVALID_CUSTOM_PROVIDER_SPEC/);
   assert.throws(() => customProvider.sanitizeHeaders({ 'Bad Header': '1' }), RangeError);
   assert.throws(() => customProvider.sanitizeHeaders({ Authorization: 'Bearer x' }), RangeError);
   assert.throws(() => customProvider.sanitizeHeaders({ 'Sec-Fetch-Site': 'none' }), RangeError);
@@ -1489,11 +1492,14 @@ test('custom-provider: validation, template interpolation, response extraction, 
   for (let i = 0; i < 18; i++) deepObj = { next: deepObj };
   assert.throws(() => customProvider.sanitizeBodyTemplate(deepObj), RangeError);
   assert.throws(() => customProvider.sanitizeBodyTemplate({ bad: undefined }), TypeError);
-  const protoCarrier = Object.defineProperty({ constructor: 'drop', prototype: 'drop', keep: [1, true, null] }, '__proto__', {
+  const protoCarrier = Object.defineProperty({ keep: [1, true, null] }, '__proto__', {
     value: 'drop',
     enumerable: true,
   });
-  const sanitizedTpl = customProvider.sanitizeBodyTemplate(protoCarrier);
+  assert.throws(() => customProvider.sanitizeBodyTemplate(protoCarrier), /ERR_UNSAFE_JSON_PROTO_KEY/);
+  assert.throws(() => customProvider.sanitizeBodyTemplate({ constructor: 'drop' }), /ERR_UNSAFE_JSON_PROTO_KEY/);
+  assert.throws(() => customProvider.sanitizeBodyTemplate({ prototype: 'drop' }), /ERR_UNSAFE_JSON_PROTO_KEY/);
+  const sanitizedTpl = customProvider.sanitizeBodyTemplate({ keep: [1, true, null] });
   assert.deepEqual(Object.keys(sanitizedTpl), ['keep']);
 
   // validateResponsePath

@@ -13,8 +13,10 @@ const {
 } = require('./llm-batch-protocol');
 const {
   SECRET_HEADER_RE,
+  isPlainRecordObject,
   isForbiddenSecretFieldName,
   isForbiddenSecretHeaderName,
+  hasDangerousProtoKey,
   hasForbiddenSecretUrlParam,
 } = require('../../core/secret-redactor');
 
@@ -56,34 +58,58 @@ function sanitizeLabel(rawLabel, fallbackId) {
   return cleaned.slice(0, 80);
 }
 
+function validateSingleCustomHeaderEntry(rawName, rawVal) {
+  const name = String(rawName || '').trim();
+  if (!name || !HEADER_NAME_REGEX.test(name)) {
+    throw new RangeError(`Invalid HTTP header name: "${rawName}"`);
+  }
+  const lower = name.toLowerCase();
+  if (isForbiddenSecretHeaderName(lower) || SECRET_HEADER_RE.test(lower)) {
+    throw new RangeError(`Forbidden HTTP header name (FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS): "${name}"`);
+  }
+  if (FORBIDDEN_HEADER_NAMES.has(lower) || lower.startsWith('sec-') || lower.startsWith('proxy-')) {
+    throw new RangeError(`Forbidden HTTP header name: "${name}"`);
+  }
+  const val = String(rawVal ?? '');
+  if (/[\r\n\0]/.test(val)) {
+    throw new RangeError(`Header "${name}" contains forbidden CR/LF/NUL control characters`);
+  }
+  return [name, val];
+}
+
 function sanitizeHeaders(rawHeaders) {
   const out = Object.create(null);
-  if (!rawHeaders || typeof rawHeaders !== 'object' || Array.isArray(rawHeaders)) {
+  if (rawHeaders === undefined) {
     return Object.freeze(out);
   }
+  if (!isPlainRecordObject(rawHeaders)) {
+    throw new TypeError('INVALID_CUSTOM_PROVIDER_SPEC: headers must be a plain object');
+  }
+  if (hasDangerousProtoKey(rawHeaders)) {
+    throw new RangeError('ERR_UNSAFE_JSON_PROTO_KEY');
+  }
   for (const [rawName, rawVal] of Object.entries(rawHeaders)) {
-    const name = String(rawName || '').trim();
-    if (!name || !HEADER_NAME_REGEX.test(name)) {
-      throw new RangeError(`Invalid HTTP header name: "${rawName}"`);
-    }
-    const lower = name.toLowerCase();
-    if (isForbiddenSecretHeaderName(lower) || SECRET_HEADER_RE.test(lower)) {
-      throw new RangeError(`Forbidden HTTP header name (FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS): "${name}"`);
-    }
-    if (
-      FORBIDDEN_HEADER_NAMES.has(lower) ||
-      lower.startsWith('sec-') ||
-      lower.startsWith('proxy-')
-    ) {
-      throw new RangeError(`Forbidden HTTP header name: "${name}"`);
-    }
-    const val = String(rawVal ?? '');
-    if (/[\r\n\0]/.test(val)) {
-      throw new RangeError(`Header "${name}" contains forbidden CR/LF/NUL control characters`);
-    }
+    const [name, val] = validateSingleCustomHeaderEntry(rawName, rawVal);
     out[name] = val;
   }
   return Object.freeze(out);
+}
+
+function sanitizeBodyTemplateObject(val, depth) {
+  const clone = Object.create(null);
+  for (const k of Object.getOwnPropertyNames(val)) {
+    if (FORBIDDEN_PATH_SEGMENTS.has(k)) {
+      throw new RangeError(`ERR_UNSAFE_JSON_PROTO_KEY:${k}`);
+    }
+    if (!Object.prototype.propertyIsEnumerable.call(val, k)) {
+      continue;
+    }
+    if (isForbiddenSecretFieldName(k)) {
+      throw new RangeError(`FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY:${k}`);
+    }
+    clone[k] = sanitizeBodyTemplate(val[k], depth + 1);
+  }
+  return Object.freeze(clone);
 }
 
 function sanitizeBodyTemplate(val, depth = 0) {
@@ -97,17 +123,7 @@ function sanitizeBodyTemplate(val, depth = 0) {
     return Object.freeze(val.map((item) => sanitizeBodyTemplate(item, depth + 1)));
   }
   if (typeof val === 'object') {
-    const clone = Object.create(null);
-    for (const [k, v] of Object.entries(val)) {
-      if (FORBIDDEN_PATH_SEGMENTS.has(k)) {
-        continue;
-      }
-      if (isForbiddenSecretFieldName(k)) {
-        throw new RangeError(`FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY:${k}`);
-      }
-      clone[k] = sanitizeBodyTemplate(v, depth + 1);
-    }
-    return Object.freeze(clone);
+    return sanitizeBodyTemplateObject(val, depth);
   }
   throw new TypeError(`Unsupported value type in bodyTemplate: ${typeof val}`);
 }
@@ -166,12 +182,17 @@ function isReservedProviderId(rawNormalizedId, canonicalId, aliasMap, reservedId
   return Boolean(aliasMap && Object.prototype.hasOwnProperty.call(aliasMap, rawNormalizedId));
 }
 
-function validateCustomProviderSpec(
-  rawSpec,
-  { aliasMap = PROVIDER_ALIAS_MAP, reservedIds = BUILTIN_PROVIDER_IDS } = {}
-) {
+function clampBoundedInt(rawVal, min, max, fallback) {
+  const num = Number(rawVal);
+  return Number.isFinite(num) ? Math.min(max, Math.max(min, Math.trunc(num))) : fallback;
+}
+
+function validateCustomProviderMeta(rawSpec, { aliasMap, reservedIds }) {
   if (!rawSpec || typeof rawSpec !== 'object' || Array.isArray(rawSpec)) {
     throw new TypeError('CustomProviderSpec must be an object');
+  }
+  if (hasDangerousProtoKey(rawSpec)) {
+    throw new RangeError('ERR_UNSAFE_JSON_PROTO_KEY');
   }
   for (const k of Object.keys(rawSpec)) {
     if (isForbiddenSecretFieldName(k)) {
@@ -186,8 +207,14 @@ function validateCustomProviderSpec(
   if (!canonicalId || isReservedProviderId(rawNormalizedId, canonicalId, aliasMap, reservedIds)) {
     throw new RangeError(`Custom provider id "${rawNormalizedId}" conflicts with built-in provider`);
   }
-  const id = canonicalId;
-  const label = sanitizeLabel(rawSpec.label, id);
+  return { id: canonicalId, label: sanitizeLabel(rawSpec.label, canonicalId) };
+}
+
+function validateCustomProviderSpec(
+  rawSpec,
+  { aliasMap = PROVIDER_ALIAS_MAP, reservedIds = BUILTIN_PROVIDER_IDS } = {}
+) {
+  const { id, label } = validateCustomProviderMeta(rawSpec, { aliasMap, reservedIds });
   if (rawSpec.allowRemoteHttps !== undefined && typeof rawSpec.allowRemoteHttps !== 'boolean') {
     throw new TypeError('allowRemoteHttps must be a boolean');
   }
@@ -198,41 +225,28 @@ function validateCustomProviderSpec(
     );
   }
   const parsedUrl = validateTranslationEndpointUrl(rawSpec.endpointUrl, { allowRemoteHttps });
-  const method = rawSpec.method === undefined ? 'POST' : String(rawSpec.method).toUpperCase();
+  if (rawSpec.method !== undefined && typeof rawSpec.method !== 'string') {
+    throw new RangeError('Unsupported custom provider HTTP method (only POST is allowed)');
+  }
+  const method = rawSpec.method === undefined ? 'POST' : rawSpec.method.toUpperCase();
   if (method !== 'POST') {
     throw new RangeError(`Unsupported custom provider HTTP method "${method}" (only POST is allowed)`);
   }
   const headers = sanitizeHeaders(rawSpec.headers);
-  if (
-    rawSpec.bodyTemplate === null ||
-    rawSpec.bodyTemplate === undefined ||
-    typeof rawSpec.bodyTemplate !== 'object'
-  ) {
+  if (rawSpec.bodyTemplate === null || rawSpec.bodyTemplate === undefined || typeof rawSpec.bodyTemplate !== 'object') {
     throw new TypeError('bodyTemplate must be a JSON object or array');
   }
-  const bodyTemplate = sanitizeBodyTemplate(rawSpec.bodyTemplate);
-  const responsePath = validateResponsePath(rawSpec.responsePath);
-
-  const concRaw = Number(rawSpec.maxConcurrency);
-  const maxConcurrency = Number.isFinite(concRaw)
-    ? Math.min(8, Math.max(1, Math.trunc(concRaw)))
-    : 2;
-  const timeoutRaw = Number(rawSpec.timeoutMs);
-  const timeoutMs = Number.isFinite(timeoutRaw)
-    ? Math.min(120000, Math.max(1000, Math.trunc(timeoutRaw)))
-    : 15000;
-
   return Object.freeze({
     id,
     label,
     endpointUrl: parsedUrl.href,
     method: 'POST',
     headers,
-    bodyTemplate,
-    responsePath,
+    bodyTemplate: sanitizeBodyTemplate(rawSpec.bodyTemplate),
+    responsePath: validateResponsePath(rawSpec.responsePath),
     allowRemoteHttps,
-    maxConcurrency,
-    timeoutMs,
+    maxConcurrency: clampBoundedInt(rawSpec.maxConcurrency, 1, 8, 2),
+    timeoutMs: clampBoundedInt(rawSpec.timeoutMs, 1000, 120000, 15000),
   });
 }
 

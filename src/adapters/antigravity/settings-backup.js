@@ -18,6 +18,7 @@ const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../tra
 const { validateCustomProviderSpec } = require('../translators/custom-provider');
 const { normalizeProviderId } = require('../../core/provider-registry');
 const {
+  isPlainRecordObject,
   hasForbiddenSecretUrlParam,
   hasDangerousProtoKey,
   findForbiddenSecretHeaderKey,
@@ -162,6 +163,29 @@ function validateImportedCloudApiConfig(rawCloud) {
   };
 }
 
+function validateSingleImportedCustomProvider(item, seenIds) {
+  if (isPlainRecordObject(item)) {
+    assertNoForbiddenSecretKeys(item, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER');
+    assertNoForbiddenSecretKeysDeep(item.bodyTemplate, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY');
+    if (item.headers !== undefined && !isPlainRecordObject(item.headers)) {
+      throw new Error('INVALID_CUSTOM_PROVIDER_SPEC');
+    }
+    if (findForbiddenSecretHeaderKey(item.headers)) {
+      throw new Error('FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS');
+    }
+    const rawEp = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
+    if (hasForbiddenSecretUrlParam(String(rawEp || ''))) {
+      throw new Error('FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS');
+    }
+  }
+  const spec = validateCustomProviderSpec(item);
+  if (seenIds.has(spec.id)) {
+    throw new Error(`DUPLICATE_CUSTOM_PROVIDER_ID:${spec.id}`);
+  }
+  seenIds.add(spec.id);
+  return spec;
+}
+
 function validateImportedCustomProviders(rawList) {
   const list = rawList === undefined ? [] : rawList;
   if (!Array.isArray(list)) {
@@ -171,27 +195,7 @@ function validateImportedCustomProviders(rawList) {
     throw new Error('TOO_MANY_CUSTOM_PROVIDERS');
   }
   const seenIds = new Set();
-  const validated = [];
-  for (const item of list) {
-    if (item && typeof item === 'object' && !Array.isArray(item)) {
-      assertNoForbiddenSecretKeys(item, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER');
-      assertNoForbiddenSecretKeysDeep(item.bodyTemplate, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY');
-      if (findForbiddenSecretHeaderKey(item.headers)) {
-        throw new Error('FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS');
-      }
-      const rawEp = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
-      if (hasForbiddenSecretUrlParam(String(rawEp || ''))) {
-        throw new Error('FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS');
-      }
-    }
-    const spec = validateCustomProviderSpec(item);
-    if (seenIds.has(spec.id)) {
-      throw new Error(`DUPLICATE_CUSTOM_PROVIDER_ID:${spec.id}`);
-    }
-    seenIds.add(spec.id);
-    validated.push(spec);
-  }
-  return validated;
+  return list.map((item) => validateSingleImportedCustomProvider(item, seenIds));
 }
 
 function sanitizeExportableLlmConfig(rawLlm) {
@@ -257,45 +261,55 @@ function sanitizeExportableCloudApiConfig(rawCloud) {
   }
 }
 
+function isExportableCustomProviderSafe(item) {
+  if (!isPlainRecordObject(item)) return false;
+  if (item.headers !== undefined && !isPlainRecordObject(item.headers)) return false;
+  return !(
+    hasDangerousJsonKey(item) ||
+    findForbiddenSecretKey(item) ||
+    findForbiddenSecretKeyDeep(item.bodyTemplate) ||
+    findForbiddenSecretHeaderKey(item.headers)
+  );
+}
+
+function sanitizeSingleExportableCustomProvider(item, seen) {
+  if (!isExportableCustomProviderSafe(item)) return null;
+  const rawEp = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
+  if (typeof rawEp !== 'string' || CONTROL_CHAR_RE.test(rawEp) || hasForbiddenSecretUrlParam(rawEp)) {
+    return null;
+  }
+  try {
+    const spec = validateCustomProviderSpec({
+      ...item,
+      endpointUrl: rawEp,
+      allowRemoteHttps: item.allowRemoteHttps === true,
+    });
+    if (seen.has(spec.id)) return null;
+    seen.add(spec.id);
+    return {
+      id: spec.id,
+      label: spec.label,
+      endpointUrl: spec.endpointUrl,
+      method: spec.method,
+      headers: { ...spec.headers },
+      bodyTemplate: spec.bodyTemplate,
+      responsePath: spec.responsePath,
+      allowRemoteHttps: spec.allowRemoteHttps,
+      maxConcurrency: spec.maxConcurrency,
+      timeoutMs: spec.timeoutMs,
+    };
+  } catch (_err) {
+    return null;
+  }
+}
+
 function sanitizeExportableCustomProviders(rawList) {
   if (!Array.isArray(rawList)) return [];
   const out = [];
   const seen = new Set();
   for (const item of rawList.slice(0, 16)) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-    if (
-      hasDangerousJsonKey(item) ||
-      findForbiddenSecretKey(item) ||
-      findForbiddenSecretKeyDeep(item.bodyTemplate) ||
-      findForbiddenSecretHeaderKey(item.headers)
-    ) {
-      continue;
-    }
-    const rawEp = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
-    if (typeof rawEp !== 'string' || CONTROL_CHAR_RE.test(rawEp) || hasForbiddenSecretUrlParam(rawEp)) {
-      continue;
-    }
-    try {
-      const spec = validateCustomProviderSpec({
-        ...item,
-        endpointUrl: rawEp,
-        allowRemoteHttps: item.allowRemoteHttps === true,
-      });
-      if (seen.has(spec.id)) continue;
-      seen.add(spec.id);
-      out.push({
-        id: spec.id,
-        label: spec.label,
-        endpointUrl: spec.endpointUrl,
-        method: spec.method,
-        headers: { ...spec.headers },
-        bodyTemplate: spec.bodyTemplate,
-        responsePath: spec.responsePath,
-        allowRemoteHttps: spec.allowRemoteHttps,
-        maxConcurrency: spec.maxConcurrency,
-        timeoutMs: spec.timeoutMs,
-      });
-    } catch (_err) {}
+    const safe = sanitizeSingleExportableCustomProvider(item, seen);
+    if (safe) out.push(safe);
   }
   return out;
 }
