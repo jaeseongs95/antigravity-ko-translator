@@ -26,6 +26,12 @@ function buildEffectiveNoTranslateSelector(extraSelector, doc) {
   return `${BASE_NO_TRANSLATE_SELECTOR}, ${extraSelector.trim()}`;
 }
 
+/**
+ * Creates the read-only Thinking block overlay translator preserving protected code spans and inline DOM nodes.
+ *
+ * @param {Record<string, unknown>} options
+ * @returns {Record<string, Function>}
+ */
 function createAntigravityThinkingTranslator({
   targetDoc,
   catalog,

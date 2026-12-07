@@ -2,28 +2,66 @@
 
 const DEFAULT_GTX_ENDPOINT = 'https://translate.googleapis.com/translate_a/single';
 
+function tryComposeNativeAbortSignal(localSignal, externalSignal) {
+  if (
+    typeof AbortSignal !== 'function' ||
+    typeof AbortSignal.any !== 'function' ||
+    !(externalSignal instanceof AbortSignal)
+  ) {
+    return null;
+  }
+  try {
+    return AbortSignal.any([localSignal, externalSignal]);
+  } catch (_err) {
+    return null;
+  }
+}
+
+/**
+ * Creates a timeout-bounded `AbortSignal` optionally composed with an external `AbortSignal`
+ * via native `AbortSignal.any()` (falling back to listener forwarding for duck-typed signals).
+ *
+ * @param {AbortSignal | { aborted?: boolean, addEventListener?: Function, removeEventListener?: Function } | null | undefined} externalSignal
+ * @param {number} timeoutMs
+ * @param {typeof setTimeout} [setTimer=setTimeout]
+ * @param {typeof clearTimeout} [clearTimer=clearTimeout]
+ * @returns {{ signal: AbortSignal, cleanup: () => void }}
+ */
 function createLinkedAbort(externalSignal, timeoutMs, setTimer = setTimeout, clearTimer = clearTimeout) {
   const ctrl = new AbortController();
   const timer = setTimer(() => ctrl.abort(), timeoutMs);
-  const onAbort = () => ctrl.abort();
+  let signal = ctrl.signal;
+  let onAbort = null;
   if (externalSignal) {
     if (externalSignal.aborted) {
       ctrl.abort();
-    } else if (typeof externalSignal.addEventListener === 'function') {
-      externalSignal.addEventListener('abort', onAbort, { once: true });
+    } else {
+      const composed = tryComposeNativeAbortSignal(ctrl.signal, externalSignal);
+      if (composed) {
+        signal = composed;
+      } else if (typeof externalSignal.addEventListener === 'function') {
+        onAbort = () => ctrl.abort();
+        externalSignal.addEventListener('abort', onAbort, { once: true });
+      }
     }
   }
   return {
-    signal: ctrl.signal,
+    signal,
     cleanup() {
       clearTimer(timer);
-      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+      if (onAbort && externalSignal && typeof externalSignal.removeEventListener === 'function') {
         externalSignal.removeEventListener('abort', onAbort);
       }
     },
   };
 }
 
+/**
+ * Creates the built-in Google Translate HTTPS adapter.
+ *
+ * @param {{ fetchFn?: Function | null, endpointUrl?: string, timeoutMs?: number, maxConcurrency?: number, setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout }} [options]
+ * @returns {import('../../core/provider-registry').TranslationProvider}
+ */
 function createGoogleTranslateAdapter({
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
   endpointUrl = DEFAULT_GTX_ENDPOINT,

@@ -13,6 +13,14 @@
  * on standard `fetch`.
  */
 
+const { safeParseUrl } = require('./endpoint-validator');
+
+/**
+ * Detects an active Userscript `GM_xmlhttpRequest` or `GM.xmlHttpRequest` transport function if available.
+ *
+ * @param {Record<string, unknown> | null} [globalScope]
+ * @returns {Function | null}
+ */
 function detectGmXhr(globalScope) {
   try {
     if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
@@ -38,18 +46,17 @@ function isHttpsUrl(rawUrl) {
 
 function isRedirectedFinalUrl(requestUrl, finalUrl) {
   if (typeof finalUrl !== 'string' || !finalUrl.trim()) return false;
-  try {
-    const reqParsed = new URL(requestUrl);
-    const finalParsed = new URL(finalUrl.trim());
-    return (
-      reqParsed.protocol !== finalParsed.protocol ||
-      reqParsed.host !== finalParsed.host ||
-      reqParsed.pathname !== finalParsed.pathname ||
-      reqParsed.search !== finalParsed.search
-    );
-  } catch (_err) {
+  const reqParsed = safeParseUrl(requestUrl);
+  const finalParsed = safeParseUrl(finalUrl.trim());
+  if (!reqParsed || !finalParsed) {
     return true;
   }
+  return (
+    reqParsed.protocol !== finalParsed.protocol ||
+    reqParsed.host !== finalParsed.host ||
+    reqParsed.pathname !== finalParsed.pathname ||
+    reqParsed.search !== finalParsed.search
+  );
 }
 
 function makeAbortError() {
@@ -58,6 +65,13 @@ function makeAbortError() {
   return err;
 }
 
+/**
+ * Creates a CSP/CORS-resilient HTTPS fetch wrapper using `GM_xmlhttpRequest` in Userscript runtimes
+ * while delegating non-HTTPS requests to `fallbackFetch`.
+ *
+ * @param {{ fallbackFetch?: Function | null, gmXhr?: Function | null, globalScope?: Record<string, unknown> | null }} [options]
+ * @returns {Function | null}
+ */
 function createUserscriptFetch({
   fallbackFetch = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
   gmXhr = null,

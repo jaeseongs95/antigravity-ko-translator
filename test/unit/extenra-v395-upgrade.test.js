@@ -33,7 +33,7 @@ const { STORAGE_KEYS } = require('../../src/adapters/antigravity/storage-port');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V395_SHA = '204b96e7e4c0a24e23ba43d69f58b175949a2040';
+const EXTENRA_V400_SHA = '9d20f95bde39e03356ac9de1e0a9296a0f4aa191';
 
 function resolveExtenraRoot() {
   const candidates = [
@@ -393,10 +393,10 @@ test('ctx.lifecycle.signal aborts in-flight translations and disposes runtime on
   }
 });
 
-test('CI workflow pins sibling Extenra checkout to immutable v3.9.5 commit SHA', () => {
+test('CI workflow pins sibling Extenra checkout to immutable v4.0.0 commit SHA', () => {
   const yml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
-  assert.match(yml, new RegExp(`ref:\\s*${EXTENRA_V395_SHA}\\b`));
-  assert.match(yml, /Extenra v3\.9\.5/);
+  assert.match(yml, new RegExp(`ref:\\s*${EXTENRA_V400_SHA}\\b`));
+  assert.match(yml, /Extenra v4\.0\.0/);
 });
 
 test(
@@ -420,7 +420,7 @@ test(
     // 2. Boot real Extenra v3.9.5 test host & verify full framework integration
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '3.9.5',
+      hostVersion: '4.0.0',
       themeMode: 'dark',
       initialSettings: {
         'ko-thought-translator': {
@@ -465,7 +465,7 @@ test(
 
     assert.ok(mountedCtx);
     try {
-      assert.equal(mountedCtx.env.hostVersion, '3.9.5');
+      assert.equal(mountedCtx.env.hostVersion, '4.0.0');
 
       // Settings page registered with showLocaleSwitch: false
       const pages = host.getSettingsPages();

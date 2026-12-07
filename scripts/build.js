@@ -9,6 +9,7 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
 const esbuild = require('esbuild');
+const { assertSupportedNodeVersion } = require('../host/node-version-guard');
 const {
   lstatNoFollow,
   isStrictlyInsideDir,
@@ -27,8 +28,23 @@ const ENTRY_FILE = path.join(SRC_ROOT, 'index.js');
 const OUTPUT_BUNDLE_REL_PATH = 'dist/renderer.js';
 const PLUGIN_VERSION =
   JSON.parse(readRegularFileNoSymlink(path.join(REPO_ROOT, 'package.json'), { label: 'packageJson' }).toString('utf8'))
-    .version || '3.10.8';
+    .version || '4.0.0';
 
+/**
+ * @typedef {object} BundleBuildResult
+ * @property {boolean} ok
+ * @property {boolean} checkOnly
+ * @property {string} output
+ * @property {number} bytes
+ * @property {string} sha256
+ */
+
+/**
+ * Compiles `src/index.js` into a deterministic browser IIFE renderer bundle via `esbuild`.
+ *
+ * @param {string} [entryAbs=ENTRY_FILE]
+ * @returns {string}
+ */
 function generateBundleSource(entryAbs = ENTRY_FILE) {
   const result = esbuild.buildSync({
     entryPoints: [entryAbs],
@@ -68,7 +84,7 @@ function writeOrCheckArtifact(relPath, sourceText, checkOnly, repoRoot = REPO_RO
   }
   const outDir = path.dirname(outPath);
   const fileName = path.basename(outPath);
-  const sha256 = crypto.createHash('sha256').update(sourceText, 'utf8').digest('hex');
+  const sha256 = crypto.hash('sha256', sourceText, 'hex');
 
   if (checkOnly) {
     assertNoSymlinkAncestors(outPath);
@@ -95,7 +111,14 @@ function writeOrCheckArtifact(relPath, sourceText, checkOnly, repoRoot = REPO_RO
   };
 }
 
-function buildBundle({ checkOnly = false, repoRoot = REPO_ROOT, entryAbs = ENTRY_FILE } = {}) {
+/**
+ * Builds or byte-verifies `dist/renderer.js` after enforcing the Node.js `>= 24.0.0` guard.
+ *
+ * @param {{ checkOnly?: boolean, repoRoot?: string, entryAbs?: string, nodeVersion?: string }} [options]
+ * @returns {BundleBuildResult}
+ */
+function buildBundle({ checkOnly = false, repoRoot = REPO_ROOT, entryAbs = ENTRY_FILE, nodeVersion = undefined } = {}) {
+  assertSupportedNodeVersion(nodeVersion);
   const rendererInfo = writeOrCheckArtifact(
     OUTPUT_BUNDLE_REL_PATH,
     generateBundleSource(entryAbs),

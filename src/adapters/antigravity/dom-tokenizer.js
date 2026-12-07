@@ -51,6 +51,13 @@ function isWholeProtectedCodeBlock(el) {
   return false;
 }
 
+/**
+ * Tokenizes a DOM block element into placeholder text (`⟦C#⟧`) and cloned protected inline DOM nodes.
+ *
+ * @param {Element} blockEl
+ * @param {Document | null} [targetDoc=null]
+ * @returns {{ tokenizedText: string, savedNodes: Node[], skipTranslation: boolean }}
+ */
 function tokenizeBlockElement(blockEl, targetDoc = null) {
   if (!blockEl || typeof blockEl.cloneNode !== 'function') {
     return { tokenizedText: '', savedNodes: [], skipTranslation: false };
@@ -100,6 +107,15 @@ function tokenizeBlockElement(blockEl, targetDoc = null) {
   return { tokenizedText, savedNodes, skipTranslation: false };
 }
 
+/**
+ * Rebuilds a translated read-only overlay element restoring cloned inline protected nodes without using `innerHTML`.
+ *
+ * @param {Element} origEl
+ * @param {Node[]} savedNodes
+ * @param {string} translatedText
+ * @param {Document | null} [targetDoc=null]
+ * @returns {Element}
+ */
 function buildTranslatedBlockElement(origEl, savedNodes, translatedText, targetDoc = null) {
   const doc = targetDoc || (origEl && origEl.ownerDocument) || null;
   const out = origEl.cloneNode(false);

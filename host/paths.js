@@ -17,6 +17,34 @@ const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const SOURCE_MANIFEST_PATH = path.join(PLUGIN_ROOT, 'addon-manifest.v3.json');
 const RENDERER_BUNDLE_PATH = path.join(PLUGIN_ROOT, 'dist', 'renderer.js');
 
+/**
+ * @typedef {object} HostPathMap
+ * @property {string} PLUGIN_ID
+ * @property {string} PLUGIN_ROOT
+ * @property {string} SOURCE_MANIFEST_PATH
+ * @property {string} RENDERER_BUNDLE_PATH
+ * @property {string} HOME_DIR
+ * @property {string} LOCAL_APPDATA
+ * @property {string} GEMINI_DIR
+ * @property {string} AGY_DIR
+ * @property {string} CONFIG_DIR
+ * @property {string} PLUGINS_ROOT_DIR
+ * @property {string} CONFIG_JSON_PATH
+ * @property {string} ADDONS_DIR
+ * @property {string} MANIFEST_PATH
+ * @property {string} ADDONS_LOCK_PATH
+ * @property {string} LOADER_SCRIPT_PATH
+ * @property {string} SETTINGS_PATH
+ * @property {string} SETTINGS_LOCK_PATH
+ */
+
+/**
+ * Resolves all host registry, plugin directory, loader, and isolated settings paths for the given profile.
+ *
+ * @param {NodeJS.ProcessEnv} [env=process.env]
+ * @param {Record<string, unknown>} [profile=ANTIGRAVITY_HOST_PROFILE]
+ * @returns {HostPathMap}
+ */
 function resolveHostPaths(env = process.env, profile = ANTIGRAVITY_HOST_PROFILE) {
   const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
   const HOME_DIR = (env && (env.USERPROFILE || env.HOME)) || os.homedir();

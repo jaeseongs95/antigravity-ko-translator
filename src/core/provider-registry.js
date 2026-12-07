@@ -3,12 +3,19 @@
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+/**
+ * Normalizes and validates a translation provider identifier against optional aliases and prototype-key guards.
+ *
+ * @param {string} rawId
+ * @param {Record<string, string> | null} [aliasMap=null]
+ * @returns {string | null}
+ */
 function normalizeProviderId(rawId, aliasMap = null) {
   if (typeof rawId !== 'string') return null;
   const trimmed = rawId.trim().toLowerCase();
   if (!trimmed || FORBIDDEN_KEYS.has(trimmed)) return null;
   const mapped =
-    aliasMap && typeof aliasMap === 'object' && Object.prototype.hasOwnProperty.call(aliasMap, trimmed)
+    aliasMap && typeof aliasMap === 'object' && Object.hasOwn(aliasMap, trimmed)
       ? String(aliasMap[trimmed]).trim().toLowerCase()
       : trimmed;
   if (!mapped || FORBIDDEN_KEYS.has(mapped) || !PROVIDER_ID_PATTERN.test(mapped)) {
@@ -17,6 +24,27 @@ function normalizeProviderId(rawId, aliasMap = null) {
   return mapped;
 }
 
+/**
+ * @typedef {object} TranslationProvider
+ * @property {string} id
+ * @property {string} [label]
+ * @property {string} [description]
+ * @property {boolean} [supportsRemote]
+ * @property {number} [maxConcurrency]
+ * @property {number} [maxBatchItems]
+ * @property {number} [maxBatchChars]
+ * @property {number} [batchWindowMs]
+ * @property {(text: string, ctx?: Record<string, unknown>) => Promise<string>} translate
+ * @property {((texts: string[], ctx?: Record<string, unknown>) => Promise<string[] | null>) | null} [translateBatch]
+ * @property {(() => void) | null} [onDeactivate]
+ */
+
+/**
+ * Creates a protected registry managing built-in and declarative custom translation providers.
+ *
+ * @param {{ aliasMap?: Record<string, string> | null }} [options]
+ * @returns {Record<string, Function>}
+ */
 function createProviderRegistry({ aliasMap = null } = {}) {
   const providers = Object.create(null);
   const protectedIds = new Set();
@@ -97,7 +125,7 @@ function createProviderRegistry({ aliasMap = null } = {}) {
 
   function unregisterProvider(rawId) {
     const normId = normalizeId(rawId);
-    if (!normId || protectedIds.has(normId) || !Object.prototype.hasOwnProperty.call(providers, normId)) {
+    if (!normId || protectedIds.has(normId) || !Object.hasOwn(providers, normId)) {
       return false;
     }
     delete providers[normId];
@@ -107,7 +135,7 @@ function createProviderRegistry({ aliasMap = null } = {}) {
 
   function getProvider(rawId) {
     const normId = normalizeId(rawId);
-    if (!normId || !Object.prototype.hasOwnProperty.call(providers, normId)) {
+    if (!normId || !Object.hasOwn(providers, normId)) {
       return null;
     }
     return providers[normId];

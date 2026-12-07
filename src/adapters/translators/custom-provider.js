@@ -166,7 +166,7 @@ function extractResponseValue(rootObj, responsePath) {
     if (cur === null || cur === undefined || typeof cur !== 'object') {
       return '';
     }
-    if (FORBIDDEN_PATH_SEGMENTS.has(seg) || !Object.prototype.hasOwnProperty.call(cur, seg)) {
+    if (FORBIDDEN_PATH_SEGMENTS.has(seg) || !Object.hasOwn(cur, seg)) {
       return '';
     }
     cur = cur[seg];
@@ -179,7 +179,7 @@ function isReservedProviderId(rawNormalizedId, canonicalId, aliasMap, reservedId
   if (reservedSet.has(rawNormalizedId) || reservedSet.has(canonicalId)) {
     return true;
   }
-  return Boolean(aliasMap && Object.prototype.hasOwnProperty.call(aliasMap, rawNormalizedId));
+  return Boolean(aliasMap && Object.hasOwn(aliasMap, rawNormalizedId));
 }
 
 function clampBoundedInt(rawVal, min, max, fallback) {
@@ -210,6 +210,13 @@ function validateCustomProviderMeta(rawSpec, { aliasMap, reservedIds }) {
   return { id: canonicalId, label: sanitizeLabel(rawSpec.label, canonicalId) };
 }
 
+/**
+ * Validates and freezes a declarative custom HTTP translation provider specification.
+ *
+ * @param {Record<string, unknown>} rawSpec
+ * @param {{ aliasMap?: Record<string, string>, reservedIds?: readonly string[] }} [options]
+ * @returns {Readonly<Record<string, unknown>>}
+ */
 function validateCustomProviderSpec(
   rawSpec,
   { aliasMap = PROVIDER_ALIAS_MAP, reservedIds = BUILTIN_PROVIDER_IDS } = {}
@@ -250,6 +257,13 @@ function validateCustomProviderSpec(
   });
 }
 
+/**
+ * Creates a declarative POST translation provider adapter from a validated `CustomProviderSpec`.
+ *
+ * @param {Record<string, unknown>} rawSpec
+ * @param {{ fetchFn?: Function | null, setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout, aliasMap?: Record<string, string>, reservedIds?: readonly string[] }} [options]
+ * @returns {import('../../core/provider-registry').TranslationProvider}
+ */
 function createCustomProviderAdapter(rawSpec, {
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
   setTimer = setTimeout,
