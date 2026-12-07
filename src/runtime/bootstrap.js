@@ -34,12 +34,19 @@ function resolveBooleanOption(overrideVal, fallback) {
   return Boolean(fallback);
 }
 
+/**
+ * Canonicalizes a provider ID using an optional alias map while blocking prototype-pollution keys.
+ *
+ * @param {string} rawId
+ * @param {Record<string, string>} [aliasMap={}]
+ * @returns {string | null}
+ */
 function canonicalizeProviderId(rawId, aliasMap = {}) {
   if (typeof rawId !== 'string') return null;
   const trimmed = rawId.trim().toLowerCase();
   if (!trimmed || trimmed === '__proto__' || trimmed === 'constructor' || trimmed === 'prototype') return null;
   const mapped =
-    aliasMap && Object.prototype.hasOwnProperty.call(aliasMap, trimmed)
+    aliasMap && Object.hasOwn(aliasMap, trimmed)
       ? aliasMap[trimmed]
       : trimmed;
   return /^[a-z0-9][a-z0-9._:-]{0,63}$/.test(mapped) ? mapped : null;
@@ -86,6 +93,12 @@ function unwrapHostSettingsSnapshot(snapshot) {
   };
 }
 
+/**
+ * Creates the vendor-neutral read-only DOM overlay translation runtime.
+ *
+ * @param {{ win?: Window & typeof globalThis | null, doc?: Document | null, hostAdapter?: Record<string, unknown> | null, providerBundle?: Record<string, unknown> | null, hostCapability?: Record<string, unknown> | null, settings?: Record<string, unknown> | null, version?: string, fetchFn?: Function | null, onStatus?: ((status: Record<string, unknown>) => void) | null }} [options]
+ * @returns {Record<string, Function>}
+ */
 function createTranslatorRuntime({
   win = typeof window !== 'undefined' ? window : null,
   doc = null,
@@ -93,7 +106,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '3.10.8',
+  version = '4.0.0',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -374,7 +387,7 @@ function createTranslatorRuntime({
   function assertCustomProviderIdAllowed(rawId) {
     const normId = providerRegistry.normalizeId(rawId);
     const rawTrimmed = typeof rawId === 'string' ? rawId.trim().toLowerCase() : '';
-    const isAliasedKey = Boolean(rawTrimmed && Object.prototype.hasOwnProperty.call(aliasMap, rawTrimmed));
+    const isAliasedKey = Boolean(rawTrimmed && Object.hasOwn(aliasMap, rawTrimmed));
     if (!normId || builtinProviderIds.has(normId) || isAliasedKey) {
       throw new RangeError(`Custom provider id "${String(rawId)}" conflicts with built-in provider`);
     }

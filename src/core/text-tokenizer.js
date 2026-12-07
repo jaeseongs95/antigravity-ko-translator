@@ -25,6 +25,13 @@ const SRC_CODE_TOKEN_NUM_RE = /⟦C(\d+)⟧/g;
 const TRANS_CODE_TOKEN_NUM_RE = /(?:⟦|\[|【)\s*C(\d+)\s*(?:⟧|\]|】)/gi;
 const EN_WORD_SCAN_RE = /[A-Za-z]{2,}/g;
 
+/**
+ * Selects the grammatically correct Korean postposition particle based on final consonant index (`jong`: `0` = none, `8` = rieul, `1..27` = consonant, or `null`/`undefined`).
+ *
+ * @param {number | null | undefined} jong
+ * @param {string} particle
+ * @returns {string}
+ */
 function selectKoreanParticleByJongseong(jong, particle) {
   if (jong === null || jong === undefined) {
     switch (particle) {
@@ -225,6 +232,12 @@ function isInvalidCachedOrTranslatedText(translated, sourceText) {
   return false;
 }
 
+/**
+ * Protects inline code spans, CLI flags, file paths, and identifiers using `⟦T#⟧` placeholders before translation.
+ *
+ * @param {string} text
+ * @returns {{ protectedText: string, savedTokens: string[] }}
+ */
 function protectIdentifiersInThoughtText(text) {
   const savedTokens = [];
   const stepOne = String(text || '').replace(INLINE_BACKTICK_CODE_REGEX, (match) => {
@@ -249,6 +262,13 @@ function fixQuotedKoreanParticles(text) {
   });
 }
 
+/**
+ * Restores `⟦T#⟧` placeholders in translated text and normalizes adjacent Korean postposition particles.
+ *
+ * @param {string} translatedText
+ * @param {string[]} savedTokens
+ * @returns {string}
+ */
 function restoreIdentifiersInThoughtText(translatedText, savedTokens) {
   if (!translatedText) return translatedText;
   const tokens = Array.isArray(savedTokens) ? savedTokens : [];

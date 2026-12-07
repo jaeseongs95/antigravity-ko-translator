@@ -8,6 +8,11 @@ const {
   createWorkbenchPatternMatcher,
 } = require('./workbench-ui');
 
+/**
+ * Creates the Antigravity workbench static UI dictionary catalog combining exact entries and pattern rules.
+ *
+ * @returns {import('../../../core/dictionary-port').DictionaryCatalog}
+ */
 function createAntigravityDictionaryCatalog() {
   let catalogRef = null;
   const lookupFn = (subText) => (catalogRef ? catalogRef.translateSync(subText) : null);
@@ -24,6 +29,12 @@ function createAntigravityDictionaryCatalog() {
 
 const defaultAntigravityCatalog = createAntigravityDictionaryCatalog();
 
+/**
+ * Synchronously translates a single Antigravity static UI label using the default catalog.
+ *
+ * @param {string} rawText
+ * @returns {string | null}
+ */
 function translateStaticUiSync(rawText) {
   return defaultAntigravityCatalog.translateSync(rawText);
 }

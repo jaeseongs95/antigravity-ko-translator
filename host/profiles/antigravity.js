@@ -10,6 +10,24 @@
 
 const PATCH_MARKER = 'ADDON_HOST_LOADER_V2';
 
+/**
+ * @typedef {object} AntigravityHostProfile
+ * @property {string} id
+ * @property {string} pluginId
+ * @property {readonly string[]} configRootSegments
+ * @property {readonly string[]} appDirSegments
+ * @property {readonly string[]} configDirSegments
+ * @property {string} addonsDirName
+ * @property {string} addonsLockName
+ * @property {string} loaderScriptName
+ * @property {string} settingsFileName
+ * @property {string} settingsLockName
+ * @property {string} patchMarker
+ * @property {number} isolatedWorldId
+ * @property {string} logPrefix
+ */
+
+/** @type {Readonly<AntigravityHostProfile>} */
 const ANTIGRAVITY_HOST_PROFILE = Object.freeze({
   id: 'antigravity-desktop',
   pluginId: 'ko-thought-translator',

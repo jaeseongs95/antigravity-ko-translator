@@ -18,6 +18,13 @@ const {
   executeLlmBatchTranslation,
 } = require('./llm-batch-protocol');
 
+/**
+ * Builds the Ollama `/api/chat` or OpenAI-compatible `/v1/chat/completions` endpoint URL.
+ *
+ * @param {string} baseUrl
+ * @param {'ollama' | 'openai'} apiFormat
+ * @returns {string}
+ */
 function buildChatUrl(baseUrl, apiFormat) {
   const cleanBase = stripTrailingSlashes(baseUrl);
   if (apiFormat === 'ollama') {
@@ -35,6 +42,12 @@ function buildOllamaUnloadUrl(baseUrl) {
   return `${cleanBase}/api/generate`;
 }
 
+/**
+ * Creates the Local LLM (Ollama / OpenAI-compatible) single and batch translation adapter.
+ *
+ * @param {{ llmConfigPort: { getLlmConfig: () => Record<string, unknown>, subscribe?: (cb: () => void) => void }, fetchFn?: Function | null, maxConcurrency?: number, maxBatchItems?: number, maxBatchChars?: number, batchWindowMs?: number, setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout }} [options]
+ * @returns {import('../../core/provider-registry').TranslationProvider}
+ */
 function createLocalLlmAdapter({
   llmConfigPort,
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,

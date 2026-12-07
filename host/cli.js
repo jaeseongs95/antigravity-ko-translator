@@ -4,7 +4,7 @@
  * Explicit, Zero-Daemon Addon CLI for `ko-thought-translator` (AddonManifest.v3).
  *
  * Zero `app.asar` mutation: `app.asar` install/rollback belongs solely to
- * Extenra (`>= v3.9.3`). This CLI manages ONLY this plugin's
+ * Extenra (`>= v4.0.0`). This CLI manages ONLY this plugin's
  * manifest registration in `<appDir>/addons.d/ko-thought-translator.json` and isolated settings.
  *
  * Commands:
@@ -14,6 +14,7 @@
  *   --rollback   Unregister this plugin's manifest & settings (delegates `app.asar` rollback to Extenra addon-host)
  */
 
+const { assertSupportedNodeVersion } = require('./node-version-guard');
 const { resolveHostPaths } = require('./paths');
 const { ANTIGRAVITY_HOST_PROFILE } = require('./profiles/antigravity');
 const {
@@ -33,10 +34,10 @@ const {
   unregisterAddonManifest,
 } = require('./addon-registry');
 
-const PKG_VERSION = require('../package.json').version || '3.10.8';
-const MIN_REQUIRED_HOST_VERSION = '3.9.3';
+const PKG_VERSION = require('../package.json').version || '4.0.0';
+const MIN_REQUIRED_HOST_VERSION = '4.0.0';
 const HOST_INSTALL_HINT =
-  'Install/upgrade Extenra (>= v3.9.3) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
+  'Install/upgrade Extenra (>= v4.0.0) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
 const TRUST_APPROVE_HINT =
   'Run `addon-host trust approve ko-thought-translator` after installing/updating real copied files in `~/.gemini/config/plugins/ko-thought-translator/`.';
 
@@ -48,6 +49,30 @@ function evaluateHostCompatibility(loaderScriptPath, minVersion = MIN_REQUIRED_H
   return { addonHostInstalled, addonHostVersion, addonHostCompatible };
 }
 
+/**
+ * @typedef {object} HostStatusReport
+ * @property {string} version
+ * @property {'AddonManifest.v2' | 'AddonManifest.v3'} manifestSchema
+ * @property {string} patchMarker
+ * @property {boolean} pluginEnabled
+ * @property {boolean} manifestRegistered
+ * @property {import('./addon-registry').ManifestValidationResult} manifestValidation
+ * @property {boolean} addonHostInstalled
+ * @property {string | null} addonHostVersion
+ * @property {boolean} addonHostCompatible
+ * @property {boolean} asarLoaderInstalled
+ * @property {Record<string, unknown> | null} settings
+ * @property {boolean} settingsCorrupted
+ * @property {string | null} settingsError
+ */
+
+/**
+ * Builds a read-only JSON diagnostics report without mutating any host or plugin files.
+ *
+ * @param {Partial<import('./paths').HostPathMap> | null} [pathOverrides=null]
+ * @param {import('./profiles/antigravity').AntigravityHostProfile} [profile=ANTIGRAVITY_HOST_PROFILE]
+ * @returns {HostStatusReport}
+ */
 function buildStatusReport(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROFILE) {
   const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
@@ -96,7 +121,67 @@ function buildStatusReport(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROF
   };
 }
 
-async function runCli(argv = process.argv.slice(2), pathOverrides = null, profile = ANTIGRAVITY_HOST_PROFILE) {
+function runInstallCommand(p, activeProfile) {
+  const reg = registerAddonManifest(p, activeProfile);
+  if (!reg.ok) {
+    const out = {
+      status: 'FAILED',
+      error: reg.reason || 'INVALID_MANIFEST',
+      manifest: reg.manifest || null,
+      manifestValidation: reg.manifestValidation || { ok: false, reason: reg.reason },
+    };
+    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+    process.exitCode = 1;
+    return out;
+  }
+  let settingsInitialized = false;
+  if (p.SETTINGS_PATH) {
+    const { stat: settingsStat } = inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');
+    if (!settingsStat) {
+      saveTranslatorSettings({}, p);
+      settingsInitialized = true;
+    }
+  }
+  const minHostVer =
+    (reg.manifest && reg.manifest.compatibility && reg.manifest.compatibility.minHostVersion) ||
+    MIN_REQUIRED_HOST_VERSION;
+  const { addonHostInstalled, addonHostVersion, addonHostCompatible } = evaluateHostCompatibility(
+    p.LOADER_SCRIPT_PATH,
+    minHostVer
+  );
+  const out = {
+    status: 'INSTALLED',
+    manifestPath: reg.manifestPath,
+    manifest: reg.manifest,
+    manifestValidation: reg.manifestValidation,
+    settingsInitialized,
+    addonHostInstalled,
+    addonHostVersion,
+    addonHostCompatible,
+    trustApproveHint: TRUST_APPROVE_HINT,
+    ...(addonHostCompatible ? {} : { hostInstallHint: HOST_INSTALL_HINT }),
+  };
+  process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+  return out;
+}
+
+/**
+ * Executes an explicit plugin lifecycle CLI command (`--status`, `--install`, `--uninstall`, `--rollback`)
+ * after asserting the Node.js `>= 24.0.0` runtime requirement.
+ *
+ * @param {string[]} [argv=process.argv.slice(2)]
+ * @param {Partial<import('./paths').HostPathMap> | null} [pathOverrides=null]
+ * @param {import('./profiles/antigravity').AntigravityHostProfile} [profile=ANTIGRAVITY_HOST_PROFILE]
+ * @param {{ nodeVersion?: string } | null} [options]
+ * @returns {Promise<Record<string, unknown>>}
+ */
+async function runCli(
+  argv = process.argv.slice(2),
+  pathOverrides = null,
+  profile = ANTIGRAVITY_HOST_PROFILE,
+  options = {}
+) {
+  assertSupportedNodeVersion(options ? options.nodeVersion : undefined);
   const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
 
@@ -107,45 +192,7 @@ async function runCli(argv = process.argv.slice(2), pathOverrides = null, profil
   }
 
   if (argv.includes('--install') || argv.includes('--register')) {
-    const reg = registerAddonManifest(p, activeProfile);
-    if (!reg.ok) {
-      const out = {
-        status: 'FAILED',
-        error: reg.reason || 'INVALID_MANIFEST',
-        manifest: reg.manifest || null,
-        manifestValidation: reg.manifestValidation || { ok: false, reason: reg.reason },
-      };
-      process.stdout.write(JSON.stringify(out, null, 2) + '\n');
-      process.exitCode = 1;
-      return out;
-    }
-    let settingsInitialized = false;
-    if (p.SETTINGS_PATH) {
-      const { stat: settingsStat } = inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');
-      if (!settingsStat) {
-        saveTranslatorSettings({}, p);
-        settingsInitialized = true;
-      }
-    }
-    const { addonHostInstalled, addonHostVersion, addonHostCompatible } = evaluateHostCompatibility(
-      p.LOADER_SCRIPT_PATH,
-      (reg.manifest && reg.manifest.compatibility && reg.manifest.compatibility.minHostVersion) ||
-        MIN_REQUIRED_HOST_VERSION
-    );
-    const out = {
-      status: 'INSTALLED',
-      manifestPath: reg.manifestPath,
-      manifest: reg.manifest,
-      manifestValidation: reg.manifestValidation,
-      settingsInitialized,
-      addonHostInstalled,
-      addonHostVersion,
-      addonHostCompatible,
-      trustApproveHint: TRUST_APPROVE_HINT,
-      ...(addonHostCompatible ? {} : { hostInstallHint: HOST_INSTALL_HINT }),
-    };
-    process.stdout.write(JSON.stringify(out, null, 2) + '\n');
-    return out;
+    return runInstallCommand(p, activeProfile);
   }
 
   if (argv.includes('--uninstall') || argv.includes('--unregister')) {

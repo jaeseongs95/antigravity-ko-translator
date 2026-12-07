@@ -1416,6 +1416,12 @@ const ADD_ITEM_NOUN_MAP = {
   workspace: '작업공간',
 };
 
+/**
+ * Formats an English duration token (e.g. `"12s"`, `"2m 30s"`) into localized Korean units.
+ *
+ * @param {string} rawDur
+ * @returns {string}
+ */
 function formatDurationKo(rawDur) {
   if (!rawDur) return rawDur;
   let s = normalizeHorizontalSpaces(rawDur);
@@ -2008,6 +2014,12 @@ function matchSuffixOrCompositePattern(t, norm, lower, translateStaticUiSync) {
   return translateToolClause(t);
 }
 
+/**
+ * Creates a dynamic workbench UI pattern matcher delegating sub-clause lookups to `translateStaticUiSync`.
+ *
+ * @param {(text: string) => string | null} translateStaticUiSync
+ * @returns {(text: string) => string | null}
+ */
 function createWorkbenchPatternMatcher(translateStaticUiSync) {
   return function matchStaticUiPatternUncached(t) {
     // Fast-reject pure Korean/numeric/symbol strings that cannot match any English pattern.

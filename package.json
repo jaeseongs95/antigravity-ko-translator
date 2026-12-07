@@ -1,6 +1,6 @@
 {
   "name": "antigravity-ko-translator",
-  "version": "3.10.8",
+  "version": "4.0.0",
   "description": "Antigravity Korean Thinking & Static UI Translator for Desktop & Remote Web (Extenra AddonManifest.v3 API-First Plugin + Cloud API via ctx.secrets + Live Vendor /models + Slide-Switch Quick Settings + Public HTTPS Userscript).",
   "private": true,
   "scripts": {
@@ -21,6 +21,9 @@
     "rollback": "node ./scripts/ensure_ko_thought_patch.js --rollback"
   },
   "license": "MIT",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "dependencies": {
     "ipaddr.js": "^2.5.0",
     "proper-lockfile": "^4.1.2"

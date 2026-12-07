@@ -13,6 +13,12 @@ const crypto = require('node:crypto');
 const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:[\s.]|$)/i;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 
+/**
+ * Returns `fs.lstatSync(filePath)` without following symlinks, or `null` when `ENOENT`.
+ *
+ * @param {string} filePath
+ * @returns {import('node:fs').Stats | null}
+ */
 function lstatNoFollow(filePath) {
   try {
     return fs.lstatSync(filePath);
@@ -36,6 +42,13 @@ function assertSafePathSegments(segments, label, allowDotSegments) {
   }
 }
 
+/**
+ * Validates that a local path contains no NUL bytes, UNC/device prefixes, drive-relative segments, or reserved Windows names.
+ *
+ * @param {string} rawPath
+ * @param {{ label?: string, resolveFn?: (p: string) => string }} [options]
+ * @returns {string}
+ */
 function assertSafeLocalPath(rawPath, { label = 'path', resolveFn = path.resolve } = {}) {
   if (typeof rawPath !== 'string' || !rawPath.trim()) {
     throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:empty`);
@@ -182,6 +195,15 @@ function readRegularFileInsideDir(safeDir, rawFilePath, opts = {}) {
   };
 }
 
+/**
+ * Atomically writes a regular file inside `safeDir` using `O_CREAT | O_EXCL | O_NOFOLLOW` while blocking symlinks and hardlinks.
+ *
+ * @param {string} safeDir
+ * @param {string} fileName
+ * @param {Buffer | string} content
+ * @param {BufferEncoding} [encoding]
+ * @returns {string}
+ */
 function writeRegularFileNoSymlink(safeDir, fileName, content, encoding) {
   assertSafeExistingDirectory(safeDir, { label: 'outDir' });
   const targetPath = assertSafeOutputFilePath(safeDir, fileName);

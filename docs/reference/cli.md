@@ -2,7 +2,7 @@
 
 [문서 목차](../guide.md)
 
-`package.json`의 npm 스크립트, 명시적 호스트 수명주기 CLI(`scripts/ensure_ko_thought_patch.js` → `host/cli.js`), 재현 가능한 Userscript 빌더(`scripts/build-userscript.js`), 결정적 릴리즈 패키저(`scripts/pack-release.js`), 공개 텍스트 위생 검사기(`scripts/check-public-text-hygiene.js`)의 정확한 명령 계약입니다.
+`package.json`의 npm 스크립트, 명시적 호스트 수명주기 CLI(`scripts/ensure_ko_thought_patch.js` → `host/cli.js`), 재현 가능한 Userscript 빌더(`scripts/build-userscript.js`), 결정적 릴리즈 패키저(`scripts/pack-release.js`), 공개 텍스트 위생 검사기(`scripts/check-public-text-hygiene.js`)의 정확한 명령 계약입니다. 모든 Node.js CLI 및 빌드·패키징 스크립트는 **Node.js `>= 24.0.0`**을 요구하며, 미만 버전에서는 파일 변경 없이 `ERR_UNSUPPORTED_NODE_VERSION` 오류로 즉시 중단됩니다.
 
 ## npm 스크립트 (`package.json`)
 
@@ -47,7 +47,7 @@
 | `manifestValidation` | object | `{ ok: boolean, reason?: string }` |
 | `addonHostInstalled` | boolean | Extenra 로더 스크립트 존재 여부 |
 | `addonHostVersion` | string \| null | 감지된 Extenra 호스트 버전 |
-| `addonHostCompatible` | boolean | `addonHostVersion >= minHostVersion`(`3.9.3`) 충족 여부 |
+| `addonHostCompatible` | boolean | `addonHostVersion >= minHostVersion`(`4.0.0`) 충족 여부 |
 | `asarLoaderInstalled` | boolean | `addonHostInstalled`와 동일한 호환성 별칭 |
 | `settings` | object \| null | 유효할 때 파싱된 `ko_translator_settings.json` |
 | `settingsCorrupted` | boolean | `ko_translator_settings.json` 엄격 검증 실패 여부 |
@@ -68,6 +68,7 @@
 
 | 코드 | 종료 | 의미 |
 | --- | :---: | --- |
+| `ERR_UNSUPPORTED_NODE_VERSION` | `1` | 실행 중인 Node.js 런타임이 최소 요구 버전(`>= 24.0.0`) 미만임 |
 | `ERR_MISSING_OUT_DIR` | `1` | `--out-dir` 인자 누락 또는 빈 문자열 |
 | `ERR_EMPTY_MANIFEST_HTTPS_HOSTS` | `1` | 매니페스트의 `permissions.net.httpsHosts`가 비어 있음 |
 | `ERR_INVALID_CONNECT_HOST` | `1` | 매니페스트의 `permissions.net.httpsHosts` 호스트명이 안전한 도메인 형식을 위반함 |
@@ -82,7 +83,7 @@
 
 ## 릴리즈 패키저 (`scripts/pack-release.js`)
 
-Extenra `v3.9.3+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아카이브(`antigravity-ko-translator-v<version>.tar.gz`), Userscript(`.user.js`, `.meta.js`), 표준 소문자 `SHA256SUMS.txt`를 생성합니다.
+Extenra `v4.0.0+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아카이브(`antigravity-ko-translator-v<version>.tar.gz`), Userscript(`.user.js`, `.meta.js`), 표준 소문자 `SHA256SUMS.txt`를 생성합니다.
 
 | 플래그 | 필수 | 기본값 | 설명 |
 | --- | :---: | --- | --- |
@@ -96,11 +97,12 @@ Extenra `v3.9.3+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아
 
 | 코드 | 종료 | 의미 |
 | --- | :---: | --- |
+| `ERR_UNSUPPORTED_NODE_VERSION` | `1` | 실행 중인 Node.js 런타임이 최소 요구 버전(`>= 24.0.0`) 미만임 |
 | `ERR_MISSING_OUT_DIR` | `1` | `--out-dir` 인자 누락 또는 빈 문자열 |
 | `ERR_RELEASE_VERSION_MISMATCH` | `1` | `package.json`과 `addon-manifest.v3.json`의 `version` 불일치 |
 | `ERR_RELEASE_PLUGIN_ID_MISMATCH` | `1` | 매니페스트 `pluginId`가 `ko-thought-translator`가 아님 |
 | `ERR_RELEASE_MANIFEST_INVALID` | `1` | 매니페스트 계약 검증 실패 |
-| `ERR_RELEASE_MISSING_DIR` / `ERR_RELEASE_NON_DIRECTORY` | `1` | 필수 패키징 디렉터리(`dist`, `host`, `scripts`, `skills`) 누락 또는 비디렉터리 |
+| `ERR_RELEASE_MISSING_DIR` / `ERR_RELEASE_NON_DIRECTORY` | `1` | 필수 패키징 디렉터리(`dist`, `host`, `scripts`, `skills`, `src`) 누락 또는 비디렉터리 |
 | `ERR_RELEASE_SYMLINK_FORBIDDEN` | `1` | 패키징 대상 파일 또는 디렉터리에 심볼릭 링크·정션 포함 |
 | `ERR_RELEASE_UNSAFE_ENTRY_PATH` / `ERR_TAR_PATH_TOO_LONG` | `1` | 아카이브 엔트리 경로가 안전 규격 또는 USTAR 길이 제한 위반 |
 
@@ -123,6 +125,7 @@ Extenra `v3.9.3+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아
 
 | 코드 | 종료 | 의미 |
 | --- | :---: | --- |
+| `ERR_UNSUPPORTED_NODE_VERSION` | `1` | 실행 중인 Node.js 런타임이 최소 요구 버전(`>= 24.0.0`) 미만임 |
 | `ERR_INVALID_CLI_ARG` | `1` | 값이 필요한 CLI 플래그의 인자가 누락되었거나 비어 있음 |
 | `ERR_UNKNOWN_CLI_ARG` | `1` | 지원하지 않는 CLI 플래그가 전달됨 |
 | `ERR_INVALID_HYGIENE_KIND` | `1` | `--kind` 값이 허용된 프로필(`release-note`, `pr`, `commit`, `doc`)이 아님 |

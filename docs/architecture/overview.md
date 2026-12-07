@@ -4,13 +4,13 @@
 
 ## 배경
 
-**Antigravity 한국어 추론·UI 번역기**는 **[Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.3`** 의 `AddonManifest.v3` 계약 위에서 실행되는 헥사고날 순수 렌더러 플러그인(`capabilities: ["renderer"]`)입니다. 단일 결정적 브라우저 번들(`dist/renderer.js`)로 Antigravity 데스크톱과 원격 웹을 모두 지원하며, 호스트 패치·신뢰 검증·시크릿 저장 책임은 Extenra에 위임합니다.
+**Antigravity 한국어 추론·UI 번역기**는 **[Extenra](https://github.com/jaeseongs95/extenra) `>= 4.0.0`** (`Node.js >= 24.0.0`) 의 `AddonManifest.v3` 계약 위에서 실행되는 헥사고날 순수 렌더러 플러그인(`capabilities: ["renderer"]`)입니다. 단일 결정적 브라우저 번들(`dist/renderer.js`)로 Antigravity 데스크톱과 원격 웹을 모두 지원하며, 호스트 패치·신뢰 검증·시크릿 저장 책임은 Extenra에 위임합니다.
 
 ## 구성요소 개요
 
 ```mermaid
 flowchart TB
-  subgraph Host["Extenra 호스트 (>= 3.9.3)"]
+  subgraph Host["Extenra 호스트 (>= 4.0.0)"]
     Registry["addons.d 레지스트리 및 신뢰 고정"]
     Secrets["ctx.secrets 금고 (allowRead: false)"]
     Net["net.fetch 허용목록 및 secretHeaders"]
@@ -45,11 +45,11 @@ flowchart TB
 
 | 계층 | 경로 | 책임 및 의존성 규칙 |
 | --- | --- | --- |
-| **핵심 도메인** | `src/core/{disposable-registry,dictionary-port,provider-registry,text-tokenizer,translation-service}.js` | 벤더·DOM 비종속 순수 도메인 로직: LIFO 리소스 해제, 사전 인터페이스, 프로바이더 정규화, 토큰 보호, 한국어 조사 정규화, 품질 가드, 캐시 에포크 무효화 및 배치 큐 조율. `window`·`document`·벤더 어댑터 참조 0건. |
+| **핵심 도메인** | `src/core/{disposable-registry,dictionary-port,provider-registry,secret-redactor,text-tokenizer,translation-service}.js` | 벤더·DOM 비종속 순수 도메인 로직: LIFO 리소스 해제, 사전 인터페이스, 프로바이더 정규화, 선형 시크릿 마스킹, 토큰 보호, 한국어 조사 정규화, 품질 가드, 캐시 에포크 무효화 및 배치 큐 조율. `window`·`document`·벤더 어댑터 참조 0건. |
 | **번역기 어댑터** | `src/adapters/translators/{provider-constants,default-providers,google-translate,local-llm,cloud-api,llm-batch-protocol,custom-provider,endpoint-validator,gm-fetch}.js` | 내장 및 선언적 사용자 정의 HTTP 번역 프로바이더, 다건 배치 프롬프트·응답 파싱, 내장 ID·별칭 통합 예약 검증, 네트워크 엔드포인트 정책 검증, 라이브 `/models` 활성 텍스트 모델 필터링, 벤더 파라미터 호환성, Userscript `GM_xmlhttpRequest` 전송. |
 | **Antigravity UI·기능 어댑터** | `src/adapters/antigravity/{host-adapter,host-capability-adapter,ui-localizer,thinking-translator,trigger-controller,dom-tokenizer,quick-settings-ui,settings-backup,storage-port,dictionaries/*}.js` | `AddonContextV3` 래퍼(`theme`, `files`, `uiFeedback`, `security`, `remoteBridge`, `externalNav`, `clipboard`, `layoutMode`, `createStyleElementSafe`, `updates`, `ports`), 읽기 전용 Thinking 오버레이, React 안전 트리거 라벨, 정적 UI 사전, Shadow DOM 제외 판정, 캐시 전용 `localStorage` 포트, 반응형 4-스위치 Shadow DOM 빠른 설정 모달, 설정 JSON 백업·복원·진단 복사, 원격 브리지 상태 바 및 `ctx.updates` 업데이트 바. |
 | **벤더 중립 런타임** | `src/runtime/{bootstrap,observer-scheduler}.js`, `src/index.js` | 런타임 수명주기, `MutationObserver` 병합 스케줄링, 세션 전환 정리, 프로바이더 레지스트리 심층 방어 가드, 클로저 스코프 진입 마운트. |
-| **호스트 CLI 및 빌드** | `addon-manifest.v3.json`, `plugin.json`, `host/{cli,addon-registry,config-store,paths,profiles/antigravity}.js`, `scripts/{build,build-userscript,pack-release,fs-safety,ensure_ko_thought_patch}.js` | 매니페스트 계약 검증, 배타적 잠금·원자적 `ko_translator_settings.json` 저장소, 읽기 전용 상태 조회, 결정적 `esbuild` 단일 번들 빌드, 재현 가능한 Userscript·릴리즈 아카이브 패키징. |
+| **호스트 CLI 및 빌드** | `addon-manifest.v3.json`, `plugin.json`, `host/{cli,node-version-guard,addon-registry,config-store,paths,profiles/antigravity}.js`, `scripts/{build,build-userscript,pack-release,fs-safety,check-public-text-hygiene,ensure_ko_thought_patch}.js` | Node.js `>= 24.0.0` fail-fast 런타임 가드, 매니페스트 계약 검증, 배타적 잠금·원자적 `ko_translator_settings.json` 저장소, 읽기 전용 상태 조회, 결정적 `esbuild` 단일 번들 빌드, 공개 텍스트 위생 검사, 재현 가능한 Userscript·릴리즈 아카이브 패키징. |
 
 ## 신뢰 경계
 

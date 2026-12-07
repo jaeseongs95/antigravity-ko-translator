@@ -14,6 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { assertSupportedNodeVersion } = require('../host/node-version-guard');
 const { lstatNoFollow, readRegularFileNoSymlink } = require('./fs-safety');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -146,6 +147,22 @@ function getRulesForKind(kind) {
   return [...COMMON_HYGIENE_RULES];
 }
 
+/**
+ * @typedef {object} HygieneViolation
+ * @property {string} source
+ * @property {string} kind
+ * @property {string} rule
+ * @property {number} line
+ * @property {string} match
+ */
+
+/**
+ * Scans a public text string against security hygiene and non-disclosure rules for the given document kind.
+ *
+ * @param {string} text
+ * @param {{ kind?: 'release-note' | 'pr' | 'commit' | 'doc', source?: string }} [options]
+ * @returns {HygieneViolation[]}
+ */
 function scanPublicText(text, { kind = 'release-note', source = 'input' } = {}) {
   const raw = String(text == null ? '' : text);
   const rules = getRulesForKind(kind);
@@ -249,7 +266,7 @@ function scanReleaseNotesDir(repoRoot = REPO_ROOT) {
   const fileNames = fs
     .readdirSync(releasesDir)
     .filter((name) => /^RELEASE_NOTES_v\d+\.\d+\.\d+\.md$/.test(name))
-    .sort((a, b) => a.localeCompare(b));
+    .toSorted((a, b) => a.localeCompare(b));
 
   const violations = [];
   for (const name of fileNames) {
@@ -340,42 +357,46 @@ function parseCliArgs(argv) {
   return opts;
 }
 
-function runHygieneCheck(opts, { repoRoot = REPO_ROOT, env = process.env } = {}) {
+function scanFilesAndEnv(opts, env) {
   let scanned = 0;
   const violations = [];
-
-  if (opts.releaseNotes) {
-    const res = scanReleaseNotesDir(repoRoot);
-    scanned += res.scanned;
-    violations.push(...res.violations);
-  }
-  if (opts.publicDocs) {
-    const res = scanPublicDocs(repoRoot);
-    scanned += res.scanned;
-    violations.push(...res.violations);
-  }
+  const kind = opts.kind || 'release-note';
   for (const filePath of Array.isArray(opts.files) ? opts.files : []) {
     const content = readRegularFileNoSymlink(filePath, { label: 'hygieneFile' }).toString('utf8');
     scanned += 1;
-    violations.push(...scanPublicText(content, { kind: opts.kind || 'release-note', source: filePath }));
+    violations.push(...scanPublicText(content, { kind, source: filePath }));
   }
   for (const envName of Array.isArray(opts.envVars) ? opts.envVars : []) {
     const val = env[envName];
     if (typeof val === 'string' && val.length > 0) {
       scanned += 1;
-      violations.push(...scanPublicText(val, { kind: opts.kind || 'release-note', source: `env:${envName}` }));
+      violations.push(...scanPublicText(val, { kind, source: `env:${envName}` }));
     }
   }
-  if (opts.commitRange) {
-    const res = scanCommitRange(opts.commitRange, { cwd: repoRoot });
+  return { scanned, violations };
+}
+
+/**
+ * Runs the configured public-text hygiene scan across release notes, public docs, files, env vars, or git commit ranges.
+ *
+ * @param {{ releaseNotes?: boolean, publicDocs?: boolean, files?: string[], envVars?: string[], commitRange?: string | null, beforeSha?: string | null, afterSha?: string | null, kind?: 'release-note' | 'pr' | 'commit' | 'doc' }} opts
+ * @param {{ repoRoot?: string, env?: NodeJS.ProcessEnv, nodeVersion?: string }} [context]
+ * @returns {{ ok: boolean, scanned: number, violationCount: number, violations: HygieneViolation[] }}
+ */
+function runHygieneCheck(opts, { repoRoot = REPO_ROOT, env = process.env, nodeVersion = undefined } = {}) {
+  assertSupportedNodeVersion(nodeVersion);
+  let scanned = 0;
+  const violations = [];
+
+  const appendResult = (res) => {
     scanned += res.scanned;
     violations.push(...res.violations);
-  }
-  if (opts.beforeSha && opts.afterSha) {
-    const res = scanPushRange(opts.beforeSha, opts.afterSha, { cwd: repoRoot });
-    scanned += res.scanned;
-    violations.push(...res.violations);
-  }
+  };
+  if (opts.releaseNotes) appendResult(scanReleaseNotesDir(repoRoot));
+  if (opts.publicDocs) appendResult(scanPublicDocs(repoRoot));
+  appendResult(scanFilesAndEnv(opts, env));
+  if (opts.commitRange) appendResult(scanCommitRange(opts.commitRange, { cwd: repoRoot }));
+  if (opts.beforeSha && opts.afterSha) appendResult(scanPushRange(opts.beforeSha, opts.afterSha, { cwd: repoRoot }));
 
   return {
     ok: violations.length === 0,
@@ -387,6 +408,7 @@ function runHygieneCheck(opts, { repoRoot = REPO_ROOT, env = process.env } = {})
 
 if (require.main === module) {
   try {
+    assertSupportedNodeVersion();
     const opts = parseCliArgs(process.argv.slice(2));
     if (
       !opts.releaseNotes &&
