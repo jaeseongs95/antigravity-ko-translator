@@ -4,17 +4,17 @@
 
 ## 배경
 
-**Antigravity 한국어 추론·UI 번역기**는 **[Extenra](https://github.com/jaeseongs95/extenra) `>= 4.0.0`** (`Node.js >= 24.0.0`) 의 `AddonManifest.v3` 계약 위에서 실행되는 헥사고날 순수 렌더러 플러그인(`capabilities: ["renderer"]`)입니다. 단일 결정적 브라우저 번들(`dist/renderer.js`)로 Antigravity 데스크톱과 원격 웹을 모두 지원하며, 호스트 패치·신뢰 검증·시크릿 저장 책임은 Extenra에 위임합니다.
+**Antigravity 한국어 추론·UI 번역기**는 **[Extenra](https://github.com/jaeseongs95/extenra) `>= 4.1.0`** (`Node.js >= 24.0.0`) 의 `AddonManifest.v3` 계약 위에서 실행되는 헥사고날 순수 렌더러 플러그인(`capabilities: ["renderer"]`)입니다. 단일 결정적 브라우저 번들(`dist/renderer.js`)로 Antigravity 데스크톱과 원격 웹을 모두 지원하며, 호스트 패치·신뢰 검증·시크릿 저장·구조화 진단은 Extenra에 위임합니다.
 
 ## 구성요소 개요
 
 ```mermaid
 flowchart TB
-  subgraph Host["Extenra 호스트 (>= 4.0.0)"]
+  subgraph Host["Extenra 호스트 (>= 4.1.0)"]
     Registry["addons.d 레지스트리 및 신뢰 고정"]
     Secrets["ctx.secrets 금고 (allowRead: false)"]
     Net["net.fetch 허용목록 및 secretHeaders"]
-    Bridge["settingsBridge / ctx.storage"]
+    Bridge["settingsBridge (rejectSecrets) / ctx.storage"]
   end
 
   subgraph Renderer["dist/renderer.js (결정적 단일 번들)"]

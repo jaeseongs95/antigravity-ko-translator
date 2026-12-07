@@ -60,8 +60,7 @@ test('Cloud API exception formatting and host redactor wiring redact secrets acr
   assert.equal(formatted.includes('tok_secret_12345678'), false);
   assert.equal(formatted.includes('sk-proj-secret_99999999'), false);
   assert.equal(formatted.includes('HOST_PRIVATE_TOKEN_XYZ'), false);
-  assert.ok(formatted.includes('[HOST_REDACTED]'));
-  assert.ok(hostCalls.length >= 1);
+  assert.equal(formatted, '외부 API 요청에 실패했습니다 (ERR_CLOUD_API_REQUEST_FAILED)');
 
   const modelsErr = await fetchCloudApiModels({
     config: { preset: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', timeoutMs: 5000 },

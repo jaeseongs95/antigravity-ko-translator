@@ -22,7 +22,7 @@
 ## 업그레이드 안내 및 호환성 변경
 > 호환성 변경이나 수동 업그레이드 절차가 없다면 이 섹션을 생략합니다.
 - **필수 조치**: 업그레이드 시 변경해야 할 설정, CLI 옵션 또는 설치 절차를 안내합니다.
-- **호환성**: `Node.js 24.0.0 이상`, `Extenra 4.0.0 이상` 필요.
+- **호환성**: `Node.js 24.0.0 이상`, `Extenra 4.1.0 이상` 필요.
 
 ## 상세 변경 내역
 
@@ -45,6 +45,6 @@
 - `<조건>`에서 `<사용자 체감 증상>`이 발생하던 문제를 수정했습니다.
 
 ## 호환성 및 전체 변경 이력
-- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Node.js 24.0.0 이상`, `Extenra 4.0.0 이상` (`AddonManifest.v3`)
+- **지원 환경**: Antigravity 2.0 데스크톱 (Windows / macOS / Linux) 및 원격 웹, `Node.js 24.0.0 이상`, `Extenra 4.1.0 이상` (`AddonManifest.v3`)
 - **전체 변경 비교**: https://github.com/jaeseongs95/antigravity-ko-translator/compare/vPREV...vX.Y.Z
 ```

@@ -854,7 +854,7 @@ test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v
     // runCli --install with compatible host loader installed AND manifest without minHostVersion (fallback to MIN_REQUIRED_HOST_VERSION)
     fs.writeFileSync(
       layout.LOADER_SCRIPT_PATH,
-      'const HOST_CFG = { "hostVersion": "4.0.0" };\n',
+      'const HOST_CFG = { "hostVersion": "4.1.0" };\n',
       'utf8'
     );
     const noMinVerManifest = makeValidManifest({

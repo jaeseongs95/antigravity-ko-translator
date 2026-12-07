@@ -16,7 +16,11 @@ const {
   stripTrailingSlashes,
   validateTranslationEndpointUrl,
 } = require('./endpoint-validator');
-const { hasForbiddenSecretUrlParam, redactSensitiveText } = require('../../core/secret-redactor');
+const {
+  hasForbiddenSecretUrlParam,
+  redactSensitiveText,
+  sanitizeErrorLocal,
+} = require('../../core/secret-redactor');
 const { createLinkedAbort } = require('./google-translate');
 const {
   LLM_SYSTEM_PROMPT,
@@ -416,71 +420,198 @@ function extractCloudApiResponseText(protocol, data) {
   return '';
 }
 
-async function extractCloudApiErrorDetail(res, hostRedactFn = null) {
-  if (!res || typeof res.text !== 'function') return '';
+const MAX_ERROR_BODY_PROBE_BYTES = 16384;
+
+const CLOUD_API_PROVIDER_ERROR_CODE_MAP = Object.freeze({
+  invalid_api_key: 'ERR_CLOUD_API_AUTH_FAILED',
+  authentication_error: 'ERR_CLOUD_API_AUTH_FAILED',
+  unauthenticated: 'ERR_CLOUD_API_AUTH_FAILED',
+  permission_error: 'ERR_CLOUD_API_PERMISSION_DENIED',
+  permission_denied: 'ERR_CLOUD_API_PERMISSION_DENIED',
+  insufficient_permissions: 'ERR_CLOUD_API_PERMISSION_DENIED',
+  insufficient_quota: 'ERR_CLOUD_API_QUOTA_EXCEEDED',
+  rate_limit_exceeded: 'ERR_CLOUD_API_RATE_LIMITED',
+  rate_limit_error: 'ERR_CLOUD_API_RATE_LIMITED',
+  resource_exhausted: 'ERR_CLOUD_API_RATE_LIMITED',
+  model_not_found: 'ERR_CLOUD_API_MODEL_NOT_FOUND',
+  not_found_error: 'ERR_CLOUD_API_MODEL_NOT_FOUND',
+  not_found: 'ERR_CLOUD_API_MODEL_NOT_FOUND',
+  context_length_exceeded: 'ERR_CLOUD_API_CONTEXT_TOO_LONG',
+  invalid_request_error: 'ERR_CLOUD_API_INVALID_REQUEST',
+  invalid_argument: 'ERR_CLOUD_API_INVALID_REQUEST',
+  bad_request: 'ERR_CLOUD_API_INVALID_REQUEST',
+  overloaded_error: 'ERR_CLOUD_API_OVERLOADED',
+  unavailable: 'ERR_CLOUD_API_OVERLOADED',
+  service_unavailable: 'ERR_CLOUD_API_OVERLOADED',
+  server_error: 'ERR_CLOUD_API_UPSTREAM_ERROR',
+  api_error: 'ERR_CLOUD_API_UPSTREAM_ERROR',
+  internal: 'ERR_CLOUD_API_UPSTREAM_ERROR',
+  internal_error: 'ERR_CLOUD_API_UPSTREAM_ERROR',
+  deadline_exceeded: 'ERR_CLOUD_API_TIMEOUT',
+  timeout: 'ERR_CLOUD_API_TIMEOUT',
+});
+
+const CLOUD_API_PROVIDER_CODE_SET = Object.freeze(new Set(Object.values(CLOUD_API_PROVIDER_ERROR_CODE_MAP)));
+
+const CLOUD_API_KOREAN_ERROR_MESSAGES = Object.freeze({
+  ERR_CLOUD_API_MODEL_REQUIRED:
+    '모델이 선택되지 않았습니다. API 키 입력 후 [불러오기]로 모델을 선택하거나 직접 입력해 주세요.',
+  ERR_CLOUD_API_INVALID_MODEL: '올바른 모델 ID 형식이 아닙니다.',
+  ERR_CLOUD_API_SECRET_QUERY_FORBIDDEN: '외부 API 주소에 비밀 쿼리 파라미터를 넣을 수 없습니다.',
+  ERR_CLOUD_API_HTTPS_REQUIRED: '외부 API 주소는 공개 HTTPS 엔드포인트만 허용됩니다.',
+  ERR_SECRET_NOT_FOUND: 'API 키가 등록되지 않았습니다. 설정에서 API 키를 입력하고 저장해 주세요.',
+  ERR_SECRETS_NOT_DECLARED: 'Extenra v4.1.0 이상 호스트의 시크릿 저장소가 필요합니다.',
+  ERR_SECRETS_NET_BRIDGE_REQUIRED: 'Extenra v4.1.0 이상 호스트의 시크릿 저장소가 필요합니다.',
+  ERR_SECRETS_UNAVAILABLE: 'Extenra v4.1.0 이상 호스트의 시크릿 저장소가 필요합니다.',
+  ERR_CLOUD_API_PRESET_HOST_MISMATCH:
+    '선택한 API 프리셋의 공식 HTTPS 도메인과 입력된 주소가 일치하지 않습니다. 기본 주소를 사용하거나 OpenAI 호환 프리셋을 선택해 주세요.',
+  ERR_SECRET_HOST_MISMATCH:
+    '선택한 API 프리셋의 공식 HTTPS 도메인과 입력된 주소가 일치하지 않습니다. 기본 주소를 사용하거나 OpenAI 호환 프리셋을 선택해 주세요.',
+  ERR_NET_HOST_NOT_ALLOWED:
+    '호스트 네트워크 허용 목록에 없는 도메인입니다. Remote Web의 Allowed HTTPS Hosts에서 도메인을 승인하거나 기본 프리셋을 사용해 주세요.',
+  ERR_NET_PRIVATE_IP_BLOCKED: '사설·예약 IP 주소로의 연결이 차단되었습니다.',
+  ERR_ENDPOINT_PRIVATE_IP_FORBIDDEN: '사설·예약 IP 주소로의 연결이 차단되었습니다.',
+  ERR_ENDPOINT_INTERNAL_HOST_FORBIDDEN: '로컬·내부 호스트명은 외부 API 엔드포인트로 허용되지 않습니다.',
+  ERR_ENDPOINT_NON_HTTPS_FORBIDDEN: '외부 API 주소는 공개 HTTPS 엔드포인트만 허용됩니다.',
+  ERR_ENDPOINT_UNSUPPORTED_PROTOCOL: '지원하지 않는 프로토콜입니다. https:// 주소만 허용됩니다.',
+  ERR_ENDPOINT_MALFORMED_URL: '올바른 외부 API 주소 형식이 아닙니다.',
+  ERR_CLOUD_API_AUTH_FAILED: 'API 인증 실패 — API 키와 권한을 확인해 주세요.',
+  ERR_CLOUD_API_PERMISSION_DENIED: 'API 접근 권한이 없습니다 — 프로젝트·키 권한을 확인해 주세요.',
+  ERR_CLOUD_API_QUOTA_EXCEEDED: 'API 사용 한도 또는 결제 잔액이 부족합니다.',
+  ERR_CLOUD_API_RATE_LIMITED: 'API 호출 한도 초과 — 잠시 후 다시 시도해 주세요.',
+  ERR_CLOUD_API_MODEL_NOT_FOUND: '선택한 모델을 찾을 수 없습니다. 모델 목록을 다시 불러와 주세요.',
+  ERR_CLOUD_API_CONTEXT_TOO_LONG: '요청 텍스트가 모델의 최대 컨텍스트 길이를 초과했습니다.',
+  ERR_CLOUD_API_INVALID_REQUEST: '외부 API 요청 형식이 올바르지 않습니다.',
+  ERR_CLOUD_API_OVERLOADED: '외부 API 서버가 일시적으로 혼잡합니다 — 잠시 후 다시 시도해 주세요.',
+  ERR_CLOUD_API_UPSTREAM_ERROR: '외부 API 서버 일시 오류가 발생했습니다 — 잠시 후 다시 시도해 주세요.',
+  ERR_CLOUD_API_TIMEOUT: '외부 API 요청 시간이 초과되었습니다.',
+  ERR_NET_TIMEOUT: '외부 API 요청 시간이 초과되었습니다.',
+  ERR_TIMEOUT: '외부 API 요청 시간이 초과되었습니다.',
+  ERR_NET_ABORTED: '외부 API 요청이 취소되었습니다.',
+  ERR_NET_CONNECTION_REFUSED: '외부 API 서버에 연결하지 못했습니다. 네트워크 상태와 주소를 확인해 주세요.',
+  ERR_NET_DNS_RESOLUTION_FAILED: '외부 API 도메인을 찾을 수 없습니다. 주소와 네트워크를 확인해 주세요.',
+  ERR_NET_CONNECTION_RESET: '외부 API 서버 연결이 초기화되었습니다. 잠시 후 다시 시도해 주세요.',
+  ERR_NET_REQUEST_FAILED: '외부 API 네트워크 요청에 실패했습니다.',
+  ERR_NO_RESPONSE: '외부 API 응답을 받지 못했습니다.',
+  ERR_FETCH_UNAVAILABLE: 'fetch API를 사용할 수 없습니다.',
+});
+
+function normalizeCloudProviderErrorCode(rawCode) {
+  if (typeof rawCode !== 'string') return '';
+  const trimmed = rawCode.trim();
+  if (!trimmed) return '';
+  if (CLOUD_API_PROVIDER_CODE_SET.has(trimmed)) return trimmed;
+  const lower = trimmed.toLowerCase();
+  if (Object.hasOwn(CLOUD_API_PROVIDER_ERROR_CODE_MAP, lower)) {
+    return CLOUD_API_PROVIDER_ERROR_CODE_MAP[lower];
+  }
+  return '';
+}
+
+function extractAllowlistedProviderCodeFromJson(parsed) {
+  if (!parsed || typeof parsed !== 'object') return '';
+  const candidates = [];
+  if (parsed.error && typeof parsed.error === 'object') {
+    candidates.push(parsed.error.code, parsed.error.type, parsed.error.status);
+  }
+  candidates.push(parsed.code, parsed.type, parsed.status);
+  for (const cand of candidates) {
+    const mapped = normalizeCloudProviderErrorCode(cand);
+    if (mapped) return mapped;
+  }
+  return '';
+}
+
+async function readCloudErrorResponse(res) {
+  if (!res || typeof res.text !== 'function') {
+    return { rawBodyForParamProbe: '', providerCode: '' };
+  }
   let rawText = '';
   try {
     rawText = String((await res.text()) || '').trim();
   } catch (_err) {
-    return '';
+    return { rawBodyForParamProbe: '', providerCode: '' };
   }
-  if (!rawText) return '';
-  let detail = '';
+  if (!rawText) return { rawBodyForParamProbe: '', providerCode: '' };
+  const bounded = rawText.length > MAX_ERROR_BODY_PROBE_BYTES ? rawText.slice(0, MAX_ERROR_BODY_PROBE_BYTES) : rawText;
+  let providerCode = '';
   try {
-    const parsed = JSON.parse(rawText);
-    if (parsed && typeof parsed === 'object') {
-      if (parsed.error && typeof parsed.error === 'object' && typeof parsed.error.message === 'string') {
-        detail = parsed.error.message;
-      } else if (typeof parsed.error === 'string') {
-        detail = parsed.error;
-      } else if (typeof parsed.message === 'string') {
-        detail = parsed.message;
-      }
-    }
+    providerCode = extractAllowlistedProviderCodeFromJson(JSON.parse(bounded));
   } catch (_jsonErr) {
-    detail = rawText;
+    providerCode = '';
   }
-  const cleaned = redactSensitiveText(
-    String(detail || '')
-      .replace(/[\r\n\t]+/g, ' ')
-      .replace(/\s{2,}/g, ' '),
-    hostRedactFn
-  ).trim();
-  if (!cleaned) return '';
-  return cleaned.length > 160 ? `${cleaned.slice(0, 157)}...` : cleaned;
+  return { rawBodyForParamProbe: bounded, providerCode };
 }
 
-function formatCloudApiError(errOrStatus, detail = '', hostRedactFn = null) {
-  const safeDetail =
-    typeof detail === 'string' && detail.trim() ? redactSensitiveText(detail.trim(), hostRedactFn).trim() : '';
-  const suffix = safeDetail ? `: ${safeDetail}` : '';
-  if (typeof errOrStatus === 'number') {
-    if (errOrStatus === 401 || errOrStatus === 403) {
-      return `API 인증 실패 (HTTP ${errOrStatus}) — API 키와 권한을 확인해 주세요${suffix}`;
-    }
-    if (errOrStatus === 429) {
-      return `API 호출 한도 초과 (HTTP 429) — 잠시 후 다시 시도해 주세요${suffix}`;
-    }
-    return `외부 API HTTP 오류 (${errOrStatus})${suffix}`;
+/**
+ * Extracts ONLY a strict allowlisted provider error code from an HTTP error response (Zero-Raw-Echo).
+ * Never echoes raw response bodies or free-text error messages.
+ *
+ * @param {{ text?: () => Promise<string> } | null} res
+ * @returns {Promise<string>}
+ */
+async function extractCloudApiErrorDetail(res) {
+  const { providerCode } = await readCloudErrorResponse(res);
+  return providerCode;
+}
+
+const PROVIDER_HTTP_ERROR_TEMPLATES = Object.freeze({
+  ERR_CLOUD_API_QUOTA_EXCEEDED: (s) => `API 사용 한도/잔액 부족 (HTTP ${s}) — 결제 한도를 확인해 주세요`,
+  ERR_CLOUD_API_MODEL_NOT_FOUND: (s) => `선택한 모델을 찾을 수 없습니다 (HTTP ${s}) — 모델 목록을 다시 불러와 주세요`,
+  ERR_CLOUD_API_CONTEXT_TOO_LONG: (s) => `요청 텍스트 길이 초과 (HTTP ${s}) — 짧은 구간으로 다시 시도해 주세요`,
+  ERR_CLOUD_API_OVERLOADED: (s) => `외부 API 서버 일시 혼잡 (HTTP ${s}) — 잠시 후 다시 시도해 주세요`,
+});
+
+function formatHttpStatusCloudError(status, providerCode) {
+  if (Object.hasOwn(PROVIDER_HTTP_ERROR_TEMPLATES, providerCode)) {
+    return PROVIDER_HTTP_ERROR_TEMPLATES[providerCode](status);
   }
-  const msg = String(errOrStatus && errOrStatus.message ? errOrStatus.message : errOrStatus || '');
-  if (msg === 'ERR_CLOUD_API_MODEL_REQUIRED') {
-    return '모델이 선택되지 않았습니다. API 키 입력 후 [불러오기]로 모델을 선택하거나 직접 입력해 주세요.';
+  if (status === 401 || status === 403 || providerCode === 'ERR_CLOUD_API_AUTH_FAILED' || providerCode === 'ERR_CLOUD_API_PERMISSION_DENIED') {
+    return `API 인증 실패 (HTTP ${status}) — API 키와 권한을 확인해 주세요`;
   }
-  if (msg.startsWith('ERR_SECRET_NOT_FOUND:')) {
-    return 'API 키가 등록되지 않았습니다. 설정에서 API 키를 입력하고 저장해 주세요.';
+  if (status === 429 || providerCode === 'ERR_CLOUD_API_RATE_LIMITED') {
+    return `API 호출 한도 초과 (HTTP ${status}) — 잠시 후 다시 시도해 주세요`;
   }
-  if (msg === 'ERR_SECRETS_NOT_DECLARED' || msg === 'ERR_SECRETS_NET_BRIDGE_REQUIRED') {
-    return 'Extenra v3.3.0 이상 호스트의 시크릿 저장소가 필요합니다.';
+  if (status === 404) {
+    return '외부 API 리소스 또는 모델을 찾을 수 없습니다 (HTTP 404)';
   }
-  if (msg === 'ERR_CLOUD_API_PRESET_HOST_MISMATCH' || msg === 'ERR_SECRET_HOST_MISMATCH') {
-    return '선택한 API 프리셋의 공식 HTTPS 도메인과 입력된 주소가 일치하지 않습니다. 기본 주소를 사용하거나 OpenAI 호환 프리셋을 선택해 주세요.';
+  if (status === 408 || status === 504 || providerCode === 'ERR_CLOUD_API_TIMEOUT') {
+    return `외부 API 요청 시간 초과 (HTTP ${status}) — 잠시 후 다시 시도해 주세요`;
   }
-  if (msg === 'ERR_NET_HOST_NOT_ALLOWED') {
-    return '호스트 네트워크 허용 목록에 없는 도메인입니다. Remote Web의 Allowed HTTPS Hosts에서 도메인을 승인하거나 기본 프리셋을 사용해 주세요.';
+  if (status === 400 || status === 422 || providerCode === 'ERR_CLOUD_API_INVALID_REQUEST') {
+    return `외부 API 요청 형식 오류 (HTTP ${status}) — 모델 및 설정을 확인해 주세요`;
   }
-  const redactedMsg = redactSensitiveText(msg, hostRedactFn).trim();
-  return redactedMsg || '외부 API 요청에 실패했습니다.';
+  if (status >= 500 && status <= 599) {
+    return `외부 API 서버 일시 오류 (HTTP ${status}) — 잠시 후 다시 시도해 주세요`;
+  }
+  return `외부 API HTTP 오류 (${status})`;
+}
+
+/**
+ * Formats an external Cloud API HTTP status or error into a fixed Allowlisted Korean message (Zero-Raw-Echo).
+ *
+ * @param {number | Error | Record<string, unknown> | string} errOrStatus
+ * @param {string} [detail='']
+ * @returns {string}
+ */
+function formatCloudApiError(errOrStatus, detail = '') {
+  const providerCode = normalizeCloudProviderErrorCode(detail);
+  if (typeof errOrStatus === 'number' && Number.isInteger(errOrStatus) && errOrStatus >= 100 && errOrStatus <= 599) {
+    return formatHttpStatusCloudError(errOrStatus, providerCode);
+  }
+  if (errOrStatus === null || errOrStatus === undefined || errOrStatus === '') {
+    return '외부 API 요청에 실패했습니다.';
+  }
+  const sanitized = sanitizeErrorLocal(errOrStatus, { fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED' });
+  const mappedProvider = normalizeCloudProviderErrorCode(sanitized.code);
+  const effectiveCode = mappedProvider || sanitized.code;
+  if (Object.hasOwn(CLOUD_API_KOREAN_ERROR_MESSAGES, effectiveCode)) {
+    return CLOUD_API_KOREAN_ERROR_MESSAGES[effectiveCode];
+  }
+  if (sanitized.httpStatus !== null) {
+    return formatHttpStatusCloudError(sanitized.httpStatus, providerCode);
+  }
+  return `외부 API 요청에 실패했습니다 (${effectiveCode})`;
 }
 
 function buildCloudModelsUrl(validated) {
@@ -613,17 +744,34 @@ function parseCloudApiModelsResponse(protocol, data, { preset = null, nowMs = Da
   return filtered.slice(0, MAX_RETURNED_CLOUD_MODELS).map(({ id, label }) => ({ id, label }));
 }
 
-async function fetchCloudApiModels({ config, fetchFn, signal = undefined, hostRedactFn = null } = {}) {
-  if (typeof fetchFn !== 'function') {
-    return { ok: false, status: 0, models: [], reason: 'ERR_FETCH_UNAVAILABLE' };
-  }
-  let validated;
-  try {
-    validated = validateCloudApiConfig(config, { requireModel: false });
-  } catch (err) {
-    return { ok: false, status: 0, models: [], reason: formatCloudApiError(err, '', hostRedactFn) };
-  }
-  const url = buildCloudModelsUrl(validated);
+function buildCloudModelsExceptionResult(err) {
+  const sanitized = sanitizeErrorLocal(err, { fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED' });
+  return {
+    ok: false,
+    status: 0,
+    code: sanitized.code,
+    providerCode: '',
+    models: [],
+    reason: formatCloudApiError(err),
+  };
+}
+
+async function buildCloudModelsHttpErrorResult(res) {
+  const status = res ? Number(res.status) || 0 : 0;
+  const providerCode = await extractCloudApiErrorDetail(res);
+  const validStatus = status >= 100 && status <= 599 ? status : null;
+  const code = providerCode || (validStatus ? `ERR_CLOUD_API_HTTP_${validStatus}` : 'ERR_NO_RESPONSE');
+  return {
+    ok: false,
+    status,
+    code,
+    providerCode,
+    models: [],
+    reason: formatCloudApiError(validStatus || 'ERR_NO_RESPONSE', providerCode),
+  };
+}
+
+function buildCloudModelsRequestHeaders(validated) {
   const headers = { Accept: 'application/json' };
   if (validated.protocol === 'anthropic') {
     headers['anthropic-version'] = '2023-06-01';
@@ -633,6 +781,21 @@ async function fetchCloudApiModels({ config, fetchFn, signal = undefined, hostRe
       ? { secretKey: validated.secretKey, prefix: validated.headerPrefix }
       : { secretKey: validated.secretKey },
   };
+  return { headers, secretHeaders };
+}
+
+async function fetchCloudApiModels({ config, fetchFn, signal = undefined } = {}) {
+  if (typeof fetchFn !== 'function') {
+    return { ok: false, status: 0, code: 'ERR_FETCH_UNAVAILABLE', providerCode: '', models: [], reason: 'ERR_FETCH_UNAVAILABLE' };
+  }
+  let validated;
+  try {
+    validated = validateCloudApiConfig(config, { requireModel: false });
+  } catch (err) {
+    return buildCloudModelsExceptionResult(err);
+  }
+  const url = buildCloudModelsUrl(validated);
+  const { headers, secretHeaders } = buildCloudModelsRequestHeaders(validated);
   try {
     const res = await fetchFn(url, {
       method: 'GET',
@@ -644,28 +807,60 @@ async function fetchCloudApiModels({ config, fetchFn, signal = undefined, hostRe
       signal,
     });
     if (!res || !res.ok) {
-      const detail = await extractCloudApiErrorDetail(res, hostRedactFn);
-      return {
-        ok: false,
-        status: res ? Number(res.status) || 0 : 0,
-        models: [],
-        reason: formatCloudApiError(res ? Number(res.status) || 0 : 'ERR_NO_RESPONSE', detail, hostRedactFn),
-      };
+      return buildCloudModelsHttpErrorResult(res);
     }
     const data = await res.json();
     const models = parseCloudApiModelsResponse(validated.protocol, data, { preset: validated.preset });
+    const okStatus = Number(res.status) || 200;
     if (models.length === 0) {
       return {
         ok: false,
-        status: Number(res.status) || 200,
+        status: okStatus,
+        code: 'ERR_CLOUD_API_EMPTY_MODELS',
+        providerCode: '',
         models: [],
         reason: '사용 가능한 모델 목록이 비어 있습니다.',
       };
     }
-    return { ok: true, status: Number(res.status) || 200, models, reason: null };
+    return { ok: true, status: okStatus, code: null, providerCode: '', models, reason: null };
   } catch (err) {
-    return { ok: false, status: 0, models: [], reason: formatCloudApiError(err, '', hostRedactFn) };
+    return buildCloudModelsExceptionResult(err);
   }
+}
+
+async function dispatchCloudApiRequest({ validated, userPrompt, fetchFn, maxTokens, systemPrompt, jsonMode, timeoutMs, signal, flags }) {
+  const req = buildCloudApiRequest(validated, userPrompt, {
+    maxTokens,
+    omitTemperature: flags.omitTemperature,
+    omitReasoning: flags.omitReasoning,
+    omitJsonMode: flags.omitJsonMode,
+    jsonMode,
+    systemPrompt,
+  });
+  const res = await fetchFn(req.url, {
+    method: req.method,
+    headers: req.headers,
+    secretHeaders: req.secretHeaders,
+    body: req.body,
+    timeoutMs,
+    credentials: 'omit',
+    redirect: 'error',
+    signal,
+  });
+  return { req, res };
+}
+
+function normalizeFallbackFlags(initialFlags) {
+  return {
+    omitTemperature: Boolean(initialFlags && initialFlags.omitTemperature),
+    omitReasoning: Boolean(initialFlags && initialFlags.omitReasoning),
+    omitJsonMode: Boolean(initialFlags && initialFlags.omitJsonMode),
+  };
+}
+
+function buildCloudFetchFailureOutcome(res, providerCode) {
+  const status = res ? Number(res.status) || 0 : 0;
+  return { ok: false, status, detail: providerCode, hasRes: Boolean(res), res: null };
 }
 
 async function executeCloudFetchWithFallback({
@@ -679,69 +874,46 @@ async function executeCloudFetchWithFallback({
   signal,
   initialFlags,
   onUnsupportedFlag = null,
-  hostRedactFn = null,
 }) {
-  let flags = {
-    omitTemperature: Boolean(initialFlags && initialFlags.omitTemperature),
-    omitReasoning: Boolean(initialFlags && initialFlags.omitReasoning),
-    omitJsonMode: Boolean(initialFlags && initialFlags.omitJsonMode),
-  };
-  const dispatch = async () => {
-    const req = buildCloudApiRequest(validated, userPrompt, {
-      maxTokens,
-      omitTemperature: flags.omitTemperature,
-      omitReasoning: flags.omitReasoning,
-      omitJsonMode: flags.omitJsonMode,
-      jsonMode,
-      systemPrompt,
-    });
-    const res = await fetchFn(req.url, {
-      method: req.method,
-      headers: req.headers,
-      secretHeaders: req.secretHeaders,
-      body: req.body,
-      timeoutMs,
-      credentials: 'omit',
-      redirect: 'error',
-      signal,
-    });
-    return { req, res };
-  };
-
-  let { req, res } = await dispatch();
+  let flags = normalizeFallbackFlags(initialFlags);
+  const reqBase = { validated, userPrompt, fetchFn, maxTokens, systemPrompt, jsonMode, timeoutMs, signal };
+  let { req, res } = await dispatchCloudApiRequest({ ...reqBase, flags });
   for (let attempt = 0; attempt < 2 && (!res || !res.ok); attempt += 1) {
     const status = res ? Number(res.status) || 0 : 0;
-    const detail = await extractCloudApiErrorDetail(res, hostRedactFn);
-    const unsupportedFlag = detectUnsupportedRequestParam(status, detail, req.body);
-    if (unsupportedFlag && !flags[unsupportedFlag]) {
-      flags = { ...flags, [unsupportedFlag]: true };
-      if (typeof onUnsupportedFlag === 'function') {
-        onUnsupportedFlag(unsupportedFlag);
-      }
-      const retried = await dispatch();
-      req = retried.req;
-      res = retried.res;
-      continue;
+    const { rawBodyForParamProbe, providerCode } = await readCloudErrorResponse(res);
+    const unsupportedFlag = detectUnsupportedRequestParam(status, rawBodyForParamProbe, req.body);
+    if (!unsupportedFlag || flags[unsupportedFlag]) {
+      return buildCloudFetchFailureOutcome(res, providerCode);
     }
-    return { ok: false, status, detail, hasRes: Boolean(res), res: null };
+    flags = { ...flags, [unsupportedFlag]: true };
+    if (typeof onUnsupportedFlag === 'function') {
+      onUnsupportedFlag(unsupportedFlag);
+    }
+    ({ req, res } = await dispatchCloudApiRequest({ ...reqBase, flags }));
   }
   if (!res || !res.ok) {
-    const status = res ? Number(res.status) || 0 : 0;
-    const detail = await extractCloudApiErrorDetail(res, hostRedactFn);
-    return { ok: false, status, detail, hasRes: Boolean(res), res: null };
+    return buildCloudFetchFailureOutcome(res, await extractCloudApiErrorDetail(res));
   }
   return { ok: true, status: Number(res.status) || 200, detail: '', hasRes: true, res };
 }
 
-async function probeCloudApiConnection({ config, fetchFn, signal = undefined, hostRedactFn = null } = {}) {
+async function probeCloudApiConnection({ config, fetchFn, signal = undefined } = {}) {
   if (typeof fetchFn !== 'function') {
-    return { ok: false, status: 0, sample: '', reason: 'ERR_FETCH_UNAVAILABLE' };
+    return { ok: false, status: 0, code: 'ERR_FETCH_UNAVAILABLE', providerCode: '', sample: '', reason: 'ERR_FETCH_UNAVAILABLE' };
   }
   let validated;
   try {
     validated = validateCloudApiConfig(config, { requireModel: true });
   } catch (err) {
-    return { ok: false, status: 0, sample: '', reason: formatCloudApiError(err, '', hostRedactFn) };
+    const sanitized = sanitizeErrorLocal(err, { fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED' });
+    return {
+      ok: false,
+      status: 0,
+      code: sanitized.code,
+      providerCode: '',
+      sample: '',
+      reason: formatCloudApiError(err),
+    };
   }
   const probeMaxTokens = needsThinkingTokenHeadroom(validated) ? 512 : 64;
   try {
@@ -752,24 +924,42 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined, ho
       maxTokens: probeMaxTokens,
       timeoutMs: Math.min(validated.timeoutMs, 15000),
       signal,
-      hostRedactFn,
     });
     if (!outcome.ok) {
+      const validStatus = outcome.hasRes && outcome.status >= 100 && outcome.status <= 599 ? outcome.status : null;
+      const code = outcome.detail || (validStatus ? `ERR_CLOUD_API_HTTP_${validStatus}` : 'ERR_NO_RESPONSE');
       return {
         ok: false,
         status: outcome.status,
+        code,
+        providerCode: outcome.detail || '',
         sample: '',
-        reason: formatCloudApiError(outcome.hasRes ? outcome.status : 'ERR_NO_RESPONSE', outcome.detail, hostRedactFn),
+        reason: formatCloudApiError(validStatus || 'ERR_NO_RESPONSE', outcome.detail),
       };
     }
     const data = await outcome.res.json();
     const text = sanitizeLlmOutput(extractCloudApiResponseText(validated.protocol, data));
     if (!text) {
-      return { ok: false, status: outcome.status, sample: '', reason: '응답 본문에 번역 텍스트가 비어 있습니다.' };
+      return {
+        ok: false,
+        status: outcome.status,
+        code: 'ERR_CLOUD_API_EMPTY_RESPONSE',
+        providerCode: '',
+        sample: '',
+        reason: '응답 본문에 번역 텍스트가 비어 있습니다.',
+      };
     }
-    return { ok: true, status: outcome.status, sample: text.slice(0, 60), reason: null };
+    return { ok: true, status: outcome.status, code: null, providerCode: '', sample: text.slice(0, 60), reason: null };
   } catch (err) {
-    return { ok: false, status: 0, sample: '', reason: formatCloudApiError(err, '', hostRedactFn) };
+    const sanitized = sanitizeErrorLocal(err, { fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED' });
+    return {
+      ok: false,
+      status: 0,
+      code: sanitized.code,
+      providerCode: '',
+      sample: '',
+      reason: formatCloudApiError(err),
+    };
   }
 }
 
@@ -779,6 +969,14 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined, ho
  * @param {{ cloudApiConfigPort: { getCloudApiConfig: () => Record<string, unknown> }, fetchFn?: Function | null, maxConcurrency?: number, maxBatchItems?: number, maxBatchChars?: number, batchWindowMs?: number, setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout, hostRedactFn?: ((text: string) => string) | null }} [options]
  * @returns {import('../../core/provider-registry').TranslationProvider}
  */
+function createFormattedCloudOutcomeError(outcome) {
+  const validStatus = outcome.hasRes && outcome.status >= 100 && outcome.status <= 599 ? outcome.status : null;
+  const formattedErr = new Error(formatCloudApiError(validStatus || 'ERR_NO_RESPONSE', outcome.detail));
+  formattedErr.code = outcome.detail || (validStatus ? `ERR_CLOUD_API_HTTP_${validStatus}` : 'ERR_NO_RESPONSE');
+  formattedErr.__isFormattedCloudApiError = true;
+  return formattedErr;
+}
+
 function createCloudApiAdapter({
   cloudApiConfigPort,
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
@@ -834,23 +1032,20 @@ function createCloudApiAdapter({
         signal: linked.signal,
         initialFlags: paramFallbackCache.get(modelCacheKey),
         onUnsupportedFlag: (flagName) => rememberUnsupportedParam(modelCacheKey, flagName),
-        hostRedactFn,
       });
       if (!outcome.ok) {
-        throw new Error(
-          formatCloudApiError(outcome.hasRes ? outcome.status : 'ERR_NO_RESPONSE', outcome.detail, hostRedactFn)
-        );
+        throw createFormattedCloudOutcomeError(outcome);
       }
       const data = await outcome.res.json();
       return extractCloudApiResponseText(validated.protocol, data);
     } catch (err) {
-      if (err && err.name === 'AbortError') throw err;
+      if (err && (err.name === 'AbortError' || err.__isFormattedCloudApiError === true)) throw err;
       if (linked.signal.aborted || (signal && signal.aborted)) {
         const abortErr = new Error('The operation was aborted.');
         abortErr.name = 'AbortError';
         throw abortErr;
       }
-      throw new Error(formatCloudApiError(err, '', hostRedactFn));
+      throw new Error(formatCloudApiError(err));
     } finally {
       linked.cleanup();
     }
@@ -935,6 +1130,7 @@ module.exports = {
   extractCloudApiResponseText,
   redactSensitiveText,
   extractCloudApiErrorDetail,
+  normalizeCloudProviderErrorCode,
   isTemperatureUnsupportedError,
   formatCloudApiError,
   fetchCloudApiModels,

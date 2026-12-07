@@ -48,7 +48,7 @@
 | `manifestValidation` | object | `{ ok: boolean, reason?: string }` |
 | `addonHostInstalled` | boolean | Extenra 로더 스크립트 존재 여부 |
 | `addonHostVersion` | string \| null | 감지된 Extenra 호스트 버전 |
-| `addonHostCompatible` | boolean | `addonHostVersion >= minHostVersion`(`4.0.0`) 충족 여부 |
+| `addonHostCompatible` | boolean | `addonHostVersion >= minHostVersion`(`4.1.0`) 충족 여부 |
 | `asarLoaderInstalled` | boolean | `addonHostInstalled`와 동일한 호환성 별칭 |
 | `settings` | object \| null | 유효할 때 파싱된 `ko_translator_settings.json` |
 | `settingsCorrupted` | boolean | `ko_translator_settings.json` 엄격 검증 실패 여부 |
@@ -84,7 +84,7 @@
 
 ## 릴리즈 패키저 (`scripts/pack-release.js`)
 
-Extenra `v4.0.0+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아카이브(`antigravity-ko-translator-v<version>.tar.gz`), Userscript(`.user.js`, `.meta.js`), 표준 소문자 `SHA256SUMS.txt`를 생성합니다.
+Extenra `v4.1.0+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아카이브(`antigravity-ko-translator-v<version>.tar.gz`), Userscript(`.user.js`, `.meta.js`), 표준 소문자 `SHA256SUMS.txt`를 생성합니다.
 
 | 플래그 | 필수 | 기본값 | 설명 |
 | --- | :---: | --- | --- |
@@ -105,6 +105,8 @@ Extenra `v4.0.0+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아
 | `ERR_RELEASE_MANIFEST_INVALID` | `1` | 매니페스트 계약 검증 실패 |
 | `ERR_RELEASE_MISSING_DIR` / `ERR_RELEASE_NON_DIRECTORY` | `1` | 필수 패키징 디렉터리(`dist`, `host`, `scripts`, `skills`, `src`) 누락 또는 비디렉터리 |
 | `ERR_RELEASE_SYMLINK_FORBIDDEN` | `1` | 패키징 대상 파일 또는 디렉터리에 심볼릭 링크·정션 포함 |
+| `ERR_RELEASE_HARDLINK_FORBIDDEN` | `1` | 패키징 대상 파일에 다중 하드링크(`nlink > 1`) 포함 |
+| `ERR_RELEASE_PATH_COLLISION` | `1` | 아카이브 엔트리 간 대소문자 무시 중복 또는 파일·디렉터리 접두사 경로 충돌 감지 |
 | `ERR_RELEASE_UNSAFE_ENTRY_PATH` / `ERR_TAR_PATH_TOO_LONG` | `1` | 아카이브 엔트리 경로가 안전 규격 또는 USTAR 길이 제한 위반 |
 
 ## 공개 텍스트 위생 검사기 (`scripts/check-public-text-hygiene.js`)

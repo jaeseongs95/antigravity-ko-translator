@@ -1,21 +1,17 @@
 'use strict';
 
 /**
- * Shared canonical secret policy & linear-time secret redaction helpers
- * (Core Layer — zero DOM or vendor dependencies).
+ * Shared canonical secret policy validators, Fail-Closed Allowlist error sanitizer,
+ * and lightweight linear-time fallback redactor (Core Layer — zero DOM or vendor dependencies).
  *
- * Single source of truth for:
- * - The 9 canonical plaintext secret field names (+ hyphen/underscore variants) forbidden in persisted settings
- * - Forbidden secret HTTP header names (canonical + x-prefixed + cookie variants)
- * - Cycle/DAG-safe prototype-pollution key detection (`WeakMap` min-depth + `Object.getOwnPropertyNames`)
- * - Linear-time RFC 3986 URL userinfo credential redaction (`scheme://userinfo@authority`, multi-level percent-encoded
- *   URLs, RFC 3986 `sub-delims`, and long compound schemes with zero email false positives)
- * - Linear-time URL query/fragment/matrix/form secret parameter detection & redaction
- *   (?, &, #, ;, multi-level percent-encoded delimiters/keys, quoted bracket/array/dot keys, and quoted values)
- * - Linear-time redaction across multi-field JSON (single/double/mixed/escaped quotes with O(N) nested same-quote
- *   phase synchronization), JSON/hex-escaped whitespace (\n/\r/\t/\x0a/\u000a), CLI flags (--password=/-u/--user),
- *   RFC 9110 Authorization/Proxy-Authorization schemes (standard + multi-token/multi-quoted/param-list custom schemes),
- *   multi-cookie headers, early-delimiter API key prefixes, and unquoted secret headers.
+ * v4.1.0 architecture (Extenra v4.1.0 `ctx.security.sanitizeError` + Zero-Raw-Echo):
+ * - Structural & policy validators (100% preserved): 9 canonical plaintext secret field names,
+ *   forbidden secret HTTP header names, cycle/DAG-safe prototype-pollution key detection,
+ *   and percent-encoded / composite URL secret query/fragment/matrix parameter detection.
+ * - Fail-Closed Allowlist error sanitizer (`sanitizeErrorLocal`): zero raw text echo fallback
+ *   symmetric with Extenra v4.1.0 `ctx.security.sanitizeError` (`reason === code`).
+ * - Lightweight O(N) best-effort fallback redactor (`redactSensitiveText` / `redactQuotedSecretFields`):
+ *   sentinel-idempotent (`REDACTED`, `[REDACTED]`, `••••••••`) for diagnostics & standalone mode.
  */
 
 const CANONICAL_SECRET_KEY_NAMES = Object.freeze([
@@ -76,52 +72,80 @@ const NORMALIZED_SECRET_HEADER_SET = Object.freeze(
   new Set([...NORMALIZED_SECRET_PARAM_SET, 'cookie', 'cookie2', 'set_cookie'])
 );
 
-const COOKIE_HEADER_SET = new Set(['cookie', 'cookie2', 'set_cookie']);
-const AUTH_HEADER_SET = new Set(['authorization', 'proxy_authorization', 'x_authorization']);
-const SINGLE_DASH_CLI_SECRET_FLAGS = new Set([
-  'password',
-  'token',
-  'secret',
-  'apikey',
-  'api_key',
-  'accesstoken',
-  'access_token',
-  'auth_token',
-  'authorization',
-  'x_api_key',
-]);
-const DANGEROUS_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const DANGEROUS_PROTO_KEYS = Object.freeze(new Set(['__proto__', 'constructor', 'prototype']));
 
-const SINGLE_TOKEN_AUTH_SCHEMES = new Set([
-  'bearer',
-  'basic',
-  'token',
-  'apikey',
-  'api-key',
-  'bot',
-  'ssws',
-  'negotiate',
-  'ntlm',
-  'aws',
-  'dpop',
+const STRICT_DIAGNOSTIC_CODE_RE = /^[A-Z][A-Z0-9_]{1,63}$/;
+const HTTP_STATUS_IN_CODE_RE = /_HTTP_([1-5][0-9]{2})$/;
+const DEFAULT_FALLBACK_CODE = 'ERR_UNKNOWN';
+const DEFAULT_MAX_SUMMARY_LENGTH = 160;
+const MIN_SUMMARY_LENGTH = 32;
+const MAX_SUMMARY_LENGTH = 240;
+
+const ALLOWED_LOCAL_MESSAGE_CODE_PREFIXES = Object.freeze([
+  'ERR_',
+  'FORBIDDEN_',
+  'INVALID_',
+  'DUPLICATE_',
+  'TOO_MANY_',
+  'UNSUPPORTED_',
 ]);
 
-const PARAM_LIST_AUTH_SCHEMES = new Set([
-  'digest',
-  'oauth',
-  'mac',
-  'hawk',
-  'vapid',
-  'signature',
-  'hoba',
-  'mutual',
-  'scram-sha-256',
-  'aws4-hmac-sha256',
-  'sharedaccesssignature',
-]);
+const EXACT_LOCAL_MESSAGE_CODES = Object.freeze(
+  new Set([
+    'SETTINGS_FILE_CORRUPTED',
+    'SETTINGS_LOCK_BUSY',
+    'MANIFEST_NOT_FOUND',
+    'MISSING_PROVIDER_ID',
+    'SOURCE_MANIFEST_UNREADABLE',
+    'HOST_LIFECYCLE_ABORTED',
+    'ABORTED',
+    'DISPOSED',
+  ])
+);
 
-const JSON_LITERAL_KEYWORDS = new Set(['null', 'true', 'false']);
-const JSON_ESCAPE_WHITESPACE_CODES = new Set([110, 114, 116, 102, 98, 118]); // n, r, t, f, b, v
+const ENDPOINT_FIXED_MESSAGE_CODES = Object.freeze({
+  'Endpoint URL must be a non-empty string': 'ERR_ENDPOINT_MALFORMED_URL',
+  'Endpoint URL must not contain control characters or backslashes': 'ERR_ENDPOINT_MALFORMED_URL',
+  'Malformed endpoint URL': 'ERR_ENDPOINT_MALFORMED_URL',
+  'Endpoint URL must use canonical http:// or https:// followed by host': 'ERR_ENDPOINT_MALFORMED_URL',
+  'Endpoint URL must not contain userinfo credentials': 'ERR_ENDPOINT_MALFORMED_URL',
+  'Endpoint URL must not contain a URL fragment (#)': 'ERR_ENDPOINT_MALFORMED_URL',
+  'IPv6 zone identifiers are forbidden in endpoint URLs': 'ERR_ENDPOINT_MALFORMED_URL',
+  'Endpoint URL hostname is empty': 'ERR_ENDPOINT_MALFORMED_URL',
+});
+
+const SYS_ERR_CODE_MAP = Object.freeze({
+  ECONNREFUSED: 'ERR_NET_CONNECTION_REFUSED',
+  ECONNRESET: 'ERR_NET_CONNECTION_RESET',
+  ENOTFOUND: 'ERR_NET_DNS_RESOLUTION_FAILED',
+  EAI_AGAIN: 'ERR_NET_DNS_RESOLUTION_FAILED',
+  ETIMEDOUT: 'ERR_NET_TIMEOUT',
+  EHOSTUNREACH: 'ERR_NET_REQUEST_FAILED',
+  ENETUNREACH: 'ERR_NET_REQUEST_FAILED',
+  EPIPE: 'ERR_NET_REQUEST_FAILED',
+  ABORT_ERR: 'ERR_NET_ABORTED',
+  ENOENT: 'ERR_FS_NOT_FOUND',
+  EACCES: 'ERR_FS_PERMISSION_DENIED',
+  EPERM: 'ERR_FS_PERMISSION_DENIED',
+  EEXIST: 'ERR_FS_ALREADY_EXISTS',
+  ENOSPC: 'ERR_FS_NO_SPACE',
+  EMFILE: 'ERR_FS_TOO_MANY_OPEN_FILES',
+});
+
+const CATEGORY_DEFAULT_SUMMARY = Object.freeze({
+  auth: 'Authentication is required or credentials were rejected.',
+  network: 'Network request failed.',
+  timeout: 'The operation timed out or was aborted.',
+  validation: 'The request or input did not pass validation.',
+  permission: 'The operation is not permitted by policy.',
+  conflict: 'A state or version conflict prevented completion.',
+  filesystem: 'A filesystem operation failed.',
+  unavailable: 'The requested capability or service is unavailable.',
+  rate_limit: 'Rate limit exceeded. Retry later.',
+  internal: 'An unexpected error occurred.',
+});
+
+const DIAGNOSTIC_CATEGORY_SET = Object.freeze(new Set(Object.keys(CATEGORY_DEFAULT_SUMMARY)));
 
 /**
  * Returns `true` when a value is a non-null, non-array plain record object (including `Object.create(null)`).
@@ -168,61 +192,9 @@ const REDACT_SECRET_RE = new RegExp(
   'gi'
 );
 
-function isAsciiLetter(code) {
-  return (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
-}
-
-function isAsciiWordOrHyphenChar(code) {
-  return (
-    isAsciiLetter(code) ||
-    (code >= 48 && code <= 57) ||
-    code === 95 || // _
-    code === 45 // -
-  );
-}
-
-function isSchemeChar(code) {
-  return (
-    isAsciiLetter(code) ||
-    (code >= 48 && code <= 57) ||
-    code === 43 ||
-    code === 45 ||
-    code === 46 ||
-    code === 95
-  );
-}
-
-function isAuthSchemeNameChar(code) {
-  return isAsciiWordOrHyphenChar(code) || code === 46 || code === 43; // . +
-}
-
-function isQuotedSecretKeyChar(code) {
-  return isAsciiWordOrHyphenChar(code) || code === 91 || code === 93 || code === 37 || code === 46;
-}
-
-function isUrlParamKeyChar(code) {
-  return isQuotedSecretKeyChar(code) || code === 43; // +
-}
-
-const EXTRA_TOKEN_CHAR_CODES = new Set([
-  46, // .
-  126, // ~
-  43, // +
-  47, // /
-  61, // =
-  58, // :
-  124, // |
-  37, // %
-  33, // !
-  36, // $
-  42, // *
-  94, // ^
-  64, // @
-]);
-
-function isTokenChar(code) {
-  return isAsciiWordOrHyphenChar(code) || EXTRA_TOKEN_CHAR_CODES.has(code);
-}
+// ============================================================================
+// Structural & Policy Validators (100% preserved)
+// ============================================================================
 
 function hexDigitValue(code) {
   if (code >= 48 && code <= 57) return code - 48;
@@ -282,6 +254,14 @@ function decodeUrlKeyBounded(raw) {
 
 function isQuoteCode(code) {
   return code === 34 || code === 39;
+}
+
+function countBackslashes(str, pos) {
+  let p = pos;
+  while (p < str.length && str.charCodeAt(p) === 92) {
+    p += 1;
+  }
+  return p - pos;
 }
 
 function countTrailingBackslashes(str, pos) {
@@ -375,25 +355,10 @@ function findForbiddenSecretHeaderKey(headersObj) {
   return null;
 }
 
-function isSecretJsonFieldKey(rawKey) {
-  return isForbiddenSecretHeaderName(rawKey) || isSecretCompositeParamKey(rawKey);
-}
-
 function isHexPairAt(str, pos, hiCode, loUpper, loLower) {
   if (pos + 1 >= str.length || str.charCodeAt(pos) !== hiCode) return false;
   const c2 = str.charCodeAt(pos + 1);
   return c2 === loUpper || c2 === loLower;
-}
-
-function isPctAtLevel(str, pos, level, hiCode, loUpper, loLower) {
-  const totalLen = 1 + level * 2;
-  if (pos + totalLen > str.length || str.charCodeAt(pos) !== 37) return false;
-  let hexPos = pos + 1;
-  for (let i = 1; i < level; i += 1) {
-    if (!isHexPairAt(str, hexPos, 50, 53, 53)) return false;
-    hexPos += 2;
-  }
-  return isHexPairAt(str, hexPos, hiCode, loUpper, loLower);
 }
 
 function isEncodedDelimiterHexAt(str, hexPos) {
@@ -409,7 +374,7 @@ function getEncodedHexOffset(str, pos, maxExtraLevels = 3) {
   if (str.charCodeAt(pos) !== 37) return -1;
   let hexPos = pos + 1;
   for (let lvl = 0; lvl < maxExtraLevels; lvl += 1) {
-    if (!isHexPairAt(str, hexPos, 50, 53, 53)) break; // not '25'
+    if (!isHexPairAt(str, hexPos, 50, 53, 53)) break;
     hexPos += 2;
   }
   return hexPos;
@@ -429,307 +394,6 @@ function getUrlParamEqualsLength(str, pos) {
   if (ch !== 37) return 0;
   const hexPos = getEncodedHexOffset(str, pos, 3);
   return hexPos > pos && isHexPairAt(str, hexPos, 51, 68, 100) ? hexPos + 2 - pos : 0;
-}
-
-const URL_AUTHORITY_HARD_STOP_CODES = new Set([
-  34, // "
-  35, // #
-  47, // /
-  60, // <
-  62, // >
-  63, // ?
-  92, // \
-  93, // ]
-  96, // `
-  123, // {
-  125, // }
-  127,
-]);
-
-const URL_USERINFO_SUBDELIM_CODES = new Set([
-  38, // &
-  39, // '
-  40, // (
-  41, // )
-  44, // ,
-  59, // ;
-]);
-
-function trimLeadingPercentDelimiter(str, start, colonPos) {
-  if (start <= 0 || str.charCodeAt(start - 1) !== 37) return start;
-  const hexPos = getEncodedHexOffset(str, start - 1, 3);
-  if (hexPos + 2 > colonPos || !isValidHexPairAt(str, hexPos)) return start;
-  const byte = hexDigitValue(str.charCodeAt(hexPos)) * 16 + hexDigitValue(str.charCodeAt(hexPos + 1));
-  return isSchemeChar(byte) && byte !== 43 ? start : hexPos + 2;
-}
-
-function hasValidUrlSchemeBefore(str, colonPos) {
-  if (colonPos < 2) return false;
-  let start = colonPos;
-  const minStart = Math.max(0, colonPos - 72);
-  while (start > minStart && isSchemeChar(str.charCodeAt(start - 1))) {
-    start -= 1;
-  }
-  if (start > 0 && isSchemeChar(str.charCodeAt(start - 1))) return false;
-  start = trimLeadingPercentDelimiter(str, start, colonPos);
-  const len = colonPos - start;
-  if (len < 2 || len > 64 || !isAsciiLetter(str.charCodeAt(start))) return false;
-  if (start > 0 && str.charCodeAt(start - 1) === 92 && len >= 3 && JSON_ESCAPE_WHITESPACE_CODES.has(str.charCodeAt(start))) {
-    return isAsciiLetter(str.charCodeAt(start + 1));
-  }
-  return true;
-}
-
-function matchEscapedDoubleSlashAfterColon(str, pos) {
-  const bs1 = countBackslashes(str, pos + 1);
-  const slash1 = pos + 1 + bs1;
-  if (slash1 >= str.length || str.charCodeAt(slash1) !== 47) return null;
-  const bs2 = countBackslashes(str, slash1 + 1);
-  const slash2 = slash1 + 1 + bs2;
-  if (bs2 !== bs1 || slash2 >= str.length || str.charCodeAt(slash2) !== 47) return null;
-  return { sepLen: slash2 + 1 - pos, encodedLevel: 0 };
-}
-
-function matchUrlSchemeSeparator(str, pos) {
-  const ch = str.charCodeAt(pos);
-  if (ch === 58) {
-    return matchEscapedDoubleSlashAfterColon(str, pos);
-  }
-  if (ch !== 37) return null;
-  for (let level = 1; level <= 3; level += 1) {
-    const unit = 1 + level * 2;
-    if (
-      isPctAtLevel(str, pos, level, 51, 65, 97) && // :
-      isPctAtLevel(str, pos + unit, level, 50, 70, 102) && // /
-      isPctAtLevel(str, pos + unit * 2, level, 50, 70, 102) // /
-    ) {
-      return { sepLen: unit * 3, encodedLevel: level };
-    }
-  }
-  return null;
-}
-
-function isValidHexPairAt(str, pos) {
-  return pos + 1 < str.length && hexDigitValue(str.charCodeAt(pos)) >= 0 && hexDigitValue(str.charCodeAt(pos + 1)) >= 0;
-}
-
-function decodeHexByteAt(str, pos) {
-  if (pos + 1 >= str.length) return -1;
-  const hi = hexDigitValue(str.charCodeAt(pos));
-  const lo = hexDigitValue(str.charCodeAt(pos + 1));
-  return hi >= 0 && lo >= 0 ? hi * 16 + lo : -1;
-}
-
-function isValidPortRange(str, start, end) {
-  const len = end - start;
-  if (len < 1 || len > 5) return false;
-  let port = 0;
-  for (let i = start; i < end; i += 1) {
-    const c = str.charCodeAt(i);
-    if (c < 48 || c > 57) return false;
-    port = port * 10 + (c - 48);
-  }
-  return port >= 1 && port <= 65535;
-}
-
-function isDomainOrLocalhostPrefix(str, start, end) {
-  if (end <= start) return false;
-  const part = str.slice(start, end).toLowerCase();
-  return part === 'localhost' || part.indexOf('.') !== -1;
-}
-
-function createAuthorityScanState() {
-  return {
-    lastAt: -1,
-    firstColonPos: -1,
-    firstColonEnd: -1,
-    firstSubdelimPos: -1,
-    firstSubdelimCode: 0,
-    seenEqualsSinceSubdelim: false,
-    hasEqualsBeforeColon: false,
-    hasEqualsBetweenSubdelimAndAt: false,
-    stopKind: 'other',
-    hasPortAfterAt: false,
-  };
-}
-
-function isUrlPathStopCode(code) {
-  return code === 47 || code === 63 || code === 35; // / ? #
-}
-
-function recordAuthorityColon(ctx, str, pos, endPos) {
-  if (ctx.lastAt < 0 && ctx.firstColonPos < 0) {
-    ctx.firstColonPos = pos;
-    ctx.firstColonEnd = endPos;
-    ctx.hasEqualsBeforeColon = ctx.seenEqualsSinceSubdelim;
-  } else if (ctx.lastAt >= 0 && endPos < str.length) {
-    const nextDigit = str.charCodeAt(endPos);
-    if (nextDigit >= 48 && nextDigit <= 57) {
-      ctx.hasPortAfterAt = true;
-    }
-  }
-}
-
-function recordAuthorityToken(ctx, str, pos, endPos, code, enclosingQuote) {
-  if (isUrlPathStopCode(code)) {
-    ctx.stopKind = 'path';
-    return true;
-  }
-  if (code <= 32 || URL_AUTHORITY_HARD_STOP_CODES.has(code)) return true;
-  if (code === 64) {
-    ctx.lastAt = pos;
-    ctx.hasPortAfterAt = false;
-    ctx.hasEqualsBetweenSubdelimAndAt = ctx.seenEqualsSinceSubdelim;
-    return false;
-  }
-  if (code === 58) {
-    recordAuthorityColon(ctx, str, pos, endPos);
-    return false;
-  }
-  if (code === 61 && ctx.firstSubdelimPos >= 0) {
-    ctx.seenEqualsSinceSubdelim = true;
-    return false;
-  }
-  if (!URL_USERINFO_SUBDELIM_CODES.has(code)) return false;
-  if (ctx.lastAt >= 0 || (code === 39 && enclosingQuote === 39)) return true;
-  if (ctx.firstSubdelimPos < 0) {
-    ctx.firstSubdelimPos = pos;
-    ctx.firstSubdelimCode = code;
-  }
-  return false;
-}
-
-function shouldAcceptAuthorityUserinfo(str, authStart, ctx) {
-  if (ctx.lastAt <= authStart) return false;
-  if (ctx.firstSubdelimPos < 0) return true;
-  if (ctx.firstColonPos < 0 || ctx.firstColonPos > ctx.lastAt) return false;
-  const hasUrlHostContext = ctx.stopKind === 'path' || ctx.hasPortAfterAt;
-  if (ctx.firstSubdelimPos < ctx.firstColonPos) {
-    if (ctx.firstSubdelimCode === 41 || ctx.hasEqualsBeforeColon) return false;
-    return hasUrlHostContext || !isDomainOrLocalhostPrefix(str, authStart, ctx.firstSubdelimPos);
-  }
-  if (!isValidPortRange(str, ctx.firstColonEnd, ctx.firstSubdelimPos)) return true;
-  if (ctx.firstSubdelimCode === 38 && ctx.hasEqualsBetweenSubdelimAndAt) return false;
-  return hasUrlHostContext;
-}
-
-function scanPlainAuthorityUserinfo(str, authStart, enclosingQuote) {
-  const n = str.length;
-  const ctx = createAuthorityScanState();
-  let p = authStart;
-  while (p < n) {
-    if (recordAuthorityToken(ctx, str, p, p + 1, str.charCodeAt(p), enclosingQuote)) break;
-    p += 1;
-  }
-  return { lastAt: shouldAcceptAuthorityUserinfo(str, authStart, ctx) ? ctx.lastAt : -1, nextPos: p };
-}
-
-function countPercent25Prefix(str, pos, maxCount) {
-  let count = 0;
-  let p = pos + 1;
-  while (count < maxCount && isHexPairAt(str, p, 50, 53, 53)) {
-    count += 1;
-    p += 2;
-  }
-  return count;
-}
-
-function decodeEncodedAuthorityPercent(str, p, encodedLevel) {
-  const pct25Count = countPercent25Prefix(str, p, encodedLevel);
-  const hexPos = p + 1 + pct25Count * 2;
-  const byte = decodeHexByteAt(str, hexPos);
-  if (byte < 0) return { kind: 'opaque', step: 1, code: 0 };
-  const step = hexPos + 2 - p;
-  if (pct25Count >= encodedLevel) return { kind: 'opaque', step, code: 0 };
-  if (pct25Count === encodedLevel - 1) return { kind: 'token', step, code: byte };
-  if (byte <= 32 || URL_AUTHORITY_HARD_STOP_CODES.has(byte) || URL_USERINFO_SUBDELIM_CODES.has(byte)) {
-    return { kind: 'stop', step: 0, code: 0 };
-  }
-  return byte === 64 || byte === 58 ? { kind: 'token', step, code: byte } : { kind: 'opaque', step: 1, code: 0 };
-}
-
-function stepEncodedAuthorityAt(ctx, str, p, encodedLevel, enclosingQuote) {
-  const ch = str.charCodeAt(p);
-  if (ch !== 37) {
-    if (ch === 38 || ch === 59 || ch === 44) return 0;
-    return recordAuthorityToken(ctx, str, p, p + 1, ch, enclosingQuote) ? 0 : 1;
-  }
-  const dec = decodeEncodedAuthorityPercent(str, p, encodedLevel);
-  if (dec.kind === 'stop') return 0;
-  if (dec.kind === 'token' && recordAuthorityToken(ctx, str, p, p + dec.step, dec.code, enclosingQuote)) return 0;
-  return dec.step;
-}
-
-function scanEncodedAuthorityUserinfo(str, authStart, encodedLevel, enclosingQuote) {
-  const n = str.length;
-  const ctx = createAuthorityScanState();
-  let p = authStart;
-  while (p < n) {
-    const step = stepEncodedAuthorityAt(ctx, str, p, encodedLevel, enclosingQuote);
-    if (step === 0) break;
-    p += step;
-  }
-  return { lastAt: shouldAcceptAuthorityUserinfo(str, authStart, ctx) ? ctx.lastAt : -1, nextPos: p };
-}
-
-function stepScannerTrackerControl(str, i, ch, tracker, state) {
-  if (stepScannerLineAndBackslash(ch, tracker, state, i)) return true;
-  if (isQuoteCode(ch)) {
-    advanceQuoteTracker(tracker, str, i, ch, state.bsRun);
-    state.bsRun = 0;
-    return true;
-  }
-  state.bsRun = 0;
-  return false;
-}
-
-function advanceQuoteTrackerRange(tracker, state, str, fromPos, toPos) {
-  for (let p = fromPos; p < toPos; p += 1) {
-    stepScannerTrackerControl(str, p, str.charCodeAt(p), tracker, state);
-  }
-}
-
-function matchUrlUserinfoAt(str, i, ch, enclosingQuote) {
-  if (ch !== 58 && ch !== 37) return null;
-  const sep = matchUrlSchemeSeparator(str, i);
-  if (!sep || !hasValidUrlSchemeBefore(str, i)) return null;
-  const authStart = i + sep.sepLen;
-  const { lastAt, nextPos } = sep.encodedLevel > 0
-    ? scanEncodedAuthorityUserinfo(str, authStart, sep.encodedLevel, enclosingQuote)
-    : scanPlainAuthorityUserinfo(str, authStart, enclosingQuote);
-  return { authStart, lastAt, targetPos: Math.max(nextPos, authStart) };
-}
-
-function redactUrlUserinfoLinear(str) {
-  if (str.indexOf(':') === -1 && str.indexOf('%') === -1) return str;
-  const n = str.length;
-  let out = '';
-  let lastCopied = 0;
-  const state = { bsRun: 0 };
-  const tracker = createQuoteTracker();
-  let i = 0;
-
-  while (i < n) {
-    const ch = str.charCodeAt(i);
-    if (stepScannerTrackerControl(str, i, ch, tracker, state)) {
-      i += 1;
-      continue;
-    }
-    const hit = matchUrlUserinfoAt(str, i, ch, tracker.depths[0] || 0);
-    if (!hit) {
-      i += 1;
-      continue;
-    }
-    if (hit.lastAt > hit.authStart && !str.startsWith('[REDACTED]', hit.authStart)) {
-      out += str.slice(lastCopied, hit.authStart) + '[REDACTED]';
-      lastCopied = hit.lastAt;
-    }
-    const syncFrom = hit.lastAt > hit.authStart ? hit.lastAt : i + 1;
-    advanceQuoteTrackerRange(tracker, state, str, syncFrom, hit.targetPos);
-    i = hit.targetPos;
-  }
-
-  return lastCopied === 0 ? str : out + str.slice(lastCopied);
 }
 
 function findFirstUrlParamDelimiter(rawUrl) {
@@ -759,6 +423,12 @@ function extractParamRawKey(str, segStart, segEnd) {
   return null;
 }
 
+/**
+ * Returns `true` when a URL contains any plaintext or percent-encoded secret query/fragment/matrix parameter.
+ *
+ * @param {string} rawUrl
+ * @returns {boolean}
+ */
 function hasForbiddenSecretUrlParam(rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl) return false;
   const first = findFirstUrlParamDelimiter(rawUrl);
@@ -776,1182 +446,6 @@ function hasForbiddenSecretUrlParam(rawUrl) {
     pos = end + sepLen;
   }
   return false;
-}
-
-const URL_PARAM_STOP_CODES = new Set([
-  127,
-  38, // &
-  59, // ;
-  35, // #
-  63, // ?
-  34, // "
-  39, // '
-  60, // <
-  62, // >
-  92, // \
-]);
-
-const FORM_PARAM_BOUNDARY_CODES = new Set([
-  9, // \t
-  10, // \n
-  13, // \r
-  32, // space
-  34, // "
-  39, // '
-  40, // (
-  44, // ,
-  58, // :
-  61, // =
-  91, // [
-  123, // {
-  124, // |
-]);
-
-function isUrlParamValueStop(str, pos) {
-  const ch = str.charCodeAt(pos);
-  if (ch <= 32 || URL_PARAM_STOP_CODES.has(ch)) return true;
-  return ch === 37 && getUrlParamDelimiterLength(str, pos) > 0;
-}
-
-function isUrlParamKeyStop(str, pos) {
-  const ch = str.charCodeAt(pos);
-  if (!isUrlParamKeyChar(ch)) return true;
-  return ch === 37 && (getUrlParamDelimiterLength(str, pos) > 0 || getUrlParamEqualsLength(str, pos) > 0);
-}
-
-function hasFormKeySpecialChar(rawKey) {
-  for (let i = 0; i < rawKey.length; i += 1) {
-    const ch = rawKey.charCodeAt(i);
-    if (ch === 37 || ch === 91 || ch === 93 || ch === 46 || ch === 43) return true;
-  }
-  return false;
-}
-
-function isFormParamStartBoundary(str, pos) {
-  if (pos === 0) return true;
-  const prev = str.charCodeAt(pos - 1);
-  if (FORM_PARAM_BOUNDARY_CODES.has(prev)) return true;
-  if (pos >= 2 && str.charCodeAt(pos - 2) === 92 && JSON_ESCAPE_WHITESPACE_CODES.has(prev)) return true;
-  if (pos >= 4 && str.charCodeAt(pos - 4) === 92) {
-    const hexEsc = str.slice(pos - 3, pos).toLowerCase();
-    if (hexEsc === 'x0a' || hexEsc === 'x0d' || hexEsc === 'x09' || hexEsc === 'x20') return true;
-  }
-  if (pos >= 6 && str.charCodeAt(pos - 6) === 92) {
-    const esc = str.slice(pos - 5, pos).toLowerCase();
-    return esc === 'u000a' || esc === 'u000d' || esc === 'u0009' || esc === 'u0020';
-  }
-  return false;
-}
-
-function skipHorizontalSpaces(str, pos) {
-  let p = pos;
-  while (p < str.length) {
-    const ch = str.charCodeAt(p);
-    if (ch !== 32 && ch !== 9) break;
-    p += 1;
-  }
-  return p;
-}
-
-function skipJsonSpaces(str, pos) {
-  let p = pos;
-  while (p < str.length) {
-    const ch = str.charCodeAt(p);
-    if (ch !== 32 && ch !== 9 && ch !== 10 && ch !== 13) break;
-    p += 1;
-  }
-  return p;
-}
-
-function stepBracketInnerChar(str, pos, outerQuoteCode, openBs) {
-  const ch = str.charCodeAt(pos);
-  if (ch === 32 || ch === 9) return 1;
-  if (isQuoteCode(ch) && ch !== outerQuoteCode) return 1;
-  if (ch !== 92) return 0;
-  const run = countBackslashes(str, pos);
-  const afterBs = pos + run;
-  const q = afterBs < str.length ? str.charCodeAt(afterBs) : 0;
-  if (!isQuoteCode(q)) return 0;
-  return outerQuoteCode === 0 || q !== outerQuoteCode || run > openBs ? run + 1 : 0;
-}
-
-function stepUrlParamKeyChar(str, pos, bracketDepth) {
-  const ch = str.charCodeAt(pos);
-  if (ch === 91) return { step: 1, nextDepth: bracketDepth + 1 };
-  if (ch === 93) return { step: 1, nextDepth: Math.max(0, bracketDepth - 1) };
-  if (bracketDepth > 0) {
-    const innerStep = stepBracketInnerChar(str, pos, 0, 0);
-    if (innerStep > 0) return { step: innerStep, nextDepth: bracketDepth };
-  }
-  return isUrlParamKeyStop(str, pos) ? { step: 0, nextDepth: bracketDepth } : { step: 1, nextDepth: bracketDepth };
-}
-
-function scanUrlParamKeyAndEquals(str, rawStart) {
-  const n = str.length;
-  const keyStart = skipHorizontalSpaces(str, rawStart);
-  let keyEnd = keyStart;
-  let bracketDepth = 0;
-  while (keyEnd < n) {
-    const { step, nextDepth } = stepUrlParamKeyChar(str, keyEnd, bracketDepth);
-    if (step === 0) break;
-    bracketDepth = nextDepth;
-    keyEnd += step;
-  }
-  if (keyEnd === keyStart || keyEnd >= n) {
-    return { matched: false, keyEnd };
-  }
-  const eqPos = skipHorizontalSpaces(str, keyEnd);
-  const eqLen = eqPos < n ? getUrlParamEqualsLength(str, eqPos) : 0;
-  if (eqLen === 0) {
-    return { matched: false, keyEnd };
-  }
-  return {
-    matched: true,
-    rawKey: keyEnd - keyStart >= 3 ? str.slice(keyStart, keyEnd) : '',
-    keyEnd,
-    eqLen,
-    eqEnd: eqPos + eqLen,
-  };
-}
-
-function scanUrlParamValueRange(str, eqEnd, tracker = null) {
-  const n = str.length;
-  const valStart = skipHorizontalSpaces(str, eqEnd);
-  const quoted = scanQuotedAt(str, valStart, tracker);
-  if (quoted) {
-    return { valStart: quoted.contentStart, valEnd: quoted.contentEnd, nextPos: quoted.nextPos };
-  }
-  let valEnd = valStart;
-  while (valEnd < n && !isUrlParamValueStop(str, valEnd)) {
-    valEnd += 1;
-  }
-  return { valStart, valEnd, nextPos: valEnd };
-}
-
-function matchSecretUrlParamValue(str, head, tracker) {
-  if (!isSecretCompositeParamKey(head.rawKey)) {
-    return { hit: false, nextPos: head.eqEnd };
-  }
-  const { valStart, valEnd, nextPos } = scanUrlParamValueRange(str, head.eqEnd, tracker);
-  return valEnd > valStart ? { hit: true, valStart, valEnd, nextPos } : { hit: false, nextPos: Math.max(nextPos, head.eqEnd) };
-}
-
-function tryMatchUrlParamAt(str, i, tracker) {
-  const sepLen = getUrlParamDelimiterLength(str, i);
-  if (sepLen > 0) {
-    const keyStart = i + sepLen;
-    const head = scanUrlParamKeyAndEquals(str, keyStart);
-    return head.matched ? matchSecretUrlParamValue(str, head, tracker) : { hit: false, nextPos: Math.max(head.keyEnd, keyStart) };
-  }
-  if (!isUrlParamKeyChar(str.charCodeAt(i)) || !isFormParamStartBoundary(str, i)) {
-    return { hit: false, nextPos: i + 1 };
-  }
-  const head = scanUrlParamKeyAndEquals(str, i);
-  if (!head.matched) {
-    return { hit: false, nextPos: Math.max(head.keyEnd, i + 1) };
-  }
-  if (head.eqLen > 1 || hasFormKeySpecialChar(head.rawKey)) {
-    return matchSecretUrlParamValue(str, head, tracker);
-  }
-  return { hit: false, nextPos: Math.max(head.eqEnd, i + 1) };
-}
-
-function redactSecretUrlParamsLinear(str) {
-  if (str.indexOf('=') === -1 && str.indexOf('%') === -1) return str;
-  const n = str.length;
-  let out = '';
-  let lastCopied = 0;
-  const state = { bsRun: 0 };
-  const tracker = createQuoteTracker();
-  let i = 0;
-
-  while (i < n) {
-    const step = tryMatchUrlParamAt(str, i, tracker);
-    if (step.hit) {
-      out += str.slice(lastCopied, step.valStart) + '[REDACTED]';
-      lastCopied = step.valEnd;
-      state.bsRun = 0;
-      i = step.nextPos;
-      continue;
-    }
-    const nextPos = Math.max(step.nextPos, i + 1);
-    advanceQuoteTrackerRange(tracker, state, str, i, nextPos);
-    i = nextPos;
-  }
-
-  return lastCopied === 0 ? str : out + str.slice(lastCopied);
-}
-
-const QUOTE_OPEN_CONTEXT_CODES = new Set([
-  9, // \t
-  10, // \n
-  13, // \r
-  32, // space
-  38, // &
-  40, // (
-  43, // +
-  44, // ,
-  58, // :
-  59, // ;
-  61, // =
-  63, // ?
-  91, // [
-  123, // {
-  124, // |
-]);
-
-const CLOSING_LOOKAHEAD_CODES = new Set([
-  9, // \t
-  10, // \n
-  13, // \r
-  32, // space
-  38, // &
-  41, // )
-  43, // +
-  44, // ,
-  58, // :
-  59, // ;
-  63, // ?
-  93, // ]
-  124, // |
-  125, // }
-]);
-
-function isOuterStructuralDelimiterAfter(str, pos) {
-  const p = skipHorizontalSpaces(str, pos);
-  if (p >= str.length) return true;
-  const ch = str.charCodeAt(p);
-  return ch === 44 || ch === 125 || ch === 93 || ch === 41 || ch === 58 || ch === 59 || ch === 10 || ch === 13;
-}
-
-function isClosingQuoteLookahead(str, pos) {
-  if (pos >= str.length) return true;
-  const ch = str.charCodeAt(pos);
-  if (CLOSING_LOOKAHEAD_CODES.has(ch)) return true;
-  return ch === 92 && pos + 1 < str.length && JSON_ESCAPE_WHITESPACE_CODES.has(str.charCodeAt(pos + 1));
-}
-
-function isContractionApostrophe(str, pos) {
-  return pos > 0 && pos + 1 < str.length && isAsciiLetter(str.charCodeAt(pos - 1)) && isAsciiLetter(str.charCodeAt(pos + 1));
-}
-
-function hasOddRemainingLineQuotes(tracker, str, quotePos, quoteCode, depthBs) {
-  if (!tracker) return true;
-  const entry = getLineQuoteEntry(tracker, str, quoteCode, depthBs);
-  while (entry.cursor < entry.items.length && entry.items[entry.cursor] < quotePos) {
-    entry.cursor += 1;
-  }
-  if (entry.cursor >= entry.items.length || entry.items[entry.cursor] !== quotePos) {
-    return true;
-  }
-  return (entry.items.length - entry.cursor) % 2 === 1;
-}
-
-function canOpenQuoteAt(str, quotePos, quoteCode, bsRun = 0, tracker = null, depthBs = 0) {
-  if (quoteCode === 39 && isContractionApostrophe(str, quotePos)) return false;
-  const openStart = quotePos - bsRun;
-  if (openStart <= 0) return true;
-  const prev = str.charCodeAt(openStart - 1);
-  if ((prev === 32 || prev === 9) && (quotePos + 1 >= str.length || str.charCodeAt(quotePos + 1) <= 32)) {
-    return !hasOddRemainingLineQuotes(tracker, str, quotePos, quoteCode, depthBs);
-  }
-  if (QUOTE_OPEN_CONTEXT_CODES.has(prev)) {
-    return true;
-  }
-  if (isOuterStructuralDelimiterAfter(str, quotePos + 1)) return false;
-  return !(isAsciiWordOrHyphenChar(prev) && isClosingQuoteLookahead(str, quotePos + 1));
-}
-
-function createQuoteTracker() {
-  return {
-    depths: Object.create(null),
-    counts: Object.create(null),
-    lineStart: 0,
-    lineQuotes: Object.create(null),
-  };
-}
-
-function resetQuoteTracker(tracker, nextLineStart = 0) {
-  tracker.depths = Object.create(null);
-  tracker.counts = Object.create(null);
-  tracker.lineStart = nextLineStart;
-  tracker.lineQuotes = Object.create(null);
-}
-
-function clearDeeperQuotes(tracker, minBs) {
-  for (const key of Object.keys(tracker.depths)) {
-    if (Number(key) > minBs) {
-      delete tracker.depths[key];
-      delete tracker.counts[key];
-    }
-  }
-}
-
-function resolveEffectiveQuoteDepth(bsRun) {
-  let base = 1;
-  while ((bsRun + 1) % (base * 2) === 0) {
-    base *= 2;
-  }
-  return base - 1;
-}
-
-function buildLineQuoteEntry(str, lineStart, quoteCode, depthBs) {
-  const items = [];
-  let p = lineStart;
-  let bs = 0;
-  while (p < str.length) {
-    const ch = str.charCodeAt(p);
-    if (ch === 10 || ch === 13) break;
-    if (ch === 92) {
-      bs += 1;
-      p += 1;
-      continue;
-    }
-    if (ch === quoteCode && resolveEffectiveQuoteDepth(bs) === depthBs) {
-      items.push(p);
-    }
-    bs = 0;
-    p += 1;
-  }
-  return { items, cursor: 0 };
-}
-
-function getLineQuoteEntry(tracker, str, quoteCode, depthBs) {
-  const key = `${quoteCode}:${depthBs}`;
-  let entry = tracker.lineQuotes[key];
-  if (!entry) {
-    entry = buildLineQuoteEntry(str, tracker.lineStart, quoteCode, depthBs);
-    tracker.lineQuotes[key] = entry;
-  }
-  return entry;
-}
-
-const NESTED_QUOTE_REJECT_NEXT_CODES = new Set([
-  34, // "
-  39, // '
-  41, // )
-  44, // ,
-  59, // ;
-  93, // ]
-  125, // }
-]);
-
-function isValidNestedQuoteContentStart(str, pos) {
-  if (pos >= str.length) return false;
-  const ch = str.charCodeAt(pos);
-  if (ch <= 32 || NESTED_QUOTE_REJECT_NEXT_CODES.has(ch)) return false;
-  if (ch === 58) {
-    const afterColon = pos + 1 < str.length ? str.charCodeAt(pos + 1) : 0;
-    return afterColon > 32 && !isQuoteCode(afterColon);
-  }
-  return true;
-}
-
-function isClosingOrAdjacentOuterQuote(str, closePos, quoteCode) {
-  if (isClosingQuoteLookahead(str, closePos + 1)) return true;
-  return (
-    closePos + 1 < str.length &&
-    str.charCodeAt(closePos + 1) === quoteCode &&
-    isClosingQuoteLookahead(str, closePos + 2)
-  );
-}
-
-function isNestedSameQuoteOpen(tracker, str, quotePos, quoteCode, bsRun, depthBs) {
-  const openStart = quotePos - bsRun;
-  if (openStart <= 0 || !QUOTE_OPEN_CONTEXT_CODES.has(str.charCodeAt(openStart - 1))) return false;
-  if (!isValidNestedQuoteContentStart(str, quotePos + 1)) return false;
-  const entry = getLineQuoteEntry(tracker, str, quoteCode, depthBs);
-  while (entry.cursor < entry.items.length && entry.items[entry.cursor] < quotePos) {
-    entry.cursor += 1;
-  }
-  if (entry.cursor >= entry.items.length || entry.items[entry.cursor] !== quotePos) {
-    return false;
-  }
-  return (
-    entry.cursor + 2 < entry.items.length &&
-    isClosingOrAdjacentOuterQuote(str, entry.items[entry.cursor + 1], quoteCode)
-  );
-}
-
-function advanceQuoteTracker(tracker, str, quotePos, quoteCode, bsRun) {
-  const depthBs = resolveEffectiveQuoteDepth(bsRun);
-  if (depthBs > 0 && !tracker.depths[0]) return;
-  const current = tracker.depths[depthBs] || 0;
-  if (current === 0) {
-    if (canOpenQuoteAt(str, quotePos, quoteCode, bsRun, tracker, depthBs)) {
-      tracker.depths[depthBs] = quoteCode;
-      tracker.counts[depthBs] = 1;
-    }
-    return;
-  }
-  if (current !== quoteCode) return;
-  if (isNestedSameQuoteOpen(tracker, str, quotePos, quoteCode, bsRun, depthBs)) {
-    tracker.counts[depthBs] = (tracker.counts[depthBs] || 1) + 1;
-    return;
-  }
-  const remaining = (tracker.counts[depthBs] || 1) - 1;
-  if (remaining > 0) {
-    tracker.counts[depthBs] = remaining;
-    return;
-  }
-  delete tracker.depths[depthBs];
-  delete tracker.counts[depthBs];
-  clearDeeperQuotes(tracker, depthBs);
-}
-
-function isLikelyClosingQuote(str, quotePos, quoteCode, valBs, tracker) {
-  if (quotePos + 1 >= str.length) return true;
-  const nextCh = str.charCodeAt(quotePos + 1);
-  if (nextCh === 10 || nextCh === 13) return true;
-  if (!tracker) return isOuterStructuralDelimiterAfter(str, quotePos + 1);
-  const depthBs = resolveEffectiveQuoteDepth(valBs);
-  if ((tracker.depths[depthBs] || 0) === quoteCode) {
-    return !isNestedSameQuoteOpen(tracker, str, quotePos, quoteCode, valBs, depthBs);
-  }
-  const outerD0 = tracker.depths[0] || 0;
-  return Boolean(valBs > 0 && outerD0 !== 0 && nextCh === outerD0 && isClosingQuoteLookahead(str, quotePos + 2));
-}
-
-function countBackslashes(str, pos) {
-  let p = pos;
-  while (p < str.length && str.charCodeAt(p) === 92) {
-    p += 1;
-  }
-  return p - pos;
-}
-
-function stepPlainQuotedChar(str, p, quoteCode, oppositeQuote, outerQuoteCode) {
-  const ch = str.charCodeAt(p);
-  if (ch === 10 || ch === 13) return { done: true, contentEnd: p, nextPos: p };
-  if (outerQuoteCode === oppositeQuote && ch === oppositeQuote && isOuterStructuralDelimiterAfter(str, p + 1)) {
-    return { done: true, contentEnd: p, nextPos: p };
-  }
-  if (ch === 92) {
-    const next = p + 1 < str.length ? str.charCodeAt(p + 1) : 0;
-    return { done: false, nextPos: p + (next !== 0 && next !== 10 && next !== 13 ? 2 : 1) };
-  }
-  if (ch === quoteCode) return { done: true, contentEnd: p, nextPos: p + 1 };
-  return { done: false, nextPos: p + 1 };
-}
-
-function scanEscapedQuotedValuePlain(str, contentStart, quoteCode, outerQuoteCode = 0) {
-  const n = str.length;
-  const oppositeQuote = quoteCode === 39 ? 34 : 39;
-  let p = contentStart;
-  while (p < n) {
-    const step = stepPlainQuotedChar(str, p, quoteCode, oppositeQuote, outerQuoteCode);
-    if (step.done) return { contentEnd: step.contentEnd, nextPos: step.nextPos };
-    p = step.nextPos;
-  }
-  return { contentEnd: n, nextPos: n };
-}
-
-function isPowerOfTwoPositive(num) {
-  let v = num;
-  while (v > 1 && v % 2 === 0) {
-    v /= 2;
-  }
-  return v === 1;
-}
-
-function classifyEscapedQuoteRun(runLen, afterBs, valBs, isPow2, stride) {
-  if (isPow2) {
-    if (runLen === valBs || (runLen > valBs && (runLen - valBs) % stride === 0)) {
-      return { done: true, contentEnd: afterBs - valBs, nextPos: afterBs + 1 };
-    }
-    if (runLen % (valBs + 1) !== valBs) {
-      return { done: true, contentEnd: afterBs, nextPos: afterBs };
-    }
-    return { done: false, nextPos: afterBs + 1 };
-  }
-  if (runLen < valBs) {
-    return { done: true, contentEnd: afterBs, nextPos: afterBs };
-  }
-  if ((runLen - valBs) % 2 === 0) {
-    return { done: true, contentEnd: afterBs - valBs, nextPos: afterBs + 1 };
-  }
-  return { done: false, nextPos: afterBs + 1 };
-}
-
-function stepEscapedQuotedChar(str, p, quoteCode, valBs, isPow2, stride) {
-  const ch = str.charCodeAt(p);
-  if (ch === 10 || ch === 13 || ch === quoteCode) return { done: true, contentEnd: p, nextPos: p };
-  if (ch !== 92) return { done: false, nextPos: p + 1 };
-  const runLen = countBackslashes(str, p);
-  const afterBs = p + runLen;
-  if (afterBs < str.length && str.charCodeAt(afterBs) === quoteCode) {
-    return classifyEscapedQuoteRun(runLen, afterBs, valBs, isPow2, stride);
-  }
-  return { done: false, nextPos: afterBs };
-}
-
-function scanEscapedQuotedValue(str, contentStart, quoteCode, valBs, outerQuoteCode = 0) {
-  if (valBs === 0) {
-    return scanEscapedQuotedValuePlain(str, contentStart, quoteCode, outerQuoteCode);
-  }
-  const n = str.length;
-  const isPow2 = isPowerOfTwoPositive(valBs + 1);
-  const stride = isPow2 ? 2 * (valBs + 1) : 2;
-  let p = contentStart;
-  while (p < n) {
-    const step = stepEscapedQuotedChar(str, p, quoteCode, valBs, isPow2, stride);
-    if (step.done) return { contentEnd: step.contentEnd, nextPos: step.nextPos };
-    p = step.nextPos;
-  }
-  return { contentEnd: n, nextPos: n };
-}
-
-function readSchemeWord(str, pos) {
-  let end = pos;
-  while (end < str.length && isAuthSchemeNameChar(str.charCodeAt(end))) {
-    end += 1;
-  }
-  return end > pos ? { wordLower: str.slice(pos, end).toLowerCase(), end } : null;
-}
-
-function isPrecededByEquals(str, pos, minPos) {
-  let prev = pos - 1;
-  while (prev >= minPos && (str.charCodeAt(prev) === 32 || str.charCodeAt(prev) === 9)) {
-    prev -= 1;
-  }
-  return prev >= minPos && str.charCodeAt(prev) === 61;
-}
-
-function isEscapedLineBreakAt(str, afterBs, bs, q) {
-  if ((bs === 1 || bs === 2) && (q === 110 || q === 114)) return true;
-  if (bs === 1 && (q === 120 || q === 88)) {
-    const hexSlice = str.slice(afterBs, afterBs + 3).toLowerCase();
-    return hexSlice === 'x0a' || hexSlice === 'x0d';
-  }
-  if (bs === 1 && q === 117) {
-    const slice = str.slice(afterBs, afterBs + 5).toLowerCase();
-    return slice === 'u000a' || slice === 'u000d';
-  }
-  return false;
-}
-
-function stepParamListBackslash(str, p, startPos, tracker) {
-  const bs = countBackslashes(str, p);
-  const afterBs = p + bs;
-  const q = afterBs < str.length ? str.charCodeAt(afterBs) : 0;
-  if (isEscapedLineBreakAt(str, afterBs, bs, q)) return -1;
-  if (q !== 34 && q !== 39) return afterBs;
-  if (!isPrecededByEquals(str, p, startPos) || isLikelyClosingQuote(str, afterBs, q, bs, tracker)) {
-    return -1;
-  }
-  const quoted = scanEscapedQuotedValue(str, afterBs + 1, q, bs, tracker ? tracker.depths[0] || 0 : 0);
-  return quoted.nextPos > p ? quoted.nextPos : afterBs + 1;
-}
-
-function stepParamListQuote(str, p, startPos, tracker) {
-  const ch = str.charCodeAt(p);
-  if (ch === 92) {
-    return stepParamListBackslash(str, p, startPos, tracker);
-  }
-  if (ch === 34 || ch === 39) {
-    if (!isPrecededByEquals(str, p, startPos) || isLikelyClosingQuote(str, p, ch, 0, tracker)) {
-      return -1;
-    }
-    const quoted = scanEscapedQuotedValuePlain(str, p + 1, ch, tracker ? tracker.depths[0] || 0 : 0);
-    return quoted.nextPos > p + 1 ? quoted.nextPos : -1;
-  }
-  return p + 1;
-}
-
-function scanParamListAuthValue(str, startPos, tracker = null) {
-  const n = str.length;
-  let p = startPos;
-  while (p < n) {
-    const ch = str.charCodeAt(p);
-    if (ch === 10 || ch === 13 || ch === 125) break;
-    if (ch === 124 && p > startPos && str.charCodeAt(p - 1) === 32) {
-      return p - 1;
-    }
-    const next = stepParamListQuote(str, p, startPos, tracker);
-    if (next < 0) break;
-    p = next;
-  }
-  while (p > startPos && (str.charCodeAt(p - 1) === 32 || str.charCodeAt(p - 1) === 9)) {
-    p -= 1;
-  }
-  return p > startPos ? p : null;
-}
-
-function scanQuotedAt(str, pos, tracker = null) {
-  const n = str.length;
-  const valBs = countBackslashes(str, pos);
-  const quotePos = pos + valBs;
-  const quoteCode = quotePos < n ? str.charCodeAt(quotePos) : 0;
-  if (quoteCode !== 34 && quoteCode !== 39) return null;
-  if (isLikelyClosingQuote(str, quotePos, quoteCode, valBs, tracker)) return null;
-  const contentStart = quotePos + 1;
-  const outerQuoteCode = valBs === 0 && tracker ? tracker.depths[0] || 0 : 0;
-  const { contentEnd, nextPos } = scanEscapedQuotedValue(str, contentStart, quoteCode, valBs, outerQuoteCode);
-  return { contentStart, contentEnd, nextPos };
-}
-
-function scanTokenRun(str, pos) {
-  let p = pos;
-  while (p < str.length && isTokenChar(str.charCodeAt(p))) {
-    p += 1;
-  }
-  return p;
-}
-
-function isCustomAuthStopBoundary(str, p) {
-  if (p >= str.length || str.startsWith('[REDACTED]', p)) return true;
-  const ch = str.charCodeAt(p);
-  if (ch === 10 || ch === 13 || ch === 125 || ch === 59) return true;
-  if (ch === 124 && p > 0 && str.charCodeAt(p - 1) === 32) return true;
-  if (ch === 92) {
-    const bs = countBackslashes(str, p);
-    const afterBs = p + bs;
-    const q = afterBs < str.length ? str.charCodeAt(afterBs) : 0;
-    return isEscapedLineBreakAt(str, afterBs, bs, q);
-  }
-  return false;
-}
-
-const CUSTOM_AUTH_PROSE_STOP_WORDS = new Set([
-  'failed',
-  'error',
-  'with',
-  'from',
-  'for',
-  'at',
-  'in',
-  'on',
-  'to',
-  'by',
-  'is',
-  'was',
-  'were',
-  'are',
-  'not',
-  'expired',
-  'invalid',
-  'rejected',
-  'denied',
-  'missing',
-  'unauthorized',
-  'forbidden',
-  'returned',
-  'status',
-  'because',
-  'due',
-  'while',
-  'when',
-  'after',
-  'before',
-  'during',
-  'via',
-  'using',
-  'received',
-  'got',
-  'expected',
-  'header',
-  'request',
-  'response',
-  'timeout',
-  'timed',
-  'aborted',
-  'cancelled',
-  'canceled',
-  'succeeded',
-  'success',
-  'blocked',
-  'ignored',
-  'skipped',
-]);
-
-const CLI_OPTION_TOKEN_RE = /^-(?:[A-Za-z]|-[A-Za-z][A-Za-z0-9-]*)$/;
-
-function isNextFieldBoundaryToken(tok) {
-  return (
-    CLI_OPTION_TOKEN_RE.test(tok) ||
-    tok.endsWith(':') ||
-    tok.indexOf('://') !== -1 ||
-    CUSTOM_AUTH_PROSE_STOP_WORDS.has(tok)
-  );
-}
-
-function scanNextCustomAuthPart(str, p, partCount, tracker) {
-  if (isCustomAuthStopBoundary(str, p)) return -1;
-  const quoted = scanQuotedAt(str, p, tracker);
-  if (quoted) {
-    return quoted.contentEnd > quoted.contentStart ? quoted.nextPos : -1;
-  }
-  const ch = str.charCodeAt(p);
-  if (isQuoteCode(ch) || ch === 92) return -1;
-  const tokEnd = scanTokenRun(str, p);
-  if (tokEnd === p) return -1;
-  if (partCount > 0 && isNextFieldBoundaryToken(str.slice(p, tokEnd))) return -1;
-  return tokEnd;
-}
-
-function isCustomAuthParamListStart(str, partStart, rawPart, nextCh) {
-  const leadCh = str.charCodeAt(partStart);
-  if (isQuoteCode(leadCh) || leadCh === 92) return false;
-  if (nextCh === 61) return true;
-  if (rawPart.indexOf('=') === -1) return false;
-  return nextCh === 44 || isQuoteCode(nextCh) || nextCh === 92;
-}
-
-function resolveCustomAuthNextStep(str, p, partEnd, tracker) {
-  const nextNonSpace = skipHorizontalSpaces(str, partEnd);
-  const nextCh = nextNonSpace < str.length ? str.charCodeAt(nextNonSpace) : 0;
-  if (isCustomAuthParamListStart(str, p, str.slice(p, partEnd), nextCh)) {
-    const paramEnd = scanParamListAuthValue(str, p, tracker);
-    return { done: true, end: paramEnd !== null ? Math.max(paramEnd, partEnd) : partEnd };
-  }
-  if (nextCh === 44) {
-    return { done: false, nextPos: skipHorizontalSpaces(str, nextNonSpace + 1) };
-  }
-  if (nextNonSpace === partEnd) {
-    return { done: true, end: partEnd };
-  }
-  return { done: false, nextPos: nextNonSpace };
-}
-
-function scanCustomAuthCredentials(str, afterSpaces, tracker) {
-  if (str.startsWith('[REDACTED]', afterSpaces)) return null;
-  let p = afterSpaces;
-  let lastEnd = -1;
-  let partCount = 0;
-
-  while (p < str.length) {
-    const partEnd = scanNextCustomAuthPart(str, p, partCount, tracker);
-    if (partEnd < 0) break;
-    lastEnd = partEnd;
-    partCount += 1;
-    const step = resolveCustomAuthNextStep(str, p, partEnd, tracker);
-    if (step.done) return step.end;
-    p = step.nextPos;
-  }
-  return lastEnd > afterSpaces ? lastEnd : null;
-}
-
-function scanSingleTokenAuthCredential(str, afterSpaces, tracker) {
-  if (str.startsWith('[REDACTED]', afterSpaces)) return null;
-  const schemeQuoted = scanQuotedAt(str, afterSpaces, tracker);
-  if (schemeQuoted) {
-    return schemeQuoted.contentEnd > schemeQuoted.contentStart ? schemeQuoted.nextPos : null;
-  }
-  const tokEnd = scanTokenRun(str, afterSpaces);
-  return tokEnd > afterSpaces ? tokEnd : null;
-}
-
-function scanAuthSchemeValue(str, valStart, { isAuthHeader = false, tracker = null } = {}) {
-  const schemeInfo = readSchemeWord(str, valStart);
-  if (!schemeInfo) return null;
-  const afterSpaces = skipHorizontalSpaces(str, schemeInfo.end);
-  if (afterSpaces === schemeInfo.end) return null;
-  if (PARAM_LIST_AUTH_SCHEMES.has(schemeInfo.wordLower)) {
-    return scanParamListAuthValue(str, afterSpaces, tracker);
-  }
-  if (SINGLE_TOKEN_AUTH_SCHEMES.has(schemeInfo.wordLower)) {
-    return scanSingleTokenAuthCredential(str, afterSpaces, tracker);
-  }
-  return isAuthHeader ? scanCustomAuthCredentials(str, afterSpaces, tracker) : null;
-}
-
-function scanUnquotedHeaderOrAuthValue(str, valStart, { isCookieHeader = false, isAuthHeader = false, tracker = null } = {}) {
-  if (valStart >= str.length || str.startsWith('[REDACTED]', valStart)) return null;
-  if (isCookieHeader) {
-    return scanParamListAuthValue(str, valStart, tracker);
-  }
-  const directQuoted = scanQuotedAt(str, valStart, tracker);
-  if (directQuoted) {
-    return directQuoted.contentEnd > directQuoted.contentStart ? directQuoted.nextPos : null;
-  }
-  const schemeEnd = scanAuthSchemeValue(str, valStart, { isAuthHeader, tracker });
-  if (schemeEnd !== null) return schemeEnd;
-
-  const tokEnd = scanTokenRun(str, valStart);
-  if (tokEnd === valStart) return null;
-  if (JSON_LITERAL_KEYWORDS.has(str.slice(valStart, tokEnd).toLowerCase())) {
-    return null;
-  }
-  return tokEnd;
-}
-
-function isMatchingKeyBackslashDepth(openBs, closeBs) {
-  if (openBs < closeBs) return false;
-  if (openBs === closeBs) return true;
-  if (closeBs === 0) return openBs % 2 === 0;
-  const mod = isPowerOfTwoPositive(closeBs + 1) ? closeBs + 1 : 2;
-  return (openBs - closeBs) % mod === 0;
-}
-
-function stepQuotedKeyChar(str, pos, quoteCode, openBs, bracketDepth) {
-  const ch = str.charCodeAt(pos);
-  if (ch === 91) return { step: 1, nextDepth: bracketDepth + 1 };
-  if (ch === 93) return { step: 1, nextDepth: Math.max(0, bracketDepth - 1) };
-  if (bracketDepth > 0) {
-    const innerStep = stepBracketInnerChar(str, pos, quoteCode, openBs);
-    if (innerStep > 0) return { step: innerStep, nextDepth: bracketDepth };
-  }
-  return isQuotedSecretKeyChar(ch) ? { step: 1, nextDepth: bracketDepth } : { step: 0, nextDepth: bracketDepth };
-}
-
-function readQuotedSecretKey(str, quotePos, openBs) {
-  const n = str.length;
-  const quoteCode = str.charCodeAt(quotePos);
-  let keyEnd = quotePos + 1;
-  let bracketDepth = 0;
-  const maxKeyEnd = Math.min(n, quotePos + 129);
-  while (keyEnd < maxKeyEnd) {
-    const { step, nextDepth } = stepQuotedKeyChar(str, keyEnd, quoteCode, openBs, bracketDepth);
-    if (step === 0 || keyEnd + step > maxKeyEnd) break;
-    bracketDepth = nextDepth;
-    keyEnd += step;
-  }
-  if (keyEnd === quotePos + 1) {
-    return { nextPos: quotePos + 1 };
-  }
-  const rawKey = str.slice(quotePos + 1, keyEnd);
-  if (!isSecretJsonFieldKey(rawKey)) {
-    return { nextPos: keyEnd };
-  }
-  const keyCloseBs = countBackslashes(str, keyEnd);
-  const keyCloseQuotePos = keyEnd + keyCloseBs;
-  if (
-    !isMatchingKeyBackslashDepth(openBs, keyCloseBs) ||
-    keyCloseQuotePos >= n ||
-    str.charCodeAt(keyCloseQuotePos) !== quoteCode
-  ) {
-    return { nextPos: keyEnd };
-  }
-  const sepPos = skipHorizontalSpaces(str, keyCloseQuotePos + 1);
-  if (sepPos >= n || (str.charCodeAt(sepPos) !== 58 && str.charCodeAt(sepPos) !== 61)) {
-    return { nextPos: keyEnd };
-  }
-  return {
-    keyName: rawKey.toLowerCase(),
-    quoteCode,
-    keyCloseBs,
-    keyCloseQuotePos,
-    valStart: skipHorizontalSpaces(str, sepPos + 1),
-    valStartAfterNewline: skipJsonSpaces(str, sepPos + 1),
-  };
-}
-
-function tryMatchQuotedFieldValue(str, keyInfo, candidateStart, tracker) {
-  const n = str.length;
-  if (candidateStart >= n) return null;
-  const valBs = countBackslashes(str, candidateStart);
-  const valQuotePos = candidateStart + valBs;
-  const valQuoteCode = valQuotePos < n ? str.charCodeAt(valQuotePos) : 0;
-  if (valQuoteCode !== 34 && valQuoteCode !== 39) return null;
-  if (valBs !== keyInfo.keyCloseBs) {
-    return { replaceStart: -1, replaceEnd: -1, nextPos: keyInfo.keyCloseQuotePos + 1 };
-  }
-  if (isLikelyClosingQuote(str, valQuotePos, valQuoteCode, valBs, tracker)) {
-    return { replaceStart: -1, replaceEnd: -1, nextPos: keyInfo.keyCloseQuotePos + 1 };
-  }
-  const contentStart = valQuotePos + 1;
-  const outerQuoteCode = valBs === 0 && tracker ? tracker.depths[0] || 0 : 0;
-  const { contentEnd, nextPos } = scanEscapedQuotedValue(str, contentStart, valQuoteCode, valBs, outerQuoteCode);
-  if (contentEnd > contentStart) {
-    return { replaceStart: contentStart, replaceEnd: contentEnd, nextPos };
-  }
-  return { replaceStart: -1, replaceEnd: -1, nextPos };
-}
-
-function matchSecretFieldValue(str, keyInfo, tracker) {
-  const n = str.length;
-  if (keyInfo.valStart >= n) return { replaceStart: -1, replaceEnd: -1, nextPos: n };
-
-  const quotedMatch =
-    tryMatchQuotedFieldValue(str, keyInfo, keyInfo.valStart, tracker) ||
-    (keyInfo.valStartAfterNewline > keyInfo.valStart
-      ? tryMatchQuotedFieldValue(str, keyInfo, keyInfo.valStartAfterNewline, tracker)
-      : null);
-  if (quotedMatch) return quotedMatch;
-
-  if (isForbiddenSecretHeaderName(keyInfo.keyName)) {
-    const norm = normalizeSecretSegment(keyInfo.keyName);
-    const unquotedEnd = scanUnquotedHeaderOrAuthValue(str, keyInfo.valStart, {
-      isCookieHeader: COOKIE_HEADER_SET.has(norm),
-      isAuthHeader: AUTH_HEADER_SET.has(norm),
-      tracker,
-    });
-    if (unquotedEnd !== null) {
-      return { replaceStart: keyInfo.valStart, replaceEnd: unquotedEnd, nextPos: unquotedEnd };
-    }
-  }
-  return { replaceStart: -1, replaceEnd: -1, nextPos: keyInfo.valStart };
-}
-
-function stepScannerLineAndBackslash(ch, tracker, state, pos) {
-  if (ch === 10 || ch === 13) {
-    state.bsRun = 0;
-    resetQuoteTracker(tracker, pos + 1);
-    return true;
-  }
-  if (ch === 92) {
-    state.bsRun += 1;
-    return true;
-  }
-  return false;
-}
-
-function redactQuotedSecretFields(str) {
-  const n = str.length;
-  let out = '';
-  let lastCopied = 0;
-  const state = { bsRun: 0 };
-  const tracker = createQuoteTracker();
-  let i = 0;
-
-  while (i < n) {
-    const ch = str.charCodeAt(i);
-    if (stepScannerLineAndBackslash(ch, tracker, state, i)) {
-      i += 1;
-      continue;
-    }
-    if (ch !== 34 && ch !== 39) {
-      state.bsRun = 0;
-      i += 1;
-      continue;
-    }
-    const openBs = state.bsRun;
-    state.bsRun = 0;
-    const keyInfo = readQuotedSecretKey(str, i, openBs);
-    if (!keyInfo.keyName) {
-      advanceQuoteTracker(tracker, str, i, ch, openBs);
-      i = keyInfo.nextPos;
-      continue;
-    }
-    const valMatch = matchSecretFieldValue(str, keyInfo, tracker);
-    if (valMatch.replaceStart >= 0) {
-      out += str.slice(lastCopied, valMatch.replaceStart) + '[REDACTED]';
-      lastCopied = valMatch.replaceEnd;
-    }
-    i = valMatch.nextPos;
-  }
-
-  return lastCopied === 0 ? str : out + str.slice(lastCopied);
-}
-
-const API_KEY_PREFIXES = Object.freeze([
-  { prefix: 'sk-', minLen: 11 },
-  { prefix: 'aiza', minLen: 16 },
-  { prefix: 'gsk_', minLen: 12 },
-  { prefix: 'xai-', minLen: 12 },
-]);
-
-function matchApiKeyPrefixToken(str, wordStart, wordLower) {
-  if (wordLower.length < 3) return null;
-  for (const spec of API_KEY_PREFIXES) {
-    let idx = wordLower.indexOf(spec.prefix);
-    while (idx >= 0) {
-      if (idx === 0 || wordLower.charCodeAt(idx - 1) === 45) {
-        const start = wordStart + idx;
-        const tokEnd = scanTokenRun(str, start);
-        if (tokEnd - start >= spec.minLen) {
-          return { start, end: tokEnd };
-        }
-      }
-      idx = wordLower.indexOf(spec.prefix, idx + 1);
-    }
-  }
-  return null;
-}
-
-function matchStandaloneBearerOrBasic(str, wordEnd, wordLower, tracker) {
-  if (wordLower.length !== 6 && wordLower.length !== 5) return null;
-  if (wordLower !== 'bearer' && wordLower !== 'basic') return null;
-  const afterSpaces = skipHorizontalSpaces(str, wordEnd);
-  if (afterSpaces === wordEnd || str.startsWith('[REDACTED]', afterSpaces)) return null;
-  const quoted = scanQuotedAt(str, afterSpaces, tracker);
-  if (quoted) {
-    return quoted.contentEnd > quoted.contentStart && str.charCodeAt(quoted.contentStart) > 32
-      ? quoted.nextPos
-      : null;
-  }
-  const tokEnd = scanTokenRun(str, afterSpaces);
-  return tokEnd - afterSpaces >= 4 ? tokEnd : null;
-}
-
-function isSpaceSeparatedCliSecretFlag(leadHyphens, norm, sepPos, wordEnd, sepCh) {
-  if (sepPos <= wordEnd || sepCh === 45) return false;
-  if (leadHyphens >= 2) return true;
-  return leadHyphens === 1 && SINGLE_DASH_CLI_SECRET_FLAGS.has(norm);
-}
-
-function matchUnquotedHeaderAssignment(str, wordEnd, wordLower, tracker, leadHyphens = 0) {
-  if (wordLower.length < 3 || wordLower.length > 24) return null;
-  const norm = wordLower.indexOf('-') !== -1 ? wordLower.replaceAll('-', '_') : wordLower;
-  if (!NORMALIZED_SECRET_HEADER_SET.has(norm) || norm === 'auth') return null;
-  const sepPos = skipHorizontalSpaces(str, wordEnd);
-  if (sepPos >= str.length) return null;
-  const sepCh = str.charCodeAt(sepPos);
-  let valStart;
-  if (sepCh === 58 || sepCh === 61) {
-    valStart = skipHorizontalSpaces(str, sepPos + 1);
-  } else if (isSpaceSeparatedCliSecretFlag(leadHyphens, norm, sepPos, wordEnd, sepCh)) {
-    valStart = sepPos;
-  } else {
-    return null;
-  }
-  return scanUnquotedHeaderOrAuthValue(str, valStart, {
-    isCookieHeader: COOKIE_HEADER_SET.has(norm),
-    isAuthHeader: AUTH_HEADER_SET.has(norm),
-    tracker,
-  });
-}
-
-function pushHyphenTrimmedCandidate(out, start, lower) {
-  out.push({ start, lower, leadHyphens: 0 });
-  if (lower.charCodeAt(0) !== 45) return;
-  let lead = 1;
-  while (lead < lower.length && lower.charCodeAt(lead) === 45) {
-    lead += 1;
-  }
-  if (lead < lower.length) {
-    out.push({ start: start + lead, lower: lower.slice(lead), leadHyphens: lead });
-  }
-}
-
-function getEscapedWhitespacePrefixLength(wordLower) {
-  if (wordLower.length > 1 && JSON_ESCAPE_WHITESPACE_CODES.has(wordLower.charCodeAt(0))) {
-    return 1;
-  }
-  if (
-    wordLower.length > 3 &&
-    (wordLower.startsWith('x0a') ||
-      wordLower.startsWith('x0d') ||
-      wordLower.startsWith('x09') ||
-      wordLower.startsWith('x20'))
-  ) {
-    return 3;
-  }
-  if (
-    wordLower.length > 5 &&
-    (wordLower.startsWith('u000a') ||
-      wordLower.startsWith('u000d') ||
-      wordLower.startsWith('u0009') ||
-      wordLower.startsWith('u0020'))
-  ) {
-    return 5;
-  }
-  return 0;
-}
-
-function buildUnquotedWordCandidates(str, wordStart, wordLower) {
-  const candidates = [];
-  pushHyphenTrimmedCandidate(candidates, wordStart, wordLower);
-  if (wordStart > 0 && str.charCodeAt(wordStart - 1) === 92) {
-    const prefixLen = getEscapedWhitespacePrefixLength(wordLower);
-    if (prefixLen > 0) {
-      pushHyphenTrimmedCandidate(candidates, wordStart + prefixLen, wordLower.slice(prefixLen));
-    }
-  }
-  return candidates;
-}
-
-function isCliBasicUserFlag(leadHyphens, lower) {
-  if (leadHyphens === 1) return lower === 'u';
-  if (leadHyphens >= 2) return lower === 'user' || lower === 'proxy-user';
-  return false;
-}
-
-function findCharCodeInRange(str, start, end, targetCode) {
-  for (let p = start; p < end; p += 1) {
-    if (str.charCodeAt(p) === targetCode) return p;
-  }
-  return -1;
-}
-
-function extractColonPasswordRange(str, start, end, nextPos) {
-  const colonPos = findCharCodeInRange(str, start, end, 58);
-  if (colonPos < start || colonPos + 1 >= end) return null;
-  if (str.startsWith('://', colonPos) || str.startsWith('[REDACTED]', colonPos + 1)) return null;
-  return { start: colonPos + 1, end, nextPos };
-}
-
-function matchCliBasicUserFlag(str, wordEnd, wordLower, leadHyphens, tracker) {
-  if (!isCliBasicUserFlag(leadHyphens, wordLower)) return null;
-  const sepPos = skipHorizontalSpaces(str, wordEnd);
-  if (sepPos >= str.length) return null;
-  const sepCh = str.charCodeAt(sepPos);
-  let valStart;
-  if (sepCh === 61) {
-    valStart = skipHorizontalSpaces(str, sepPos + 1);
-  } else if (sepPos > wordEnd && sepCh !== 45) {
-    valStart = sepPos;
-  } else {
-    return null;
-  }
-  const quoted = scanQuotedAt(str, valStart, tracker);
-  if (quoted) {
-    return extractColonPasswordRange(str, quoted.contentStart, quoted.contentEnd, quoted.nextPos);
-  }
-  const tokEnd = scanTokenRun(str, valStart);
-  return tokEnd > valStart ? extractColonPasswordRange(str, valStart, tokEnd, tokEnd) : null;
-}
-
-function matchUnquotedWordCandidates(str, wordEnd, candidates, tracker) {
-  for (const cand of candidates) {
-    const prefixHit = matchApiKeyPrefixToken(str, cand.start, cand.lower);
-    if (prefixHit) return prefixHit;
-
-    const headerEnd = matchUnquotedHeaderAssignment(str, wordEnd, cand.lower, tracker, cand.leadHyphens);
-    if (headerEnd !== null) return { start: cand.start, end: headerEnd };
-
-    const cliUserHit = matchCliBasicUserFlag(str, wordEnd, cand.lower, cand.leadHyphens, tracker);
-    if (cliUserHit) return cliUserHit;
-
-    const standaloneEnd = matchStandaloneBearerOrBasic(str, wordEnd, cand.lower, tracker);
-    if (standaloneEnd !== null) return { start: cand.start, end: standaloneEnd };
-  }
-  return null;
-}
-
-function scanWordEnd(str, start) {
-  let end = start + 1;
-  while (end < str.length && isAsciiWordOrHyphenChar(str.charCodeAt(end))) {
-    end += 1;
-  }
-  return end;
-}
-
-function isUnquotedWordStartAt(str, pos, ch) {
-  return isAsciiWordOrHyphenChar(ch) && (pos === 0 || !isAsciiWordOrHyphenChar(str.charCodeAt(pos - 1)));
-}
-
-function redactUnquotedSecretsLinear(str) {
-  const n = str.length;
-  let out = '';
-  let lastCopied = 0;
-  const state = { bsRun: 0 };
-  const tracker = createQuoteTracker();
-  let i = 0;
-
-  while (i < n) {
-    const ch = str.charCodeAt(i);
-    if (stepScannerTrackerControl(str, i, ch, tracker, state)) {
-      i += 1;
-      continue;
-    }
-    if (!isUnquotedWordStartAt(str, i, ch)) {
-      i += 1;
-      continue;
-    }
-    const wordEnd = scanWordEnd(str, i);
-    const wordLower = str.slice(i, wordEnd).toLowerCase();
-    const hit = matchUnquotedWordCandidates(str, wordEnd, buildUnquotedWordCandidates(str, i, wordLower), tracker);
-    if (hit) {
-      out += str.slice(lastCopied, hit.start) + '[REDACTED]';
-      lastCopied = hit.end;
-      i = hit.nextPos !== undefined ? hit.nextPos : hit.end;
-      continue;
-    }
-    i = wordEnd;
-  }
-
-  return lastCopied === 0 ? str : out + str.slice(lastCopied);
 }
 
 /**
@@ -2020,28 +514,481 @@ function findForbiddenSecretKeyDeep(value, depth = 0, seen = new WeakMap()) {
   return null;
 }
 
+// ============================================================================
+// Fail-Closed Allowlist Error Sanitizer (Extenra v4.1.0 symmetric fallback)
+// ============================================================================
+
 /**
- * Masks sensitive tokens, credentials, URL userinfo, secret query parameters, and quoted/unquoted secret fields
- * in linear time, optionally chaining an Extenra host redactor.
+ * Checks whether a value is a strict closed diagnostic code (`/^[A-Z][A-Z0-9_]{1,63}$/`).
+ *
+ * @param {unknown} code
+ * @returns {boolean}
+ */
+function isStrictDiagnosticCode(code) {
+  return typeof code === 'string' && STRICT_DIAGNOSTIC_CODE_RE.test(code);
+}
+
+/**
+ * Extracts a strict closed base reason code, stripping any dynamic `:suffix` payload.
+ *
+ * @param {unknown} raw
+ * @returns {string | null}
+ */
+function extractBaseReasonCode(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const colonIdx = trimmed.indexOf(':');
+  const candidate = colonIdx > 0 ? trimmed.slice(0, colonIdx).trim() : trimmed;
+  return STRICT_DIAGNOSTIC_CODE_RE.test(candidate) ? candidate : null;
+}
+
+function normalizeHttpStatus(raw) {
+  if (raw === null || raw === undefined) return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 100 && n <= 599 ? n : null;
+}
+
+function mapSysOrClosedCode(rawStr) {
+  if (typeof rawStr !== 'string') return null;
+  const trimmed = rawStr.trim();
+  if (!trimmed) return null;
+  if (Object.hasOwn(ENDPOINT_FIXED_MESSAGE_CODES, trimmed)) {
+    return ENDPOINT_FIXED_MESSAGE_CODES[trimmed];
+  }
+  const upper = trimmed.toUpperCase();
+  if (Object.hasOwn(SYS_ERR_CODE_MAP, upper)) {
+    return SYS_ERR_CODE_MAP[upper];
+  }
+  const base = extractBaseReasonCode(trimmed);
+  return isAllowedMessageCode(base) ? base : null;
+}
+
+function isAllowedMessageCode(code) {
+  if (!code) return false;
+  if (EXACT_LOCAL_MESSAGE_CODES.has(code)) return true;
+  return ALLOWED_LOCAL_MESSAGE_CODE_PREFIXES.some((prefix) => code.startsWith(prefix));
+}
+
+/**
+ * Checks whether a value is both a strict closed diagnostic code AND belongs to the allowlisted code namespaces/catalog.
+ *
+ * @param {unknown} code
+ * @returns {boolean}
+ */
+function isAllowedDiagnosticCode(code) {
+  return isStrictDiagnosticCode(code) && isAllowedMessageCode(code);
+}
+
+function extractCodeFromMessage(rawMsg) {
+  return mapSysOrClosedCode(rawMsg);
+}
+
+function extractHttpStatusFromInput(obj) {
+  if (Object.hasOwn(obj, 'httpStatus')) {
+    const s = normalizeHttpStatus(obj.httpStatus);
+    if (s !== null) return s;
+  }
+  if (Object.hasOwn(obj, 'status')) {
+    const s = normalizeHttpStatus(obj.status);
+    if (s !== null) return s;
+  }
+  if (Object.hasOwn(obj, 'statusCode')) {
+    return normalizeHttpStatus(obj.statusCode);
+  }
+  return null;
+}
+
+const DIAGNOSTIC_CATEGORY_RULES = Object.freeze([
+  { tokens: ['TIMEOUT', 'ABORTED'], category: 'timeout', retryable: true },
+  { tokens: ['RATE_LIMIT', 'QUOTA'], category: 'rate_limit', retryable: true },
+  { tokens: ['AUTH', 'SECRET_NOT_FOUND'], category: 'auth', retryable: false },
+  { tokens: ['FORBIDDEN', 'DENIED', 'NOT_ALLOWED', 'NOT_DECLARED'], category: 'permission', retryable: false },
+  { tokens: ['INVALID', 'MALFORMED', 'CORRUPTED', 'REQUIRED', 'TOO_LARGE'], category: 'validation', retryable: false },
+  { tokens: ['UNAVAILABLE', 'NOT_FOUND', 'OVERLOADED', 'DESKTOP_ONLY'], category: 'unavailable', retryable: true },
+  { tokens: ['ERR_FS_', 'WRITE_FAILED', 'READ_FAILED'], category: 'filesystem', retryable: true },
+  { tokens: ['ERR_NET_', 'REQUEST_FAILED'], category: 'network', retryable: true },
+]);
+
+function extractCodeFromNamedFields(obj) {
+  for (const field of ['code', 'reason']) {
+    if (Object.hasOwn(obj, field) && typeof obj[field] === 'string') {
+      const mapped = mapSysOrClosedCode(obj[field]);
+      if (mapped) return mapped;
+    }
+  }
+  return null;
+}
+
+function readSafeErrorProperty(obj, prop, isErrorLike) {
+  if (!isErrorLike && !Object.hasOwn(obj, prop)) return null;
+  try {
+    return typeof obj[prop] === 'string' ? obj[prop] : null;
+  } catch (_err) {
+    return null;
+  }
+}
+
+function extractCodeFromObject(obj) {
+  const direct = extractCodeFromNamedFields(obj);
+  if (direct) return direct;
+  const isErrorLike = obj instanceof Error || (typeof DOMException === 'function' && obj instanceof DOMException);
+  const errName = readSafeErrorProperty(obj, 'name', isErrorLike);
+  if (errName === 'AbortError') return 'ERR_NET_ABORTED';
+  if (errName === 'TimeoutError') return 'ERR_NET_TIMEOUT';
+  const errMsg = readSafeErrorProperty(obj, 'message', isErrorLike);
+  return errMsg ? extractCodeFromMessage(errMsg) : null;
+}
+
+function classifyHttpStatusFallback(status) {
+  if (status === 401) return { code: 'ERR_AUTH_REQUIRED', category: 'auth', retryable: false };
+  if (status === 403) return { code: 'ERR_PERMISSION_DENIED', category: 'permission', retryable: false };
+  if (status === 408 || status === 504) return { code: 'ERR_TIMEOUT', category: 'timeout', retryable: true };
+  if (status === 409 || status === 412) return { code: 'ERR_CONFLICT', category: 'conflict', retryable: true };
+  if (status === 429) return { code: 'ERR_RATE_LIMITED', category: 'rate_limit', retryable: true };
+  if (status >= 400 && status < 500) return { code: 'ERR_INVALID_REQUEST', category: 'validation', retryable: false };
+  return { code: 'ERR_SERVICE_UNAVAILABLE', category: 'unavailable', retryable: true };
+}
+
+function inferDiagnosticCategory(code) {
+  for (const rule of DIAGNOSTIC_CATEGORY_RULES) {
+    if (rule.tokens.some((tok) => code.includes(tok))) {
+      return { category: rule.category, retryable: rule.retryable };
+    }
+  }
+  return { category: 'internal', retryable: false };
+}
+
+function resolveSanitizeOptions(opts) {
+  const validOpts = opts && typeof opts === 'object' ? opts : null;
+  const fallbackCode = validOpts && isAllowedDiagnosticCode(validOpts.fallbackCode) ? validOpts.fallbackCode : DEFAULT_FALLBACK_CODE;
+  const maxSummaryLength =
+    validOpts && Number.isInteger(validOpts.maxSummaryLength)
+      ? Math.max(MIN_SUMMARY_LENGTH, Math.min(MAX_SUMMARY_LENGTH, validOpts.maxSummaryLength))
+      : DEFAULT_MAX_SUMMARY_LENGTH;
+  return { fallbackCode, maxSummaryLength };
+}
+
+function extractTargetDiagnosticState(err) {
+  const target =
+    err && typeof err === 'object' && Object.hasOwn(err, 'diagnostic') && err.diagnostic && typeof err.diagnostic === 'object'
+      ? err.diagnostic
+      : err;
+  if (typeof target === 'string') {
+    return { code: mapSysOrClosedCode(target), httpStatus: null, explicitCategory: null, explicitRetryable: null };
+  }
+  if (!target || typeof target !== 'object') {
+    return { code: null, httpStatus: null, explicitCategory: null, explicitRetryable: null };
+  }
+  const explicitCategory =
+    Object.hasOwn(target, 'category') && DIAGNOSTIC_CATEGORY_SET.has(target.category) ? target.category : null;
+  const explicitRetryable =
+    Object.hasOwn(target, 'retryable') && typeof target.retryable === 'boolean' ? target.retryable : null;
+  return {
+    code: extractCodeFromObject(target),
+    httpStatus: extractHttpStatusFromInput(target),
+    explicitCategory,
+    explicitRetryable,
+  };
+}
+
+/**
+ * Local Fail-Closed Allowlist error sanitizer symmetric with Extenra v4.1.0 `ctx.security.sanitizeError(err, opts?)`.
+ * Never echoes raw error messages, credentials, URLs, or local paths.
+ *
+ * @param {unknown} err
+ * @param {{ fallbackCode?: string, maxSummaryLength?: number }} [opts]
+ * @returns {{ code: string, reason: string, category: string, httpStatus: number | null, retryable: boolean, safeSummary: string }}
+ */
+function sanitizeErrorLocal(err, opts) {
+  const { fallbackCode, maxSummaryLength } = resolveSanitizeOptions(opts);
+  const state = extractTargetDiagnosticState(err);
+  let { code, httpStatus } = state;
+
+  if (code && httpStatus === null) {
+    const httpMatch = HTTP_STATUS_IN_CODE_RE.exec(code);
+    if (httpMatch) httpStatus = normalizeHttpStatus(Number(httpMatch[1]));
+  }
+  if (!code && httpStatus !== null && httpStatus >= 400) {
+    code = classifyHttpStatusFallback(httpStatus).code;
+  }
+
+  const finalCode = code || fallbackCode;
+  const inferred = inferDiagnosticCategory(finalCode);
+  const category = state.explicitCategory || inferred.category;
+  const retryable = state.explicitRetryable !== null ? state.explicitRetryable : inferred.retryable;
+  const rawSummary = CATEGORY_DEFAULT_SUMMARY[category] || CATEGORY_DEFAULT_SUMMARY.internal;
+  const safeSummary = rawSummary.length > maxSummaryLength ? rawSummary.slice(0, maxSummaryLength) : rawSummary;
+
+  return Object.freeze({
+    code: finalCode,
+    reason: finalCode,
+    category,
+    httpStatus,
+    retryable,
+    safeSummary,
+  });
+}
+
+// ============================================================================
+// Lightweight Linear O(N) Best-Effort Redactor (Diagnostics & Standalone Fallback)
+// ============================================================================
+
+const REDACTED_MARKER = '[REDACTED]';
+const PEM_BEGIN_MARKER = '-----BEGIN ';
+const PEM_KEY_MARKER = 'PRIVATE KEY-----';
+const PEM_END_MARKER = '-----END ';
+const PURE_STRUCTURAL_PUNCT_RE = /^[\s:,{}\[\]]+$/;
+const NON_SECRET_LITERALS = new Set(['null', 'true', 'false', 'undefined', 'bearer', 'basic']);
+
+const AUTH_COOKIE_HEADER_RE =
+  /(^|[^A-Za-z0-9_-]|\\[nrt])(authorization|proxy-authorization|cookie)([ \t]*:[ \t]*)([^\r\n"'{}\\|]{1,512})/gi;
+const BEARER_SCHEME_LINEAR_RE =
+  /(^|[^A-Za-z0-9_-]|\\[nrt])(Bearer|Basic)([ \t]+)(?:"([^"\s\r\n]{1,512})"|'([^'\s\r\n]{1,512})'|(\[REDACTED\]|[^\s"',;}\])\\]{4,512}))/gi;
+const QUERY_SECRET_LINEAR_RE = new RegExp(
+  `([?&#;]|%3[fF]|%26|%3[bB]|%23)(${SECRET_QUERY_ALT}|(?:x(?:[_-]|%5[fF]|%2[dD]))?api(?:[_-]|%5[fF]|%2[dD])?key|auth(?:[_-]|%5[fF]|%2[dD])?token|api(?:[_-]|%5[fF]|%2[dD])?token|access(?:[_-]|%5[fF]|%2[dD])?token|refresh(?:[_-]|%5[fF]|%2[dD])?token|client(?:[_-]|%5[fF]|%2[dD])?secret)(=|%3[dD])((?:(?!%26|%3[bB]|%23|%3[fF])[^?&#;\\s"'<>\\\\]){1,512})`,
+  'gi'
+);
+const QUOTED_KEY_ASSIGN_RE = /(\\{0,4})(["'])([A-Za-z][A-Za-z0-9_-]{1,31})\1\2([ \t]*[:=][ \t\r\n]{0,16})/g;
+const QUOTED_VALUE_SCHEME_RE = /^(Bearer|Basic)([ \t]+)([^\s"',;}\]\r\n\\]{1,512})/i;
+const KV_SECRET_NAME_ALT =
+  `${SECRET_HEADER_ALT}|x-apikey|apikey|x-token|x-key|x-password|access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|password|secret|token`;
+const UNQUOTED_KV_SECRET_RE = new RegExp(
+  `(^|[^A-Za-z0-9_-]|--|\\\\[nrt])(${KV_SECRET_NAME_ALT})([ \\t]*[:=][ \\t]*)(?:"(?![ \\t]+[A-Za-z0-9_.-]{1,64}[=:]")([^"\\r\\n]{1,512})"|'(?![ \\t]+[A-Za-z0-9_.-]{1,64}[=:]')([^'\\r\\n]{1,512})'|(\\[REDACTED\\]|[^\\s&;,"'<>}\\]\\)\\r\\n\\\\|]{1,512}))`,
+  'gi'
+);
+const JWT_LINEAR_RE = /(^|[^A-Za-z0-9_-]|\\[nrt])(eyJ[A-Za-z0-9_-]{6,512}\.[A-Za-z0-9_-]{6,512}\.[A-Za-z0-9_-]{4,512})\b/g;
+const KNOWN_TOKEN_PREFIX_LINEAR_RE =
+  /(^|[^A-Za-z0-9_]|\\[nrt])(?:sk-(?:ant-|proj-|or-)?[A-Za-z0-9._~+|%!*$^@/=:-]{8,160}|AIza[A-Za-z0-9._~+|%!*$^@/=:-]{12,128}|gsk_[A-Za-z0-9._~+|%!*$^@/=:-]{8,128}|xai-[A-Za-z0-9._~+|%!*$^@/=:-]{8,128}|gh[pousr]_[A-Za-z0-9]{20,100}|github_pat_[A-Za-z0-9_]{20,120}|xox[baprs]-[A-Za-z0-9-]{10,128}|(?:AKIA|ASIA)[0-9A-Z]{16})\b/g;
+
+function isSentinelRedactedValue(raw) {
+  if (!raw) return false;
+  if (raw === 'REDACTED' || raw === REDACTED_MARKER || raw === 'REDACTED:REDACTED' || raw === '[REDACTED]:[REDACTED]') {
+    return true;
+  }
+  if (raw.length < 4) return false;
+  for (let i = 0; i < raw.length; i += 1) {
+    if (raw.charCodeAt(i) !== 0x2022) return false;
+  }
+  return true;
+}
+
+function redactPemBlocksLinear(text) {
+  let pos = text.indexOf(PEM_BEGIN_MARKER);
+  if (pos === -1) return text;
+  let out = '';
+  let cursor = 0;
+  while (pos !== -1) {
+    const headerEnd = text.indexOf(PEM_KEY_MARKER, pos);
+    if (headerEnd === -1 || headerEnd - pos > 64) {
+      pos = text.indexOf(PEM_BEGIN_MARKER, pos + PEM_BEGIN_MARKER.length);
+      continue;
+    }
+    const endMarkerPos = text.indexOf(PEM_END_MARKER, headerEnd + PEM_KEY_MARKER.length);
+    const endClose = endMarkerPos !== -1 ? text.indexOf('-----', endMarkerPos + PEM_END_MARKER.length) : -1;
+    out += text.slice(cursor, pos) + REDACTED_MARKER;
+    if (endClose === -1) {
+      cursor = text.length;
+      break;
+    }
+    cursor = endClose + 5;
+    pos = text.indexOf(PEM_BEGIN_MARKER, cursor);
+  }
+  return cursor < text.length ? out + text.slice(cursor) : out;
+}
+
+function isUrlAuthorityStop(code) {
+  return (
+    code <= 0x20 ||
+    code === 0x22 ||
+    code === 0x27 ||
+    code === 0x2f ||
+    code === 0x3f ||
+    code === 0x23 ||
+    code === 0x5c ||
+    code === 0x3c ||
+    code === 0x3e ||
+    code === 0x29 ||
+    code === 0x5d ||
+    code === 0x7d
+  );
+}
+
+function redactUrlUserinfoLinear(text) {
+  let schemeIdx = text.indexOf('://');
+  if (schemeIdx === -1) return text;
+  let out = '';
+  let cursor = 0;
+  while (schemeIdx !== -1) {
+    const authStart = schemeIdx + 3;
+    let authEnd = authStart;
+    let atIdx = -1;
+    while (authEnd < text.length && !isUrlAuthorityStop(text.charCodeAt(authEnd))) {
+      if (text.charCodeAt(authEnd) === 0x40) atIdx = authEnd;
+      authEnd += 1;
+    }
+    if (atIdx > authStart) {
+      const userinfo = text.slice(authStart, atIdx);
+      if (!isSentinelRedactedValue(userinfo)) {
+        out += text.slice(cursor, authStart) + REDACTED_MARKER;
+        cursor = atIdx;
+      }
+    }
+    schemeIdx = text.indexOf('://', authEnd);
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
+
+function findQuotedValueEnd(text, contentStart, quoteCode, expectedBs) {
+  const limit = Math.min(text.length, contentStart + 512);
+  let i = contentStart;
+  while (i < limit) {
+    const c = text.charCodeAt(i);
+    if (c === 10 || c === 13) return { contentEnd: i, nextPos: i };
+    if (c === quoteCode) {
+      const bsCount = countTrailingBackslashes(text, i);
+      if (bsCount === expectedBs) {
+        return { contentEnd: i - expectedBs, nextPos: i + 1 };
+      }
+    }
+    i += 1;
+  }
+  return { contentEnd: limit, nextPos: limit };
+}
+
+function matchQuotedFieldValue(text, valPos, keyBs) {
+  const bsCount = Math.min(4, countBackslashes(text, valPos));
+  const quoteIdx = valPos + bsCount;
+  if (quoteIdx < text.length && isQuoteCode(text.charCodeAt(quoteIdx))) {
+    if (keyBs > 0 && bsCount < keyBs) return null;
+    const contentStart = quoteIdx + 1;
+    const { contentEnd, nextPos } = findQuotedValueEnd(text, contentStart, text.charCodeAt(quoteIdx), bsCount);
+    if (contentEnd <= contentStart) return null;
+    const inner = text.slice(contentStart, contentEnd);
+    if (PURE_STRUCTURAL_PUNCT_RE.test(inner) || isSentinelRedactedValue(inner)) return null;
+    return { start: contentStart, end: contentEnd, nextPos };
+  }
+  const schemeMatch = QUOTED_VALUE_SCHEME_RE.exec(text.slice(valPos, valPos + 540));
+  if (!schemeMatch || isSentinelRedactedValue(schemeMatch[3])) return null;
+  const tokStart = valPos + schemeMatch[1].length + schemeMatch[2].length;
+  const tokEnd = tokStart + schemeMatch[3].length;
+  return { start: tokStart, end: tokEnd, nextPos: tokEnd };
+}
+
+/**
+ * Masks quoted and JSON-escaped secret key-value fields in linear time.
+ *
+ * @param {string} str
+ * @returns {string}
+ */
+function redactQuotedSecretFields(str) {
+  const text = String(str == null ? '' : str);
+  if (!text || (text.indexOf('"') === -1 && text.indexOf("'") === -1)) return text;
+  QUOTED_KEY_ASSIGN_RE.lastIndex = 0;
+  let out = '';
+  let lastCopied = 0;
+  let match = QUOTED_KEY_ASSIGN_RE.exec(text);
+  while (match !== null) {
+    if (isForbiddenSecretHeaderName(match[3])) {
+      const valPos = match.index + match[0].length;
+      const hit = matchQuotedFieldValue(text, valPos, match[1].length);
+      if (hit) {
+        out += text.slice(lastCopied, hit.start) + REDACTED_MARKER;
+        lastCopied = hit.end;
+        QUOTED_KEY_ASSIGN_RE.lastIndex = hit.nextPos;
+      }
+    }
+    match = QUOTED_KEY_ASSIGN_RE.exec(text);
+  }
+  return lastCopied === 0 ? text : out + text.slice(lastCopied);
+}
+
+function isAlreadyRedactedSchemeValue(val) {
+  const lower = val.toLowerCase();
+  if (!lower.startsWith('bearer ') && !lower.startsWith('basic ')) return false;
+  const rest = val.slice(val.indexOf(' ') + 1).trim();
+  const unquoted =
+    (rest.startsWith('"') && rest.endsWith('"')) || (rest.startsWith("'") && rest.endsWith("'"))
+      ? rest.slice(1, -1)
+      : rest;
+  return isSentinelRedactedValue(unquoted);
+}
+
+function redactAuthOrCookieHeader(full, prefix, headerName, sep, rawVal) {
+  const val = rawVal.trim();
+  if (!val || isSentinelRedactedValue(val) || isAlreadyRedactedSchemeValue(val)) return full;
+  if (val.includes(REDACTED_MARKER)) {
+    const lowerVal = val.toLowerCase();
+    if (lowerVal.startsWith('bearer ') || lowerVal.startsWith('basic ')) return full;
+  }
+  const lowerVal = val.toLowerCase();
+  if (lowerVal.startsWith('bearer ') || lowerVal.startsWith('basic ')) {
+    const scheme = val.slice(0, val.indexOf(' '));
+    return `${prefix}${headerName}${sep}${scheme} ${REDACTED_MARKER}`;
+  }
+  return `${prefix}${headerName}${sep}${REDACTED_MARKER}`;
+}
+
+function redactKvSecretMatch(full, prefix, key, sep, dq, sq, bare) {
+  if (dq !== undefined) {
+    if (PURE_STRUCTURAL_PUNCT_RE.test(dq) || isSentinelRedactedValue(dq)) return full;
+    return `${prefix}${key}${sep}"${REDACTED_MARKER}"`;
+  }
+  if (sq !== undefined) {
+    if (PURE_STRUCTURAL_PUNCT_RE.test(sq) || isSentinelRedactedValue(sq)) return full;
+    return `${prefix}${key}${sep}'${REDACTED_MARKER}'`;
+  }
+  if (!bare || isSentinelRedactedValue(bare) || NON_SECRET_LITERALS.has(bare.toLowerCase())) return full;
+  return `${prefix}${key}${sep}${REDACTED_MARKER}`;
+}
+
+function redactBearerSchemeMatch(full, prefix, scheme, ws, dq, sq, bare) {
+  const val = dq || sq || bare || '';
+  if (PURE_STRUCTURAL_PUNCT_RE.test(val) || isSentinelRedactedValue(val)) return full;
+  if (dq) return `${prefix}${scheme}${ws}"${REDACTED_MARKER}"`;
+  if (sq) return `${prefix}${scheme}${ws}'${REDACTED_MARKER}'`;
+  return `${prefix}${scheme}${ws}${REDACTED_MARKER}`;
+}
+
+function redactQuerySecretMatch(full, delim, key, eq, val) {
+  return isSentinelRedactedValue(val) ? full : `${delim}${key}${eq}${REDACTED_MARKER}`;
+}
+
+function applyOptionalHostRedactor(out, hostRedactFn) {
+  if (typeof hostRedactFn !== 'function') return out;
+  try {
+    const hostOut = hostRedactFn(out);
+    return typeof hostOut === 'string' ? hostOut : out;
+  } catch (_err) {
+    return out;
+  }
+}
+
+/**
+ * Lightweight O(N) best-effort fallback redactor for diagnostics and standalone mode.
+ * Preserves `'REDACTED'`, `'[REDACTED]'`, and bullet mask sentinel idempotency,
+ * optionally chaining an Extenra host redactor.
  *
  * @param {unknown} text
  * @param {((masked: string) => string) | null} [hostRedactFn=null]
  * @returns {string}
  */
 function redactSensitiveText(text, hostRedactFn = null) {
-  const raw = String(text == null ? '' : text);
-  if (!raw) return '';
-  const userinfoMasked = redactUrlUserinfoLinear(raw);
-  const queryMasked = redactSecretUrlParamsLinear(userinfoMasked);
-  const jsonMasked = redactQuotedSecretFields(queryMasked);
-  const base = redactUnquotedSecretsLinear(jsonMasked);
-  if (!base || typeof hostRedactFn !== 'function') return base;
-  try {
-    const out = hostRedactFn(base);
-    return typeof out === 'string' ? out : base;
-  } catch (_err) {
-    return base;
-  }
+  if (text === null || text === undefined) return '';
+  let out = String(text);
+  if (!out) return '';
+
+  out = redactPemBlocksLinear(out);
+  out = redactUrlUserinfoLinear(out);
+  out = out.replace(QUERY_SECRET_LINEAR_RE, redactQuerySecretMatch);
+  out = redactQuotedSecretFields(out);
+  out = out.replace(BEARER_SCHEME_LINEAR_RE, redactBearerSchemeMatch);
+  out = out.replace(AUTH_COOKIE_HEADER_RE, redactAuthOrCookieHeader);
+  out = out.replace(UNQUOTED_KV_SECRET_RE, redactKvSecretMatch);
+  out = out.replace(JWT_LINEAR_RE, `$1${REDACTED_MARKER}`);
+  out = out.replace(KNOWN_TOKEN_PREFIX_LINEAR_RE, `$1${REDACTED_MARKER}`);
+
+  return applyOptionalHostRedactor(out, hostRedactFn);
 }
 
 module.exports = {
@@ -2053,6 +1000,7 @@ module.exports = {
   SECRET_QUERY_RE,
   REDACT_SECRET_QUERY_RE,
   REDACT_SECRET_RE,
+  STRICT_DIAGNOSTIC_CODE_RE,
   isPlainRecordObject,
   isForbiddenSecretFieldName,
   isForbiddenSecretHeaderName,
@@ -2061,6 +1009,10 @@ module.exports = {
   hasDangerousProtoKey,
   findForbiddenSecretKey,
   findForbiddenSecretKeyDeep,
+  isStrictDiagnosticCode,
+  isAllowedDiagnosticCode,
+  extractBaseReasonCode,
+  sanitizeErrorLocal,
   redactQuotedSecretFields,
   redactSensitiveText,
 };

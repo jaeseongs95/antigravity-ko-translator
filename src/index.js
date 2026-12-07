@@ -30,7 +30,7 @@ const {
 const { createDefaultProviderBundle } = require('./adapters/translators/default-providers');
 const { createUserscriptFetch } = require('./adapters/translators/gm-fetch');
 
-const PLUGIN_VERSION = '4.0.1';
+const PLUGIN_VERSION = '4.1.0';
 
 /**
  * Creates an Antigravity Korean translator runtime wired with host capability adapters and default providers.

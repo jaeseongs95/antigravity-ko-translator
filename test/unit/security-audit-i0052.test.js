@@ -550,7 +550,7 @@ test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow pe
   ]) {
     assert.throws(
       () => validateTranslationEndpointUrl(blockedUrl, { allowRemoteHttps: true }),
-      /Forbidden local\/internal hostname/
+      /ERR_ENDPOINT_INTERNAL_HOST_FORBIDDEN/
     );
     assert.equal(isHttpsNonLoopbackEndpoint(blockedUrl), false);
   }
