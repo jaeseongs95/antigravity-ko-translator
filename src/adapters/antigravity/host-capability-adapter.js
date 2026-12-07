@@ -36,6 +36,7 @@ const {
   isCanonicalLoopbackHost,
   isForbiddenIp,
   isHttpsNonLoopbackEndpoint,
+  safeParseUrl,
   validateTranslationEndpointUrl,
 } = require('../translators/endpoint-validator');
 
@@ -753,10 +754,8 @@ function areSecretHeadersAllowedForUrl(parsed, rawUrl, secretState) {
 function shouldUseV3NetFetch(rawUrl, v3Ctx, init = null, preSnapshotted = null) {
   if (!v3Ctx || !v3Ctx.net || typeof v3Ctx.net.fetch !== 'function') return false;
   const caps = (v3Ctx.env && v3Ctx.env.capabilities) || {};
-  let parsed;
-  try {
-    parsed = new URL(String(rawUrl || ''));
-  } catch (_err) {
+  const parsed = safeParseUrl(String(rawUrl || ''));
+  if (!parsed) {
     return false;
   }
   const secretState =
@@ -803,10 +802,8 @@ function shouldUseV3NetFetch(rawUrl, v3Ctx, init = null, preSnapshotted = null) 
 }
 
 function resolveHostManagedFetchRoute(targetUrl, v3Ctx, secretState) {
-  let parsedTarget;
-  try {
-    parsedTarget = new URL(targetUrl);
-  } catch (_err) {
+  const parsedTarget = safeParseUrl(targetUrl);
+  if (!parsedTarget) {
     throw new Error(secretState.requested ? 'ERR_SECRET_HOST_MISMATCH' : 'ERR_NET_HOST_NOT_ALLOWED');
   }
   if (secretState.requested) {
@@ -905,6 +902,13 @@ function buildFallbackLoopbackInit(opts) {
   return out;
 }
 
+/**
+ * Creates a fail-closed host-aware `fetch` wrapper routing HTTPS and loopback requests through Extenra `ctx.net.fetch`
+ * with strict secret-header hostname pinning and header sanitization.
+ *
+ * @param {{ hostCapability?: Record<string, unknown> | null, fallbackFetch?: Function | null }} [options]
+ * @returns {(url: string | URL, init?: Record<string, unknown>) => Promise<{ ok: boolean, status: number, statusText: string, text: () => Promise<string>, json: () => Promise<unknown> }>}
+ */
 function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = {}) {
   const v3Ctx = extractV3Context(hostCapability);
 
@@ -1539,10 +1543,8 @@ function createExternalNavFacade(v3Ctx) {
       if (!str || EXTERNAL_URL_CONTROL_RE.test(rawUrl) || str.includes('\\')) {
         return Promise.resolve({ ok: false, reason: 'ERR_INVALID_EXTERNAL_URL' });
       }
-      let parsed;
-      try {
-        parsed = new URL(str);
-      } catch (_err) {
+      const parsed = safeParseUrl(str);
+      if (!parsed) {
         return Promise.resolve({ ok: false, reason: 'ERR_INVALID_EXTERNAL_URL' });
       }
       if (parsed.protocol !== 'https:') {
@@ -1634,6 +1636,12 @@ function createDomCapabilityMethods(v3Ctx) {
   };
 }
 
+/**
+ * Adapts a raw Extenra `AddonContextV3` or legacy capability handle into the plugin's normalized host capability facade.
+ *
+ * @param {Record<string, unknown> | null} rawHostCapability
+ * @returns {Record<string, unknown> | null}
+ */
 function createHostCapabilityAdapter(rawHostCapability) {
   if (!rawHostCapability || typeof rawHostCapability !== 'object') {
     return null;
@@ -1798,7 +1806,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.8',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '4.0.0',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,

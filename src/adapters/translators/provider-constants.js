@@ -1,9 +1,14 @@
 'use strict';
 
+/** @typedef {'google-translate' | 'local-llm' | 'cloud-api'} BuiltinProviderId */
+
+/** @type {BuiltinProviderId} */
 const DEFAULT_PROVIDER_ID = 'google-translate';
 
+/** @type {readonly BuiltinProviderId[]} */
 const BUILTIN_PROVIDER_IDS = Object.freeze(['google-translate', 'local-llm', 'cloud-api']);
 
+/** @type {Readonly<Record<string, BuiltinProviderId>>} */
 const PROVIDER_ALIAS_MAP = Object.freeze({
   google: 'google-translate',
   gtx: 'google-translate',

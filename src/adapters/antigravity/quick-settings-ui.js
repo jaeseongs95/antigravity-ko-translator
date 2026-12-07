@@ -21,7 +21,7 @@
  * - Zero `innerHTML` usage; all nodes are constructed with `createElement` + `textContent`.
  */
 
-const { stripTrailingSlashes, validateTranslationEndpointUrl } = require('../translators/endpoint-validator');
+const { stripTrailingSlashes, safeParseUrl, validateTranslationEndpointUrl } = require('../translators/endpoint-validator');
 const {
   DEFAULT_LLM_CONFIG,
   DEFAULT_CLOUD_API_CONFIG,
@@ -813,7 +813,7 @@ const HOST_APPROVAL_UPDATE_REASONS = new Set([
 
 function formatUpdateErrorMessage(reason) {
   const code = String(reason || 'ERR_PLUGIN_UPDATE_FAILED');
-  if (Object.prototype.hasOwnProperty.call(UPDATE_ERROR_MESSAGES, code)) {
+  if (Object.hasOwn(UPDATE_ERROR_MESSAGES, code)) {
     return UPDATE_ERROR_MESSAGES[code];
   }
   return `업데이트 실패 (${code})`;
@@ -1131,10 +1131,8 @@ function wireUpdatesBar({
     if (schemeIdx < 0) return null;
     const rawAuthority = str.slice(schemeIdx + 3).split(/[/?#]/)[0];
     if (!rawAuthority || rawAuthority.includes('@')) return null;
-    let parsed;
-    try {
-      parsed = new URL(str);
-    } catch (_err) {
+    const parsed = safeParseUrl(str);
+    if (!parsed) {
       return null;
     }
     if (
@@ -1327,6 +1325,53 @@ function buildProbeUrl(baseUrl, apiFormat) {
   return `${cleanBase.replace(/\/v1$/i, '')}/api/tags`;
 }
 
+/**
+ * Composes an internal `AbortController` with an optional external `AbortSignal` using native `AbortSignal.any()`
+ * while retaining listener-based fallback for duck-typed mock signals.
+ *
+ * @param {AbortController} ac
+ * @param {AbortSignal | { aborted?: boolean, addEventListener?: Function, removeEventListener?: Function } | null} externalSignal
+ * @returns {{ signal: AbortSignal, onExternalAbort: (() => void) | null }}
+ */
+function composeAbortWithExternalSignal(ac, externalSignal) {
+  if (!externalSignal) {
+    return { signal: ac.signal, onExternalAbort: null };
+  }
+  if (externalSignal.aborted) {
+    try {
+      ac.abort();
+    } catch (_err) {}
+    return { signal: ac.signal, onExternalAbort: null };
+  }
+  if (
+    typeof AbortSignal === 'function' &&
+    typeof AbortSignal.any === 'function' &&
+    externalSignal instanceof AbortSignal
+  ) {
+    try {
+      return { signal: AbortSignal.any([ac.signal, externalSignal]), onExternalAbort: null };
+    } catch (_err) {}
+  }
+  if (typeof externalSignal.addEventListener === 'function') {
+    const onExternalAbort = () => {
+      try {
+        ac.abort();
+      } catch (_err) {}
+    };
+    try {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      return { signal: ac.signal, onExternalAbort };
+    } catch (_err) {}
+  }
+  return { signal: ac.signal, onExternalAbort: null };
+}
+
+/**
+ * Creates the status-bar entry, Extenra Settings Page, host commands, and Shadow DOM Quick Settings modal controller.
+ *
+ * @param {{ win?: (Window & typeof globalThis) | null, doc?: Document | null, translator: Record<string, Function>, hostCapability?: Record<string, unknown> | null, fetchFn?: Function | null }} [options]
+ * @returns {Record<string, Function>}
+ */
 function createQuickSettingsUi({
   win = typeof window !== 'undefined' ? window : null,
   doc = null,
@@ -1415,32 +1460,19 @@ function createQuickSettingsUi({
       hostLifecycle && hostLifecycle.signal && typeof hostLifecycle.signal === 'object'
         ? hostLifecycle.signal
         : null;
-    const onLifecycleAbort = () => {
-      try {
-        ac.abort();
-      } catch (_err) {}
-    };
-    if (lifecycleSignal) {
-      if (lifecycleSignal.aborted) {
-        onLifecycleAbort();
-      } else if (typeof lifecycleSignal.addEventListener === 'function') {
-        try {
-          lifecycleSignal.addEventListener('abort', onLifecycleAbort, { once: true });
-        } catch (_err) {}
-      }
-    }
+    const { signal, onExternalAbort } = composeAbortWithExternalSignal(ac, lifecycleSignal);
     const timer = managedSetTimeout(() => {
       try {
         ac.abort();
       } catch (_err) {}
     }, timeoutMs);
     return {
-      signal: ac.signal,
+      signal,
       cleanup() {
         managedClearTimeout(timer);
-        if (lifecycleSignal && typeof lifecycleSignal.removeEventListener === 'function') {
+        if (onExternalAbort && lifecycleSignal && typeof lifecycleSignal.removeEventListener === 'function') {
           try {
-            lifecycleSignal.removeEventListener('abort', onLifecycleAbort);
+            lifecycleSignal.removeEventListener('abort', onExternalAbort);
           } catch (_err) {}
         }
       },
@@ -2031,7 +2063,7 @@ function createQuickSettingsUi({
       if (
         normCpId &&
         !BUILTIN_PROVIDER_IDS.includes(normCpId) &&
-        !Object.prototype.hasOwnProperty.call(PROVIDER_ALIAS_MAP, normCpId)
+        !Object.hasOwn(PROVIDER_ALIAS_MAP, normCpId)
       ) {
         engineOptions.push({ id: normCpId, name: cp.label || normCpId, desc: '사용자 지정 HTTP 번역기' });
       }

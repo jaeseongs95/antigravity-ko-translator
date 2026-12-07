@@ -7,6 +7,36 @@ const {
   restoreIdentifiersInThoughtText,
 } = require('./text-tokenizer');
 
+function compareLex(a, b) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+/**
+ * @typedef {object} TranslationServiceOptions
+ * @property {Record<string, Function>} registry
+ * @property {{ getItem?: (key: string) => string | null, setItem?: (key: string, val: string) => void, removeItem?: (key: string) => void } | null} [storage]
+ * @property {string} defaultProviderId
+ * @property {boolean} [isRemoteEnv=false]
+ * @property {string} [providerStorageKey='ko-thought-provider']
+ * @property {string} [cacheStorageKey='ko-thought-cache-v5']
+ * @property {number} [maxCacheEntries=3000]
+ * @property {number} [saveDebounceMs=1000]
+ * @property {typeof setTimeout} [setTimer=setTimeout]
+ * @property {typeof clearTimeout} [clearTimer=clearTimeout]
+ * @property {Map<string, string> | null} [sharedMemCache=null]
+ * @property {((providerId: string) => string) | null} [getProviderCacheVariant=null]
+ * @property {((err: unknown, providerId: string) => void) | null} [onTranslationError=null]
+ */
+
+/**
+ * Creates the core translation orchestrator managing bounded LRU caching, inflight deduplication,
+ * batch queuing, concurrency throttling, epoch invalidation, and provider switching.
+ *
+ * @param {TranslationServiceOptions} [options]
+ * @returns {Record<string, Function>}
+ */
 function createTranslationService({
   registry,
   storage,
@@ -214,7 +244,7 @@ function createTranslationService({
           purged++;
         }
       }
-      const sortedKeys = validKeys.slice().sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      const sortedKeys = validKeys.toSorted(compareLex);
       const prefixFragments = new Set();
       for (let i = 0; i < sortedKeys.length - 1; i++) {
         const cur = sortedKeys[i];

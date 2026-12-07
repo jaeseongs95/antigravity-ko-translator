@@ -58,7 +58,7 @@ test('host/addon-registry rejects Extenra v3.9.0 reserved settingsBridge filenam
     const res = validateAddonManifestContract(
       { ...base, settingsBridge: { fileName, maxBytes: 16384 } },
       null,
-      { hostVersion: '3.9.3', checkFilesExist: false }
+      { hostVersion: '4.0.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `must reject reserved settingsBridge fileName: ${fileName}`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE');
@@ -155,22 +155,22 @@ test(
     const { isInsideSelectorList, matchesDomSelector } = require(EXTENRA_IGNORE_GUARD_PATH);
     const { ANTIGRAVITY_HOST_PROFILE } = require(EXTENRA_PROFILE_PATH);
 
-    // 1. Live manifest passes Extenra v3.9.3 manifest validator with hostVersion 3.9.3 and rejects 3.9.2
+    // 1. Live manifest passes Extenra v4.0.0 manifest validator with hostVersion 4.0.0 and rejects 3.10.3
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
     const tooOldRes = validateAddonManifest(manifest, {
-      hostVersion: '3.9.2',
+      hostVersion: '3.10.3',
       hostProfileId: 'antigravity-desktop',
       checkFilesExist: false,
     });
-    assert.equal(tooOldRes.ok, false, 'Extenra v3.9.2 must fail minHostVersion 3.9.3 check');
+    assert.equal(tooOldRes.ok, false, 'Extenra v3.10.3 must fail minHostVersion 4.0.0 check');
     assert.equal(tooOldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
 
     const valRes = validateAddonManifest(manifest, {
-      hostVersion: '3.9.3',
+      hostVersion: '4.0.0',
       hostProfileId: 'antigravity-desktop',
       checkFilesExist: false,
     });
-    assert.equal(valRes.ok, true, `Extenra v3.9.3 manifest validation failed: ${JSON.stringify(valRes)}`);
+    assert.equal(valRes.ok, true, `Extenra v4.0.0 manifest validation failed: ${JSON.stringify(valRes)}`);
 
     // 1a. Extenra v3.9.3 conversation-view exclusion guard (suffix selector $= and ancestor isolation)
     const convSelectors = ANTIGRAVITY_HOST_PROFILE.uiAnchors && ANTIGRAVITY_HOST_PROFILE.uiAnchors['conversation-view'];
@@ -239,7 +239,7 @@ test(
 
     const desktopHost = createTestHost({
       surface: 'desktop',
-      hostVersion: '3.9.3',
+      hostVersion: '4.0.0',
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49321 },
       },
@@ -276,7 +276,7 @@ test(
 
     const remoteHost = createTestHost({
       surface: 'remote-web',
-      hostVersion: '3.9.3',
+      hostVersion: '4.0.0',
       remoteBridgeConnected: true,
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49322 },

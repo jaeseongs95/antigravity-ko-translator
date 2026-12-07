@@ -122,6 +122,12 @@ const PARAM_LIST_AUTH_SCHEMES = new Set([
 const JSON_LITERAL_KEYWORDS = new Set(['null', 'true', 'false']);
 const JSON_ESCAPE_WHITESPACE_CODES = new Set([110, 114, 116, 102, 98, 118]); // n, r, t, f, b, v
 
+/**
+ * Returns `true` when a value is a non-null, non-array plain record object (including `Object.create(null)`).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
 function isPlainRecordObject(value) {
   return Boolean(value) && typeof value === 'object' && Object.prototype.toString.call(value) === '[object Object]';
 }
@@ -1463,6 +1469,14 @@ function redactUnquotedSecretsLinear(str) {
   return lastCopied === 0 ? str : out + str.slice(lastCopied);
 }
 
+/**
+ * Recursively detects forbidden prototype-pollution property names (`__proto__`, `constructor`, `prototype`).
+ *
+ * @param {unknown} value
+ * @param {number} [depth=0]
+ * @param {WeakMap<object, number>} [seen]
+ * @returns {boolean}
+ */
 function hasDangerousProtoKey(value, depth = 0, seen = new WeakMap()) {
   if (depth > 32 || !value || typeof value !== 'object') return false;
   const prevDepth = seen.get(value);
@@ -1497,6 +1511,14 @@ function findForbiddenSecretInArray(arr, depth, seen) {
   return null;
 }
 
+/**
+ * Recursively searches an object/array graph for forbidden plaintext secret key names.
+ *
+ * @param {unknown} value
+ * @param {number} [depth=0]
+ * @param {WeakMap<object, number>} [seen]
+ * @returns {string | null}
+ */
 function findForbiddenSecretKeyDeep(value, depth = 0, seen = new WeakMap()) {
   if (depth > 16 || !value || typeof value !== 'object') return null;
   const prevDepth = seen.get(value);
@@ -1513,6 +1535,14 @@ function findForbiddenSecretKeyDeep(value, depth = 0, seen = new WeakMap()) {
   return null;
 }
 
+/**
+ * Masks sensitive tokens, credentials, URL userinfo, secret query parameters, and quoted/unquoted secret fields
+ * in linear time, optionally chaining an Extenra host redactor.
+ *
+ * @param {unknown} text
+ * @param {((masked: string) => string) | null} [hostRedactFn=null]
+ * @returns {string}
+ */
 function redactSensitiveText(text, hostRedactFn = null) {
   const raw = String(text == null ? '' : text);
   if (!raw) return '';

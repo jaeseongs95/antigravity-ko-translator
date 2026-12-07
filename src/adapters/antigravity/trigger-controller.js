@@ -24,7 +24,7 @@ function extractTriggerSpanRawText(origSpan) {
 function isElementInLatestTurn(btn, doc, NodeCtor, latestCtx = null) {
   if (!btn || !doc) return false;
   const latestTurnEl =
-    latestCtx && Object.prototype.hasOwnProperty.call(latestCtx, 'latestTurnEl')
+    latestCtx && Object.hasOwn(latestCtx, 'latestTurnEl')
       ? latestCtx.latestTurnEl
       : typeof doc.querySelector === 'function'
         ? doc.querySelector('[data-turn-content="latest"]')
@@ -102,6 +102,12 @@ function buildTriggerNoTranslateSelector(extraSelector, doc) {
   return `${BASE_TRIGGER_NO_TRANSLATE_SELECTOR}, ${extraSelector.trim()}`;
 }
 
+/**
+ * Creates the React-safe Thinking trigger button controller that localizes sibling labels without mutating React text spans.
+ *
+ * @param {Record<string, unknown>} options
+ * @returns {Record<string, Function>}
+ */
 function createAntigravityTriggerController({
   targetDoc,
   targetWin,

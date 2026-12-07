@@ -314,6 +314,12 @@ function sanitizeExportableCustomProviders(rawList) {
   return out;
 }
 
+/**
+ * Builds a sanitized, secret-free JSON backup payload suitable for export via Extenra `ctx.files.exportText`.
+ *
+ * @param {Record<string, unknown>} configSnapshot
+ * @returns {Record<string, unknown>}
+ */
 function buildExportableSettingsPayload(configSnapshot) {
   const snap = configSnapshot && typeof configSnapshot === 'object' ? configSnapshot : {};
   const customProviders = sanitizeExportableCustomProviders(snap.customProviders);
@@ -338,6 +344,13 @@ function buildExportableSettingsPayload(configSnapshot) {
   };
 }
 
+/**
+ * Strictly parses and validates an imported settings backup JSON string, throwing on secrets or schema violations
+ * and returning the normalized flat settings object when valid.
+ *
+ * @param {string} rawText
+ * @returns {{ schemaVersion: 1, enabled: boolean, translateThinking: boolean, showThinking: boolean, translateStaticUi: boolean, provider: string, llmConfig: Record<string, unknown>, cloudApiConfig: Record<string, unknown>, customProviders: Record<string, unknown>[] }}
+ */
 function parseAndValidateImportedSettingsJson(rawText) {
   if (typeof rawText !== 'string' || !rawText.trim()) {
     throw new Error('ERR_SETTINGS_IMPORT_EMPTY');

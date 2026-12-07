@@ -32,6 +32,11 @@ const DEFAULT_LLM_CONFIG = Object.freeze({
   timeoutMs: 15000,
 });
 
+/**
+ * Creates the default translation provider bundle wiring Google Translate, Local LLM, Cloud API, and Custom HTTP providers.
+ *
+ * @returns {Record<string, unknown>}
+ */
 function createDefaultProviderBundle() {
   return {
     defaultProviderId: DEFAULT_PROVIDER_ID,

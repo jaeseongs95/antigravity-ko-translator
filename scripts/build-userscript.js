@@ -12,6 +12,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { assertSupportedNodeVersion } = require('../host/node-version-guard');
 const {
   lstatNoFollow,
   assertSafeLocalPath,
@@ -33,6 +34,12 @@ const DEFAULT_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
 const DEFAULT_UPDATE_BASE_URL =
   'https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download';
 
+/**
+ * Resolves the sibling Extenra `bin/addon-host.js` binary path or validates a caller-provided override.
+ *
+ * @param {string | null} [customBinPath=null]
+ * @returns {string}
+ */
 function resolveExtenraBinPath(customBinPath = null) {
   if (customBinPath) {
     return assertSafeLocalPath(customBinPath, { label: 'extenraBinPath' });
@@ -94,10 +101,8 @@ function assertSafeUpdateBaseUrl(rawUrl) {
   if (!rawAuthority || rawAuthority.includes('@')) {
     throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
   }
-  let parsed;
-  try {
-    parsed = new URL(rawUrl);
-  } catch (_err) {
+  const parsed = URL.parse(rawUrl);
+  if (!parsed) {
     throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
   }
   if (
@@ -226,12 +231,20 @@ function verifyUserscriptMetadata({
   };
 }
 
+/**
+ * Builds verified modular `.user.js` and `.meta.js` Userscript assets via Extenra in an isolated staging directory.
+ *
+ * @param {{ manifestPath?: string, outDir: string, updateBaseUrl?: string, extenraBinPath?: string | null, nodeVersion?: string }} [options]
+ * @returns {Record<string, unknown>}
+ */
 function buildUserscript({
   manifestPath = DEFAULT_MANIFEST_PATH,
   outDir,
   updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
   extenraBinPath = null,
+  nodeVersion = undefined,
 } = {}) {
+  assertSupportedNodeVersion(nodeVersion);
   if (!outDir || typeof outDir !== 'string') {
     throw new Error('ERR_MISSING_OUT_DIR');
   }

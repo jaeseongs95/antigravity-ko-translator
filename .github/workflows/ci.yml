@@ -19,21 +19,21 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout antigravity-ko-translator
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ko-thought-translator
           fetch-depth: 0
           persist-credentials: false
       - name: Checkout sibling Extenra host SDK (0-skip SDK & Userscript parity)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: jaeseongs95/extenra
-          ref: 204b96e7e4c0a24e23ba43d69f58b175949a2040 # main (Extenra v3.9.5)
+          ref: 9d20f95bde39e03356ac9de1e0a9296a0f4aa191 # main (Extenra v4.0.0)
           path: extenra
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: |
             ko-thought-translator/package-lock.json
