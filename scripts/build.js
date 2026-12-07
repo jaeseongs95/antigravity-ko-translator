@@ -27,7 +27,7 @@ const ENTRY_FILE = path.join(SRC_ROOT, 'index.js');
 const OUTPUT_BUNDLE_REL_PATH = 'dist/renderer.js';
 const PLUGIN_VERSION =
   JSON.parse(readRegularFileNoSymlink(path.join(REPO_ROOT, 'package.json'), { label: 'packageJson' }).toString('utf8'))
-    .version || '3.10.7';
+    .version || '3.10.8';
 
 function generateBundleSource(entryAbs = ENTRY_FILE) {
   const result = esbuild.buildSync({

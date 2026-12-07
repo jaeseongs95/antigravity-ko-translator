@@ -7,7 +7,7 @@
  * Produces all GitHub Release assets ready for Extenra strict trusted-asset verification:
  *   1. `antigravity-ko-translator-v<version>.tar.gz` — deterministic POSIX USTAR archive
  *      (zero external tar binary) containing `addon-manifest.v3.json`, `package.json`,
- *      `plugin.json`, verified `dist/renderer.js`, `host/`, `scripts/`, `skills/`, and docs.
+ *      `plugin.json`, verified `dist/renderer.js`, `host/`, `scripts/`, `skills/`, `src/`, and `README.md`.
  *   2. Optional Userscript assets (`ko-thought-translator.user.js` + `ko-thought-translator.meta.js`)
  *      when built via `scripts/build-userscript.js` (default enabled unless `--skip-userscript`).
  *   3. `SHA256SUMS.txt` — canonical lowercase SHA-256 manifest matching every generated release asset.
@@ -42,7 +42,7 @@ const STATIC_ROOT_FILES = Object.freeze([
   'package.json',
   'plugin.json',
 ]);
-const STATIC_DIRS = Object.freeze(['host', 'scripts', 'skills']);
+const STATIC_DIRS = Object.freeze(['host', 'scripts', 'skills', 'src']);
 
 function sha256Hex(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');

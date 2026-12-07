@@ -66,10 +66,10 @@ API 키는 `cloudApiConfig`에 저장되지 않으며, Extenra `ctx.secrets`(`al
 | `label` | string | 아니오 | `id` | 제어 문자 제거, 최대 `80`자 |
 | `endpointUrl` | string | 예 | — | 루프백 HTTP 또는 공개 HTTPS(`allowRemoteHttps: true`); 제어문자 및 비밀 쿼리·프래그먼트 금지 |
 | `method` | string | 아니오 | `"POST"` | 반드시 `"POST"` |
-| `headers` | object | 아니오 | `{}` | 유효한 RFC 헤더명; 인증·쿠키·정본 비밀 키(`apiKey`, `token`, `password`, `secret` 등)·홉별·`Content-Type`·`Sec-*`·`Proxy-*` 헤더 금지 |
-| `bodyTemplate` | JSON 값 | 예 | — | 최대 중첩 깊이 `16`; 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등) 중첩 포함 금지; `{{text}}`, `{{sourceLang}}`, `{{targetLang}}` 지원 |
+| `headers` | object | 아니오 | `{}` | 생략 시 `{}`; 지정 시 일반 객체만 허용(배열·`null`·원시값 및 프로토타입 오염 키 거부); 유효한 RFC 헤더명; 인증·쿠키·정본 비밀 키(`apiKey`, `token`, `password`, `secret` 등)·홉별·`Content-Type`·`Sec-*`·`Proxy-*` 헤더 금지 |
+| `bodyTemplate` | JSON 값 | 예 | — | 최대 중첩 깊이 `16`; `__proto__`, `constructor`, `prototype` 키 및 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등) 중첩 포함 금지; `{{text}}`, `{{sourceLang}}`, `{{targetLang}}` 지원 |
 | `responsePath` | string | 예 | — | 비어 있지 않은 점(`.`) 구분 경로; `__proto__`, `prototype`, `constructor` 금지 |
-| `allowRemoteHttps` | boolean | 아니오 | `false` | 공개 HTTPS 엔드포인트 허용 여부 |
+| `allowRemoteHttps` | boolean | 아니오 | `false` | 엄격 boolean; 공개 HTTPS 엔드포인트 허용 여부 |
 | `maxConcurrency` | integer | 아니오 | `2` | 제한된 양의 정수 |
 | `timeoutMs` | integer | 아니오 | `15000` | `1000..120000` |
 
@@ -106,7 +106,7 @@ API 키는 `cloudApiConfig`에 저장되지 않으며, Extenra `ctx.secrets`(`al
 | `FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS` | 아니오 | `customProviders[].endpointUrl`에 비밀 형태 쿼리·프래그먼트 파라미터가 포함됨 |
 | `FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL` | 아니오 | `llmConfig.baseUrl`에 비밀 형태 쿼리·프래그먼트 파라미터가 포함됨 |
 | `INVALID_LLM_CONFIG` | 아니오 | `llmConfig`가 일반 객체가 아님 |
-| `INVALID_ALLOW_REMOTE_HTTPS` | 아니오 | `llmConfig.allowRemoteHttps`가 boolean이 아님 |
+| `INVALID_ALLOW_REMOTE_HTTPS` | 아니오 | `llmConfig.allowRemoteHttps` 또는 `customProviders[].allowRemoteHttps`가 boolean이 아님 |
 | `INVALID_LLM_BASE_URL` | 아니오 | `llmConfig.baseUrl`이 비문자열·빈 문자열·제어문자 포함이거나 허용된 엔드포인트 URL 규약을 위반함 |
 | `INVALID_LLM_MODEL` | 아니오 | `llmConfig.model`이 비문자열·빈 문자열·128자 초과이거나 제어문자를 포함함 |
 | `INVALID_API_FORMAT` | 아니오 | `llmConfig.apiFormat`이 `"ollama"`, `"openai"`, `"openai-compat"` 이외의 값임 |
