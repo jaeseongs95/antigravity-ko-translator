@@ -11,10 +11,12 @@
  * verification placeholders.
  */
 
+const { assertSupportedNodeVersion, assertCliMainNodeVersion } = require('../host/node-version-guard');
+if (require.main === module) assertCliMainNodeVersion('[hygiene-check]');
+
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { assertSupportedNodeVersion } = require('../host/node-version-guard');
 const { lstatNoFollow, readRegularFileNoSymlink } = require('./fs-safety');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -90,24 +92,31 @@ const COMMON_HYGIENE_RULES = Object.freeze([
   { id: 'exploit-or-bypass-syntax', re: /\b(?:ReDoS|XSS|SSRF|TOCTOU|PoC|vm\.Script)\b|raw\s+@\s*userinfo|non-canonical\s+slash|dangling\s+symlink|64:ff9b:1|169\.254\.169\.254|localhost\.localdomain|data-agy-orig-attr|cloud_api_key_|Blocking\s+Remediation|Security\s*\(D\s*[→>-]/gi },
 ]);
 
-const INTERNAL_DISCLOSURE_RULES = Object.freeze([
-  {
-    id: 'internal-source-path',
-    re: /\b(?:src|host|scripts)\/[A-Za-z0-9_./-]+\.js(?::\d+(?:-\d+)?)?\b/g,
-  },
-  {
-    id: 'internal-file-line',
-    re: /\b[A-Za-z0-9_.-]+\.js:\d+(?:-\d+)?\b/g,
-  },
-  {
-    id: 'internal-module-name',
-    re: buildInternalModuleRegex(REPO_ROOT),
-  },
-  {
-    id: 'internal-security-symbol',
-    re: /\b(?:existsSync|lstatSync|lstatNoFollow|assertNoSymlinkAncestors|assertSafeLocalPath|unlinkSync|readFileSync|writeFileAtomicSync|readJsonFileSafe|unregisterAddonManifest|resolveConfinedScript|writeOrCheckArtifact|validateV3SettingsWritePayload|prepareStrictV3SettingsWrite|validateStrictHostSettingsSnapshot|sanitizeStoredSettings|sanitizeStoredCustomProviders|validateCustomProviderSpec|sanitizeBodyTemplate|sanitizeHeaders|hasDangerousJsonKey|hasDangerousProtoKey|hasForbiddenSecretUrlParam|isForbiddenSecretHeaderName|findForbiddenSecretHeaderKey|REDACT_SECRET_RE|REDACT_SECRET_QUERY_RE|SECRET_QUERY_RE|redactQuotedSecretFields|redactUnquotedSecretsLinear|redactSecretUrlParamsLinear|bumpEpoch|abortActiveInflightEntries|reportTranslationError|syncDesiredProviderFromExternal|openExternal|fallbackFetch|createV3StorageSettingsBridge|nativeSettingsBridge|applyHostSettingsSnapshot|mapSettingsFsError)\b/g,
-  },
-]);
+let cachedInternalDisclosureRules = null;
+
+function getInternalDisclosureRules() {
+  if (!cachedInternalDisclosureRules) {
+    cachedInternalDisclosureRules = Object.freeze([
+      {
+        id: 'internal-source-path',
+        re: /\b(?:src|host|scripts)\/[A-Za-z0-9_./-]+\.js(?::\d+(?:-\d+)?)?\b/g,
+      },
+      {
+        id: 'internal-file-line',
+        re: /\b[A-Za-z0-9_.-]+\.js:\d+(?:-\d+)?\b/g,
+      },
+      {
+        id: 'internal-module-name',
+        re: buildInternalModuleRegex(REPO_ROOT),
+      },
+      {
+        id: 'internal-security-symbol',
+        re: /\b(?:existsSync|lstatSync|lstatNoFollow|assertNoSymlinkAncestors|assertSafeLocalPath|unlinkSync|readFileSync|writeFileAtomicSync|readJsonFileSafe|unregisterAddonManifest|resolveConfinedScript|writeOrCheckArtifact|validateV3SettingsWritePayload|prepareStrictV3SettingsWrite|validateStrictHostSettingsSnapshot|sanitizeStoredSettings|sanitizeStoredCustomProviders|validateCustomProviderSpec|sanitizeBodyTemplate|sanitizeHeaders|hasDangerousJsonKey|hasDangerousProtoKey|hasForbiddenSecretUrlParam|isForbiddenSecretHeaderName|findForbiddenSecretHeaderKey|REDACT_SECRET_RE|REDACT_SECRET_QUERY_RE|SECRET_QUERY_RE|redactQuotedSecretFields|redactUnquotedSecretsLinear|redactSecretUrlParamsLinear|bumpEpoch|abortActiveInflightEntries|reportTranslationError|syncDesiredProviderFromExternal|openExternal|fallbackFetch|createV3StorageSettingsBridge|nativeSettingsBridge|applyHostSettingsSnapshot|mapSettingsFsError)\b/g,
+      },
+    ]);
+  }
+  return cachedInternalDisclosureRules;
+}
 
 const STRICT_RELEASE_MIN_VERSION = Object.freeze([3, 10, 1]);
 
@@ -136,13 +145,13 @@ const PR_ONLY_RULES = Object.freeze([
 
 function getRulesForKind(kind) {
   if (kind === 'pr') {
-    return [...COMMON_HYGIENE_RULES, ...INTERNAL_DISCLOSURE_RULES, ...PR_ONLY_RULES];
+    return [...COMMON_HYGIENE_RULES, ...getInternalDisclosureRules(), ...PR_ONLY_RULES];
   }
   if (kind === 'release-note') {
-    return [...COMMON_HYGIENE_RULES, ...INTERNAL_DISCLOSURE_RULES, ...RELEASE_NOTE_ONLY_RULES];
+    return [...COMMON_HYGIENE_RULES, ...getInternalDisclosureRules(), ...RELEASE_NOTE_ONLY_RULES];
   }
   if (kind === 'commit') {
-    return [...COMMON_HYGIENE_RULES, ...INTERNAL_DISCLOSURE_RULES];
+    return [...COMMON_HYGIENE_RULES, ...getInternalDisclosureRules()];
   }
   return [...COMMON_HYGIENE_RULES];
 }
@@ -434,7 +443,9 @@ if (require.main === module) {
 
 module.exports = {
   COMMON_HYGIENE_RULES,
-  INTERNAL_DISCLOSURE_RULES,
+  get INTERNAL_DISCLOSURE_RULES() {
+    return getInternalDisclosureRules();
+  },
   RELEASE_NOTE_ONLY_RULES,
   PR_ONLY_RULES,
   collectProductionJsModuleStems,

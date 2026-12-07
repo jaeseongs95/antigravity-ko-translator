@@ -13,6 +13,9 @@
  *   3. `SHA256SUMS.txt` — canonical lowercase SHA-256 manifest matching every generated release asset.
  */
 
+const { assertSupportedNodeVersion, assertCliMainNodeVersion } = require('../host/node-version-guard');
+if (require.main === module) assertCliMainNodeVersion('[pack-release]');
+
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -20,7 +23,6 @@ const crypto = require('node:crypto');
 
 const { buildBundle } = require('./build');
 const { buildUserscript, DEFAULT_UPDATE_BASE_URL } = require('./build-userscript');
-const { assertSupportedNodeVersion } = require('../host/node-version-guard');
 const { validateAddonManifestContract } = require('../host/addon-registry');
 const {
   WINDOWS_RESERVED_NAME_RE,

@@ -410,7 +410,8 @@ test('v3.10.8: redactSensitiveText masks RFC 3986 URL userinfo without false-pos
     '?msg=https%3A%2F%2Fexample.com%20alice%40bob.com'
   );
   assert.equal(redactSensitiveText('https://@example.com/v1'), 'https://@example.com/v1');
-  assert.equal(redactSensitiveText('not-a-valid-long-scheme-name://user:pass@host').includes('pass'), true);
+  assert.equal(redactSensitiveText(`${'a'.repeat(65)}://user:pass@host`).includes('pass'), true);
+  assert.equal(redactSensitiveText('1invalid://user:pass@host').includes('pass'), true);
 });
 
 /* ============================================================================

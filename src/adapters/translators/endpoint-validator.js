@@ -105,6 +105,29 @@ function extractEmbeddedIpv4FromIpv6(groups) {
   return null;
 }
 
+function isForbiddenIpv6Addr(addr) {
+  // RFC 8215 Local-Use IPv4/IPv6 Translation Prefix 64:ff9b:1::/48 is private/local-use only
+  if (addr.parts[0] === 0x0064 && addr.parts[1] === 0xff9b && addr.parts[2] === 0x0001) {
+    return true;
+  }
+  const range = addr.range();
+  if (range !== 'unicast') {
+    // Teredo (2001:0000::/32) and deprecated 6to4 (2002::/16, RFC 7526) are unconditionally blocked;
+    // IPv4-mapped and NAT64 well-known prefix (64:ff9b::/96) are checked via embedded IPv4 below.
+    if (range === 'ipv4Mapped' && addr.isIPv4MappedAddress()) {
+      return isForbiddenIpv4Addr(addr.toIPv4Address());
+    }
+    if (range === 'rfc6052') {
+      const embedded = extractEmbeddedIpv4FromIpv6(addr.parts);
+      return embedded !== null && isForbiddenIpv4Uint32(embedded);
+    }
+    return true;
+  }
+  // Defense-in-depth for IPv4-compatible (::w.x.y.z)
+  const embeddedV4 = extractEmbeddedIpv4FromIpv6(addr.parts);
+  return embeddedV4 !== null && isForbiddenIpv4Uint32(embeddedV4);
+}
+
 /**
  * Returns `true` when an IP literal is private, loopback, link-local, metadata, or otherwise disallowed for remote HTTPS endpoints.
  *
@@ -116,36 +139,7 @@ function isForbiddenIp(rawHost) {
   if (!ipaddr.isValid(host)) return false;
 
   const addr = ipaddr.parse(host);
-  if (addr.kind() === 'ipv4') {
-    return isForbiddenIpv4Addr(addr);
-  }
-
-  // IPv6
-  // RFC 8215 Local-Use IPv4/IPv6 Translation Prefix 64:ff9b:1::/48 is private/local-use only
-  if (addr.parts[0] === 0x0064 && addr.parts[1] === 0xff9b && addr.parts[2] === 0x0001) {
-    return true;
-  }
-  const range = addr.range();
-  if (range !== 'unicast') {
-    // Allow public 6to4 / NAT64 only if embedded IPv4 is also public unicast? No:
-    // Teredo (2001:0000::/32) is always blocked; 6to4/NAT64/IPv4-mapped are checked via embedded IPv4 below.
-    if (range === 'ipv4Mapped' && addr.isIPv4MappedAddress()) {
-      return isForbiddenIpv4Addr(addr.toIPv4Address());
-    }
-    if (range === 'rfc6052' || range === '6to4') {
-      const embedded = extractEmbeddedIpv4FromIpv6(addr.parts);
-      if (embedded !== null && isForbiddenIpv4Uint32(embedded)) return true;
-      return false;
-    }
-    return true;
-  }
-
-  // Defense-in-depth for NAT64 local-use (64:ff9b:1::/48) or IPv4-compatible (::w.x.y.z)
-  const embeddedV4 = extractEmbeddedIpv4FromIpv6(addr.parts);
-  if (embeddedV4 !== null && isForbiddenIpv4Uint32(embeddedV4)) {
-    return true;
-  }
-  return false;
+  return addr.kind() === 'ipv4' ? isForbiddenIpv4Addr(addr) : isForbiddenIpv6Addr(addr);
 }
 
 function isCanonicalLoopbackHost(rawHost) {
@@ -164,6 +158,23 @@ function isHttpsNonLoopbackEndpoint(rawUrl) {
 
 const URL_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const STRICT_HTTP_SCHEME_PREFIX_RE = /^https?:\/\/[^/?#\\]/i;
+const FORBIDDEN_INTERNAL_HOST_SUFFIXES = Object.freeze([
+  '.localdomain',
+  '.localhost',
+  '.local',
+  '.internal',
+  '.lan',
+  '.home',
+  '.corp',
+  '.intranet',
+  '.arpa',
+  '.home.arpa',
+]);
+
+function isForbiddenInternalHostname(cleanHost) {
+  if (cleanHost === 'localdomain' || cleanHost === 'home.arpa') return true;
+  return FORBIDDEN_INTERNAL_HOST_SUFFIXES.some((suffix) => cleanHost.endsWith(suffix));
+}
 
 /**
  * Non-throwing URL parser preferring `URL.parse()` with a `new URL()` fallback for older browser runtimes.
@@ -179,6 +190,26 @@ function safeParseUrl(rawUrl) {
     return new URL(rawUrl);
   } catch (_err) {
     return null;
+  }
+}
+
+function assertRemoteHttpsEndpointAllowed(parsed, cleanHost, allowRemoteHttps) {
+  if (!allowRemoteHttps) {
+    throw new RangeError(
+      `Non-loopback endpoint "${cleanHost}" requires allowRemoteHttps: true (permitted loopback hosts: 127.0.0.1, localhost, ::1)`
+    );
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new RangeError('Remote translation endpoints must use https:');
+  }
+  if (isForbiddenInternalHostname(cleanHost)) {
+    throw new RangeError(`Forbidden local/internal hostname for remote HTTPS endpoint: "${cleanHost}"`);
+  }
+  if (isForbiddenIp(cleanHost)) {
+    throw new RangeError(`Forbidden private, loopback, or reserved IP address: "${cleanHost}"`);
+  }
+  if (!ipaddr.isValid(cleanHost) && !cleanHost.includes('.')) {
+    throw new RangeError(`Single-label internal hostname is forbidden for remote HTTPS endpoint: "${cleanHost}"`);
   }
 }
 
@@ -199,9 +230,8 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
   const trimmed = rawUrl.trim();
   const parsed = safeParseUrl(trimmed);
   if (!parsed) {
-    throw new RangeError(`Malformed endpoint URL: "${rawUrl}"`);
+    throw new RangeError('Malformed endpoint URL');
   }
-
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new RangeError(`Unsupported endpoint scheme "${parsed.protocol}" (expected http: or https:)`);
   }
@@ -215,7 +245,6 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
   if (parsed.hash) {
     throw new RangeError('Endpoint URL must not contain a URL fragment (#)');
   }
-
   if (parsed.hostname.includes('%')) {
     throw new RangeError('IPv6 zone identifiers are forbidden in endpoint URLs');
   }
@@ -224,37 +253,11 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
   if (!cleanHost) {
     throw new RangeError('Endpoint URL hostname is empty');
   }
-
-  if (cleanHost === '127.0.0.1' || cleanHost === 'localhost' || cleanHost === '::1') {
+  if (isCanonicalLoopbackHost(cleanHost)) {
     return parsed;
   }
 
-  if (!allowRemoteHttps) {
-    throw new RangeError(
-      `Non-loopback endpoint "${cleanHost}" requires allowRemoteHttps: true (permitted loopback hosts: 127.0.0.1, localhost, ::1)`
-    );
-  }
-
-  // Non-loopback remote endpoint (allowRemoteHttps === true)
-  if (parsed.protocol !== 'https:') {
-    throw new RangeError('Remote translation endpoints must use https:');
-  }
-  if (
-    cleanHost === 'localdomain' ||
-    cleanHost.endsWith('.localdomain') ||
-    cleanHost.endsWith('.localhost') ||
-    cleanHost.endsWith('.local') ||
-    cleanHost.endsWith('.internal')
-  ) {
-    throw new RangeError(`Forbidden local/internal hostname for remote HTTPS endpoint: "${cleanHost}"`);
-  }
-  if (isForbiddenIp(cleanHost)) {
-    throw new RangeError(`Forbidden private, loopback, or reserved IP address: "${cleanHost}"`);
-  }
-  if (!ipaddr.isValid(cleanHost) && !cleanHost.includes('.')) {
-    throw new RangeError(`Single-label internal hostname is forbidden for remote HTTPS endpoint: "${cleanHost}"`);
-  }
-
+  assertRemoteHttpsEndpointAllowed(parsed, cleanHost, allowRemoteHttps);
   return parsed;
 }
 
