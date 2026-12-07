@@ -32,6 +32,7 @@ const { validateCustomProviderSpec } = require('../src/adapters/translators/cust
 const {
   SECRET_HEADER_RE,
   SECRET_QUERY_RE,
+  isPlainRecordObject,
   hasForbiddenSecretUrlParam,
   hasDangerousProtoKey,
   findForbiddenSecretHeaderKey,
@@ -406,6 +407,62 @@ function sanitizeCloudApiConfig(raw, existing = DEFAULT_CLOUD_API_CONFIG, { stri
   }
 }
 
+function assertValidCustomProviderHeaders(headers) {
+  if (headers === undefined) return;
+  if (!isPlainRecordObject(headers)) {
+    throw new Error('INVALID_CUSTOM_PROVIDER_SPEC');
+  }
+  const secretHdr = findForbiddenSecretHeaderKey(headers);
+  if (secretHdr) {
+    throw new Error(`FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS:${secretHdr}`);
+  }
+  for (const k of Object.keys(headers)) {
+    if (SECRET_HEADER_RE.test(String(k || '').trim())) {
+      throw new Error(`FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS:${k}`);
+    }
+  }
+}
+
+function sanitizeSingleCustomProvider(item, seen) {
+  if (!isPlainRecordObject(item)) {
+    throw new Error('INVALID_CUSTOM_PROVIDER_SPEC');
+  }
+  if (hasDangerousJsonKey(item)) {
+    throw new Error('ERR_UNSAFE_JSON_PROTO_KEY');
+  }
+  assertNoForbiddenSecretFields(item, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER');
+  assertNoForbiddenSecretFieldsDeep(item.bodyTemplate, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY');
+  assertValidCustomProviderHeaders(item.headers);
+  if (item.allowRemoteHttps !== undefined && typeof item.allowRemoteHttps !== 'boolean') {
+    throw new Error('INVALID_ALLOW_REMOTE_HTTPS');
+  }
+  const rawEndpoint = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
+  if (hasForbiddenSecretUrlParam(String(rawEndpoint || '')) || SECRET_QUERY_RE.test(String(rawEndpoint || ''))) {
+    throw new Error('FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS');
+  }
+  const spec = validateCustomProviderSpec({
+    ...item,
+    endpointUrl: rawEndpoint,
+    allowRemoteHttps: item.allowRemoteHttps === true,
+  });
+  if (seen.has(spec.id)) {
+    throw new Error(`DUPLICATE_CUSTOM_PROVIDER_ID:${spec.id}`);
+  }
+  seen.add(spec.id);
+  return {
+    id: spec.id,
+    label: spec.label,
+    endpointUrl: spec.endpointUrl,
+    method: spec.method,
+    headers: spec.headers,
+    bodyTemplate: spec.bodyTemplate,
+    responsePath: spec.responsePath,
+    allowRemoteHttps: spec.allowRemoteHttps,
+    maxConcurrency: spec.maxConcurrency,
+    timeoutMs: spec.timeoutMs,
+  };
+}
+
 function sanitizeCustomProviders(rawList, { strict = false } = {}) {
   if (!Array.isArray(rawList)) {
     if (strict) throw new Error('INVALID_CUSTOM_PROVIDERS_LIST');
@@ -418,54 +475,7 @@ function sanitizeCustomProviders(rawList, { strict = false } = {}) {
   const seen = new Set();
   for (const item of rawList.slice(0, 16)) {
     try {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) {
-        throw new Error('INVALID_CUSTOM_PROVIDER_SPEC');
-      }
-      if (hasDangerousJsonKey(item)) {
-        throw new Error('ERR_UNSAFE_JSON_PROTO_KEY');
-      }
-      assertNoForbiddenSecretFields(item, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER');
-      assertNoForbiddenSecretFieldsDeep(item.bodyTemplate, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY');
-      if (item.headers && typeof item.headers === 'object' && !Array.isArray(item.headers)) {
-        const secretHdr = findForbiddenSecretHeaderKey(item.headers);
-        if (secretHdr) {
-          throw new Error(`FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS:${secretHdr}`);
-        }
-        for (const k of Object.keys(item.headers)) {
-          if (SECRET_HEADER_RE.test(String(k || '').trim())) {
-            throw new Error(`FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS:${k}`);
-          }
-        }
-      }
-      if (item.allowRemoteHttps !== undefined && typeof item.allowRemoteHttps !== 'boolean') {
-        throw new Error('INVALID_ALLOW_REMOTE_HTTPS');
-      }
-      const rawEndpoint = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
-      if (hasForbiddenSecretUrlParam(String(rawEndpoint || '')) || SECRET_QUERY_RE.test(String(rawEndpoint || ''))) {
-        throw new Error('FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS');
-      }
-      const normalizedInput = {
-        ...item,
-        endpointUrl: rawEndpoint,
-        allowRemoteHttps: item.allowRemoteHttps === true,
-      };
-      const spec = validateCustomProviderSpec(normalizedInput);
-      if (seen.has(spec.id)) {
-        throw new Error(`DUPLICATE_CUSTOM_PROVIDER_ID:${spec.id}`);
-      }
-      seen.add(spec.id);
-      out.push({
-        id: spec.id,
-        label: spec.label,
-        endpointUrl: spec.endpointUrl,
-        method: spec.method,
-        headers: spec.headers,
-        bodyTemplate: spec.bodyTemplate,
-        responsePath: spec.responsePath,
-        allowRemoteHttps: spec.allowRemoteHttps,
-        maxConcurrency: spec.maxConcurrency,
-        timeoutMs: spec.timeoutMs,
-      });
+      out.push(sanitizeSingleCustomProvider(item, seen));
     } catch (err) {
       if (strict) throw err;
     }

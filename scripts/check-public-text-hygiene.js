@@ -120,6 +120,15 @@ function isVersionAtLeast(fileName, minTuple = STRICT_RELEASE_MIN_VERSION) {
   return true;
 }
 
+const RELEASE_NOTE_ONLY_RULES = Object.freeze([
+  { id: 'internal-scanner-brand', re: /\bSonar(?:Qube|Cloud)\b/gi },
+  { id: 'raw-audit-severity', re: /\b(?:CRITICAL|HIGH)\b/g },
+  {
+    id: 'raw-audit-severity-phrase',
+    re: /\b(?:critical|high)\s+(?:security\s+|보안\s+)?(?:(?:bypass|vulnerability|vulnerabilities|finding|findings|defect|defects|flaw|flaws|severity|audit|leak|leaks)\b|(?:취약점|결함|우회|유출|심각도))/gi,
+  },
+]);
+
 const PR_ONLY_RULES = Object.freeze([
   { id: 'unfinished-verification', re: /검증\s*진행|\b(?:WIP|TBD)\b/g },
 ]);
@@ -128,7 +137,10 @@ function getRulesForKind(kind) {
   if (kind === 'pr') {
     return [...COMMON_HYGIENE_RULES, ...INTERNAL_DISCLOSURE_RULES, ...PR_ONLY_RULES];
   }
-  if (kind === 'commit' || kind === 'release-note') {
+  if (kind === 'release-note') {
+    return [...COMMON_HYGIENE_RULES, ...INTERNAL_DISCLOSURE_RULES, ...RELEASE_NOTE_ONLY_RULES];
+  }
+  if (kind === 'commit') {
     return [...COMMON_HYGIENE_RULES, ...INTERNAL_DISCLOSURE_RULES];
   }
   return [...COMMON_HYGIENE_RULES];
@@ -401,6 +413,7 @@ if (require.main === module) {
 module.exports = {
   COMMON_HYGIENE_RULES,
   INTERNAL_DISCLOSURE_RULES,
+  RELEASE_NOTE_ONLY_RULES,
   PR_ONLY_RULES,
   collectProductionJsModuleStems,
   scanPublicText,

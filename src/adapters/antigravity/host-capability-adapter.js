@@ -23,6 +23,7 @@ const { validateCustomProviderSpec } = require('../translators/custom-provider')
 const {
   FORBIDDEN_SECRET_KEY_SET,
   SECRET_QUERY_RE,
+  isPlainRecordObject,
   hasForbiddenSecretUrlParam,
   hasDangerousProtoKey,
   findForbiddenSecretHeaderKey,
@@ -296,35 +297,36 @@ function hasForbiddenSecretHeaderKey(headers) {
   return Boolean(findForbiddenSecretHeaderKey(headers));
 }
 
-function validateStrictCustomProviderItem(item, seen) {
-  if (!item || typeof item !== 'object' || Array.isArray(item)) {
-    return { ok: false, reason: 'INVALID_CUSTOM_PROVIDER_SPEC' };
-  }
-  if (hasDangerousProtoKey(item)) {
-    return { ok: false, reason: 'ERR_UNSAFE_JSON_PROTO_KEY' };
-  }
-  if (findForbiddenSecretKey(item)) {
-    return { ok: false, reason: 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER' };
-  }
-  if (findForbiddenSecretKeyDeep(item.bodyTemplate)) {
-    return { ok: false, reason: 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY' };
-  }
-  if (hasDangerousProtoKey(item.bodyTemplate)) {
-    return { ok: false, reason: 'ERR_UNSAFE_JSON_PROTO_KEY' };
-  }
-  if (hasForbiddenSecretHeaderKey(item.headers)) {
-    return { ok: false, reason: 'FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS' };
-  }
+function checkStrictCustomProviderEndpoint(item) {
   if (item.allowRemoteHttps !== undefined && typeof item.allowRemoteHttps !== 'boolean') {
-    return { ok: false, reason: 'INVALID_ALLOW_REMOTE_HTTPS' };
+    return 'INVALID_ALLOW_REMOTE_HTTPS';
   }
   const rawEndpoint = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
   if (typeof rawEndpoint === 'string' && SETTINGS_CONTROL_CHAR_RE.test(rawEndpoint)) {
-    return { ok: false, reason: 'ERR_INVALID_CUSTOM_PROVIDER_URL' };
+    return 'ERR_INVALID_CUSTOM_PROVIDER_URL';
   }
-  if (hasForbiddenSecretUrlParam(String(rawEndpoint || '')) || SECRET_QUERY_RE.test(String(rawEndpoint || ''))) {
-    return { ok: false, reason: 'FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS' };
+  const epStr = String(rawEndpoint || '');
+  if (hasForbiddenSecretUrlParam(epStr) || SECRET_QUERY_RE.test(epStr)) {
+    return 'FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS';
   }
+  return null;
+}
+
+function checkStrictCustomProviderPreconditions(item) {
+  if (!isPlainRecordObject(item)) return 'INVALID_CUSTOM_PROVIDER_SPEC';
+  if (hasDangerousProtoKey(item)) return 'ERR_UNSAFE_JSON_PROTO_KEY';
+  if (findForbiddenSecretKey(item)) return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER';
+  if (findForbiddenSecretKeyDeep(item.bodyTemplate)) return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY';
+  if (item.headers !== undefined && !isPlainRecordObject(item.headers)) return 'INVALID_CUSTOM_PROVIDER_SPEC';
+  if (hasForbiddenSecretHeaderKey(item.headers)) return 'FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS';
+  return checkStrictCustomProviderEndpoint(item);
+}
+
+function validateStrictCustomProviderItem(item, seen) {
+  const preErr = checkStrictCustomProviderPreconditions(item);
+  if (preErr) return { ok: false, reason: preErr };
+
+  const rawEndpoint = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
   let spec;
   try {
     spec = validateCustomProviderSpec({
@@ -1796,7 +1798,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hostVersion,
     pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
     displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.7',
+    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '3.10.8',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
