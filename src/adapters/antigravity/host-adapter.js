@@ -58,6 +58,12 @@ const ANTIGRAVITY_SELECTORS = Object.freeze({
   programmaticClickProp: '__agyProgrammaticClick',
 });
 
+/**
+ * Builds the minimal theme-aware overlay stylesheet for read-only Thinking translation blocks.
+ *
+ * @param {'dark' | 'light'} [themeMode='dark']
+ * @returns {string}
+ */
 function buildMinimalOverlayCss(themeMode = 'dark') {
   const isLight = themeMode === 'light';
   const colorScheme = isLight ? 'light' : 'dark';
@@ -105,6 +111,11 @@ function resolveUninitializedSettings(hostCapability) {
   };
 }
 
+/**
+ * Creates the Antigravity-specific `HostUiAdapter` port consumed by the vendor-neutral runtime bootstrap.
+ *
+ * @returns {Record<string, unknown>}
+ */
 function createAntigravityHostAdapter() {
   return {
     id: 'antigravity-desktop',

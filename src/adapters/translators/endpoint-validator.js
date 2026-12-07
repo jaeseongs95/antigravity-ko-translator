@@ -105,6 +105,12 @@ function extractEmbeddedIpv4FromIpv6(groups) {
   return null;
 }
 
+/**
+ * Returns `true` when an IP literal is private, loopback, link-local, metadata, or otherwise disallowed for remote HTTPS endpoints.
+ *
+ * @param {string} rawHost
+ * @returns {boolean}
+ */
 function isForbiddenIp(rawHost) {
   const host = stripBracketsAndTrailingDots(rawHost);
   if (!ipaddr.isValid(host)) return false;
@@ -159,6 +165,30 @@ function isHttpsNonLoopbackEndpoint(rawUrl) {
 const URL_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const STRICT_HTTP_SCHEME_PREFIX_RE = /^https?:\/\/[^/?#\\]/i;
 
+/**
+ * Non-throwing URL parser preferring `URL.parse()` with a `new URL()` fallback for older browser runtimes.
+ *
+ * @param {string} rawUrl
+ * @returns {URL | null}
+ */
+function safeParseUrl(rawUrl) {
+  if (typeof URL.parse === 'function') {
+    return URL.parse(rawUrl);
+  }
+  try {
+    return new URL(rawUrl);
+  } catch (_err) {
+    return null;
+  }
+}
+
+/**
+ * Validates and parses a translation endpoint URL under loopback-by-default and fail-closed remote HTTPS rules.
+ *
+ * @param {string} rawUrl
+ * @param {{ allowRemoteHttps?: boolean }} [options]
+ * @returns {URL}
+ */
 function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {}) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     throw new TypeError('Endpoint URL must be a non-empty string');
@@ -167,10 +197,8 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
     throw new RangeError('Endpoint URL must not contain control characters or backslashes');
   }
   const trimmed = rawUrl.trim();
-  let parsed;
-  try {
-    parsed = new URL(trimmed);
-  } catch (_err) {
+  const parsed = safeParseUrl(trimmed);
+  if (!parsed) {
     throw new RangeError(`Malformed endpoint URL: "${rawUrl}"`);
   }
 
@@ -240,5 +268,6 @@ module.exports = {
   isForbiddenIp,
   isCanonicalLoopbackHost,
   isHttpsNonLoopbackEndpoint,
+  safeParseUrl,
   validateTranslationEndpointUrl,
 };

@@ -30,8 +30,14 @@ const {
 const { createDefaultProviderBundle } = require('./adapters/translators/default-providers');
 const { createUserscriptFetch } = require('./adapters/translators/gm-fetch');
 
-const PLUGIN_VERSION = '3.10.8';
+const PLUGIN_VERSION = '4.0.0';
 
+/**
+ * Creates an Antigravity Korean translator runtime wired with host capability adapters and default providers.
+ *
+ * @param {Record<string, unknown>} [options={}]
+ * @returns {Record<string, Function>}
+ */
 function createKoTranslator(options = {}) {
   const adaptedHostCap = createHostCapabilityAdapter(options.hostCapability || null);
   const baseFetch =
@@ -49,6 +55,13 @@ function createKoTranslator(options = {}) {
   });
 }
 
+/**
+ * Auto-mounts the Korean translator and Quick Settings UI inside a browser or Extenra Isolated World 998 scope.
+ *
+ * @param {(Window & typeof globalThis) | null} [globalScope]
+ * @param {Record<string, unknown> | null} [hostCapabilityArg=null]
+ * @returns {Record<string, Function> | null}
+ */
 function mountIfBrowser(globalScope, hostCapabilityArg = null) {
   const win = globalScope || (typeof window !== 'undefined' ? window : null);
   const doc = win && win.document ? win.document : typeof document !== 'undefined' ? document : null;

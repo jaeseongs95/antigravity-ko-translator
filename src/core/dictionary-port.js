@@ -25,6 +25,22 @@ function normalizeCatalogInput(exactEntries) {
   return normalized;
 }
 
+/**
+ * @typedef {object} DictionaryCatalog
+ * @property {number} size
+ * @property {(key: string) => boolean} hasExact
+ * @property {(key: string) => string | null} getExact
+ * @property {(text: string) => string | null} translateSync
+ * @property {() => void} clearPatternCache
+ * @property {() => Array<[string, string]>} entries
+ */
+
+/**
+ * Creates a vendor-neutral exact-match and pattern-based UI dictionary catalog with bounded LRU caching.
+ *
+ * @param {{ exactEntries?: Array<[string, string] | { source?: string, entries: Array<[string, string]> }>, patternMatcher?: ((text: string) => string | null) | null, maxCacheSize?: number }} [options]
+ * @returns {DictionaryCatalog}
+ */
 function createDictionaryCatalog({ exactEntries = [], patternMatcher = null, maxCacheSize = 2000 } = {}) {
   if (patternMatcher !== null && typeof patternMatcher !== 'function') {
     throw new TypeError('patternMatcher must be a function or null');

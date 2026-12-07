@@ -90,6 +90,12 @@ function mergeExcludedSelector(baseSelector, extraSelector, doc) {
   return candidate;
 }
 
+/**
+ * Creates the non-destructive static workbench UI localizer excluding code, diffs, editors, and host-ignored subtrees.
+ *
+ * @param {Record<string, unknown>} options
+ * @returns {Record<string, Function>}
+ */
 function createAntigravityUiLocalizer({
   targetDoc,
   catalog,

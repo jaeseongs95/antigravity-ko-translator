@@ -148,6 +148,12 @@ function createSafeLocalStorage(targetWin) {
   };
 }
 
+/**
+ * Creates the cache-only renderer storage port backed by Extenra durable `ctx.storage` with localStorage fallback.
+ *
+ * @param {{ targetWin?: (Window & typeof globalThis) | null, initialSettings?: Record<string, unknown> | null, hostStorage?: Record<string, Function> | null, onCacheHydrated?: (() => void) | null }} [options]
+ * @returns {{ keys: typeof STORAGE_KEYS, isDurableHostBacked: boolean, getItem: (key: string) => string | null, setItem: (key: string, value: string) => boolean, setCacheEntries: (key: string, entries: Array<[string, string]>) => boolean, removeItem: (key: string) => boolean, getJson: (key: string, fallback?: unknown) => unknown, setJson: (key: string, value: unknown) => boolean, getInitialSettings: () => Record<string, unknown> | null, dispose: () => void }}
+ */
 function createStoragePort({
   targetWin,
   initialSettings = null,

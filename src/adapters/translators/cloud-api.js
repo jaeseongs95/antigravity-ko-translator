@@ -162,9 +162,15 @@ const FIRST_PARTY_SECRET_ALLOWED_HOSTS = Object.freeze({
   cloud_api_key_gemini: CLOUD_API_PRESETS.gemini.allowedHosts,
 });
 
+/**
+ * Returns the frozen 1st-party allowed hostnames for a cloud API secret key, or `null` for custom/unknown keys.
+ *
+ * @param {string} secretKey
+ * @returns {readonly string[] | null}
+ */
 function getAllowedHostsForCloudSecretKey(secretKey) {
   const key = typeof secretKey === 'string' ? secretKey.trim() : '';
-  if (!key || !Object.prototype.hasOwnProperty.call(FIRST_PARTY_SECRET_ALLOWED_HOSTS, key)) {
+  if (!key || !Object.hasOwn(FIRST_PARTY_SECRET_ALLOWED_HOSTS, key)) {
     return null;
   }
   return FIRST_PARTY_SECRET_ALLOWED_HOSTS[key];
@@ -196,7 +202,7 @@ const DEFAULT_CLOUD_API_CONFIG = Object.freeze({
 function resolveKnownCloudPresetId(rawPreset) {
   if (typeof rawPreset !== 'string') return null;
   const key = rawPreset.trim().toLowerCase();
-  if (Object.prototype.hasOwnProperty.call(PRESET_ALIAS_MAP, key)) {
+  if (Object.hasOwn(PRESET_ALIAS_MAP, key)) {
     return PRESET_ALIAS_MAP[key];
   }
   return null;
@@ -767,6 +773,12 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined, ho
   }
 }
 
+/**
+ * Creates the Extenra `ctx.secrets`-backed Cloud API translation adapter supporting OpenAI, Anthropic, Gemini, and OpenAI-compatible endpoints.
+ *
+ * @param {{ cloudApiConfigPort: { getCloudApiConfig: () => Record<string, unknown> }, fetchFn?: Function | null, maxConcurrency?: number, maxBatchItems?: number, maxBatchChars?: number, batchWindowMs?: number, setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout, hostRedactFn?: ((text: string) => string) | null }} [options]
+ * @returns {import('../../core/provider-registry').TranslationProvider}
+ */
 function createCloudApiAdapter({
   cloudApiConfigPort,
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
@@ -833,6 +845,11 @@ function createCloudApiAdapter({
       return extractCloudApiResponseText(validated.protocol, data);
     } catch (err) {
       if (err && err.name === 'AbortError') throw err;
+      if (linked.signal.aborted || (signal && signal.aborted)) {
+        const abortErr = new Error('The operation was aborted.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
       throw new Error(formatCloudApiError(err, '', hostRedactFn));
     } finally {
       linked.cleanup();

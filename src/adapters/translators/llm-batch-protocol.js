@@ -171,6 +171,13 @@ function extractFirstJsonValue(rawText) {
   return null;
 }
 
+/**
+ * Parses an LLM batch translation JSON response and verifies exact length and string elements.
+ *
+ * @param {string} rawText
+ * @param {number} expectedCount
+ * @returns {string[] | null}
+ */
 function parseBatchTranslationResponse(rawText, expectedCount) {
   if (!Number.isInteger(expectedCount) || expectedCount <= 0) return null;
   const parsed = extractFirstJsonValue(rawText);
@@ -178,7 +185,7 @@ function parseBatchTranslationResponse(rawText, expectedCount) {
 
   const list = Array.isArray(parsed)
     ? parsed
-    : Object.prototype.hasOwnProperty.call(parsed, 'translations') && Array.isArray(parsed.translations)
+    : Object.hasOwn(parsed, 'translations') && Array.isArray(parsed.translations)
       ? parsed.translations
       : null;
 
@@ -189,6 +196,13 @@ function parseBatchTranslationResponse(rawText, expectedCount) {
   return list;
 }
 
+/**
+ * Validates that a single LLM translation candidate retains every protected placeholder and stays within amplification bounds.
+ *
+ * @param {string} candidate
+ * @param {{ allPlaceholders?: string[], savedTokens?: string[], sourceCheckText?: string }} [options]
+ * @returns {boolean}
+ */
 function isValidLlmTranslationCandidate(candidate, { allPlaceholders = [], savedTokens = [], sourceCheckText = '' } = {}) {
   if (!candidate || typeof candidate !== 'string') return false;
   const placeholders = Array.isArray(allPlaceholders) ? allPlaceholders : [];

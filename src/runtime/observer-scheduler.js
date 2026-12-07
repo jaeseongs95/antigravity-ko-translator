@@ -27,6 +27,12 @@ const DEFAULT_SELECTORS = Object.freeze({
   programmaticClickProp: '__koProgrammaticClick',
 });
 
+/**
+ * Creates the vendor-neutral DOM MutationObserver, IME composition guard, and visibility-aware scan scheduler.
+ *
+ * @param {Record<string, unknown>} options
+ * @returns {{ start: () => void, stop: () => void, dispose: () => void, scanAll: (root?: Node | null) => void, runFastPass: () => void, scheduleCoalescedScan: (delayMs?: number) => void, guardSessionSwitchTransitions: () => void, takeRecords: () => void, getObserver: () => MutationObserver | null, isRunning: () => boolean }}
+ */
 function createObserverScheduler({
   targetWin,
   targetDoc,

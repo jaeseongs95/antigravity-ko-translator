@@ -1,5 +1,27 @@
 'use strict';
 
+/**
+ * @typedef {object} DisposableRegistry
+ * @property {(fn: Function) => Function} register
+ * @property {(fn: Function) => Function} registerCleanup
+ * @property {(id: unknown, clearFn?: Function) => unknown} registerInterval
+ * @property {(id: unknown, clearFn?: Function) => unknown} registerTimeout
+ * @property {(target: EventTarget | null, type: string, listener: EventListener, options?: boolean | AddEventListenerOptions) => () => void} registerEvent
+ * @property {(target: object | Function | null, key: string, value: unknown, attrs?: PropertyDescriptor) => () => void} registerPropertyValue
+ * @property {(target: object | Function | null, key: string, descriptor: PropertyDescriptor) => () => void} registerDescriptorOverride
+ * @property {(target: object | Function | null, methodName: string, createWrapper: (prevFn: Function) => Function) => () => void} registerMethodHook
+ * @property {(target: object | Function | null, propName: string, hooks?: { get?: Function, set?: Function }) => () => void} registerAccessorHook
+ * @property {(target: object | Function | null, ctorName: string, createTrap: Function) => () => void} registerConstructorHook
+ * @property {(scopeObj: object | Function | null, propName: string) => void} registerGlobalKey
+ * @property {(fullRestore?: boolean) => void} disposeAll
+ * @property {number} size
+ */
+
+/**
+ * Creates a LIFO disposable registry tracking event listeners, timers, descriptors, and hooks for leak-free teardown.
+ *
+ * @returns {DisposableRegistry}
+ */
 function createDisposableRegistry() {
   const stack = [];
   const globalBindings = [];
@@ -65,7 +87,7 @@ function createDisposableRegistry() {
       }
     } catch (_err) {
       try {
-        if (hadOwn && origDesc && Object.prototype.hasOwnProperty.call(origDesc, 'value')) {
+        if (hadOwn && origDesc && Object.hasOwn(origDesc, 'value')) {
           target[key] = origDesc.value;
         }
       } catch (_inner) {}
@@ -76,7 +98,7 @@ function createDisposableRegistry() {
     if (!target || (typeof target !== 'object' && typeof target !== 'function')) {
       return () => {};
     }
-    const hadOwn = Object.prototype.hasOwnProperty.call(target, key);
+    const hadOwn = Object.hasOwn(target, key);
     const origDesc = hadOwn ? Object.getOwnPropertyDescriptor(target, key) : undefined;
     Object.defineProperty(target, key, {
       configurable: true,
@@ -99,7 +121,7 @@ function createDisposableRegistry() {
     if (!target || (typeof target !== 'object' && typeof target !== 'function') || !descriptor) {
       return () => {};
     }
-    const hadOwn = Object.prototype.hasOwnProperty.call(target, key);
+    const hadOwn = Object.hasOwn(target, key);
     const origDesc = hadOwn ? Object.getOwnPropertyDescriptor(target, key) : undefined;
     Object.defineProperty(target, key, {
       configurable: true,
@@ -123,7 +145,7 @@ function createDisposableRegistry() {
     if (typeof prevFn !== 'function' || typeof createWrapper !== 'function') {
       return () => {};
     }
-    const hadOwn = Object.prototype.hasOwnProperty.call(target, methodName);
+    const hadOwn = Object.hasOwn(target, methodName);
     const origDesc = hadOwn ? Object.getOwnPropertyDescriptor(target, methodName) : undefined;
     let active = true;
     const customFn = createWrapper(prevFn);
@@ -169,12 +191,12 @@ function createDisposableRegistry() {
       return () => {};
     }
     const baseDesc = findDescriptorInChain(target, propName);
-    const hadOwn = Object.prototype.hasOwnProperty.call(target, propName);
+    const hadOwn = Object.hasOwn(target, propName);
     const origOwnDesc = hadOwn ? Object.getOwnPropertyDescriptor(target, propName) : undefined;
     const origGet = baseDesc && typeof baseDesc.get === 'function' ? baseDesc.get : undefined;
     const origSet = baseDesc && typeof baseDesc.set === 'function' ? baseDesc.set : undefined;
     let fallbackVal =
-      baseDesc && Object.prototype.hasOwnProperty.call(baseDesc, 'value') ? baseDesc.value : undefined;
+      baseDesc && Object.hasOwn(baseDesc, 'value') ? baseDesc.value : undefined;
     let active = true;
 
     const nextDesc = {
@@ -222,7 +244,7 @@ function createDisposableRegistry() {
     if (typeof OrigCtor !== 'function' || typeof createTrap !== 'function') {
       return () => {};
     }
-    const hadOwn = Object.prototype.hasOwnProperty.call(target, ctorName);
+    const hadOwn = Object.hasOwn(target, ctorName);
     const origDesc = hadOwn ? Object.getOwnPropertyDescriptor(target, ctorName) : undefined;
     let active = true;
     const trapSpec = createTrap(OrigCtor);

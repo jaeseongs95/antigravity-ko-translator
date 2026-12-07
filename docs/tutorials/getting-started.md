@@ -6,8 +6,8 @@
 
 ## 사전 요구사항
 - Antigravity 2.0 데스크톱 앱 설치 완료
-- Node.js `>= 20`
-- [Extenra](https://github.com/jaeseongs95/extenra) `>= 3.9.3` 설치 및 활성화 완료
+- Node.js `>= 24.0.0`
+- [Extenra](https://github.com/jaeseongs95/extenra) `>= 4.0.0` 설치 및 활성화 완료
 
 ## 1단계: 저장소 복제 및 렌더러 번들 빌드
 
@@ -26,7 +26,7 @@ macOS 또는 Linux:
 
 ```bash
 mkdir -p ~/.gemini/config/plugins/ko-thought-translator
-cp -R addon-manifest.v3.json plugin.json package.json dist host src scripts skills ~/.gemini/config/plugins/ko-thought-translator/
+cp -R addon-manifest.v3.json plugin.json package.json package-lock.json dist host src scripts skills ~/.gemini/config/plugins/ko-thought-translator/
 ```
 
 Windows PowerShell:
@@ -34,7 +34,7 @@ Windows PowerShell:
 ```powershell
 $dest = Join-Path $env:USERPROFILE '.gemini\config\plugins\ko-thought-translator'
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Copy-Item -Recurse -Force addon-manifest.v3.json, plugin.json, package.json, dist, host, src, scripts, skills $dest
+Copy-Item -Recurse -Force addon-manifest.v3.json, plugin.json, package.json, package-lock.json, dist, host, src, scripts, skills $dest
 ```
 
 ## 3단계: 매니페스트 등록 및 SHA-256 신뢰 승인

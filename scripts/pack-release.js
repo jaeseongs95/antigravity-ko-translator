@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Deterministic Release Packager for `antigravity-ko-translator` (Extenra v3.9.3+ Trusted Auto-Update).
+ * Deterministic Release Packager for `antigravity-ko-translator` (Extenra v4.0.0+ Trusted Auto-Update).
  *
  * Produces all GitHub Release assets ready for Extenra strict trusted-asset verification:
  *   1. `antigravity-ko-translator-v<version>.tar.gz` — deterministic POSIX USTAR archive
@@ -20,6 +20,7 @@ const crypto = require('node:crypto');
 
 const { buildBundle } = require('./build');
 const { buildUserscript, DEFAULT_UPDATE_BASE_URL } = require('./build-userscript');
+const { assertSupportedNodeVersion } = require('../host/node-version-guard');
 const { validateAddonManifestContract } = require('../host/addon-registry');
 const {
   WINDOWS_RESERVED_NAME_RE,
@@ -44,8 +45,14 @@ const STATIC_ROOT_FILES = Object.freeze([
 ]);
 const STATIC_DIRS = Object.freeze(['host', 'scripts', 'skills', 'src']);
 
+/**
+ * Computes a lowercase hexadecimal SHA-256 digest using Node 24's one-shot `crypto.hash`.
+ *
+ * @param {Buffer | string} buffer
+ * @returns {string}
+ */
 function sha256Hex(buffer) {
-  return crypto.createHash('sha256').update(buffer).digest('hex');
+  return crypto.hash('sha256', buffer, 'hex');
 }
 
 function assertSafeRelativeEntryPath(relPath) {
@@ -96,9 +103,21 @@ function writeUstarHeader({ name, size = 0, typeflag = '0', mode = '0000644' }) 
   return hdr;
 }
 
+function compareLex(a, b) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+/**
+ * Builds a cross-OS deterministic POSIX USTAR `.tar.gz` buffer with pinned GZIP MTIME and OS header bytes.
+ *
+ * @param {Array<{ name: string, content?: Buffer | string }>} entries
+ * @returns {Buffer}
+ */
 function buildDeterministicTarGz(entries) {
   const chunks = [];
-  const sorted = entries.slice().sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const sorted = entries.toSorted((a, b) => compareLex(a.name, b.name));
   for (const ent of sorted) {
     const data = ent.content
       ? Buffer.isBuffer(ent.content)
@@ -147,7 +166,7 @@ function collectDirectoryEntries(baseRoot, relDir, rootPrefix, out) {
     throw new Error(`ERR_RELEASE_NON_DIRECTORY:${startDir}`);
   }
   function walk(curDir) {
-    const names = fs.readdirSync(curDir).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const names = fs.readdirSync(curDir).toSorted(compareLex);
     for (const name of names) {
       const full = path.join(curDir, name);
       const st = lstatNoFollow(full);
@@ -200,10 +219,16 @@ function collectReleaseEntries(repoRoot, rootPrefix) {
 }
 
 function formatSha256Sums(assetList) {
-  const sorted = assetList.slice().sort((a, b) => (a.fileName < b.fileName ? -1 : a.fileName > b.fileName ? 1 : 0));
+  const sorted = assetList.toSorted((a, b) => compareLex(a.fileName, b.fileName));
   return sorted.map((a) => `${a.sha256}  ${a.fileName}`).join('\n') + '\n';
 }
 
+/**
+ * Packages the deterministic `.tar.gz` archive, optional Userscript files, and `SHA256SUMS.txt` into `outDir`.
+ *
+ * @param {{ repoRoot?: string, outDir: string, includeUserscript?: boolean, verifyBundle?: boolean, updateBaseUrl?: string, extenraBinPath?: string | null, nodeVersion?: string }} [options]
+ * @returns {Record<string, unknown>}
+ */
 function packRelease({
   repoRoot = REPO_ROOT,
   outDir,
@@ -211,7 +236,9 @@ function packRelease({
   verifyBundle = true,
   updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
   extenraBinPath = null,
+  nodeVersion = undefined,
 } = {}) {
+  assertSupportedNodeVersion(nodeVersion);
   if (!outDir || typeof outDir !== 'string') {
     throw new Error('ERR_MISSING_OUT_DIR');
   }
@@ -222,7 +249,7 @@ function packRelease({
   }
 
   if (verifyBundle && resolvedRoot === REPO_ROOT) {
-    buildBundle({ checkOnly: true });
+    buildBundle({ checkOnly: true, nodeVersion });
   }
 
   const pkg = JSON.parse(readRegularFileNoSymlink(path.join(resolvedRoot, 'package.json')).toString('utf8'));
@@ -254,6 +281,7 @@ function packRelease({
       outDir: resolvedOutDir,
       updateBaseUrl,
       extenraBinPath,
+      nodeVersion,
     });
     for (const p of [userscriptResult.userscriptPath, userscriptResult.metaPath]) {
       const buf = readRegularFileNoSymlink(p);

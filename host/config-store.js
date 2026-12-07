@@ -9,9 +9,9 @@
  * - NEVER touches Antigravity host internal storage.
  */
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const lockfile = require('proper-lockfile');
 
 const { resolveHostPaths, PLUGIN_ID } = require('./paths');
@@ -483,6 +483,26 @@ function sanitizeCustomProviders(rawList, { strict = false } = {}) {
   return out;
 }
 
+/**
+ * @typedef {object} TranslatorSettings
+ * @property {1} schemaVersion
+ * @property {boolean} enabled
+ * @property {boolean} translateThinking
+ * @property {boolean} showThinking
+ * @property {boolean} translateStaticUi
+ * @property {string} provider
+ * @property {Record<string, unknown>} llmConfig
+ * @property {Record<string, unknown>} cloudApiConfig
+ * @property {Record<string, unknown>[]} customProviders
+ */
+
+/**
+ * Checks read-only whether this plugin is enabled in `~/.gemini/config/config.json` (fail-closed on corruption).
+ *
+ * @param {string} [configJsonPath]
+ * @param {string} [pluginId=PLUGIN_ID]
+ * @returns {boolean}
+ */
 function isPluginEnabled(configJsonPath, pluginId = PLUGIN_ID) {
   const target = configJsonPath || resolveHostPaths(process.env).CONFIG_JSON_PATH;
   const effectivePluginId = pluginId || PLUGIN_ID;
@@ -502,6 +522,13 @@ function isPluginEnabled(configJsonPath, pluginId = PLUGIN_ID) {
   }
 }
 
+/**
+ * Reads and validates `ko_translator_settings.json` with fail-closed strict mode support.
+ *
+ * @param {Partial<import('./paths').HostPathMap> | null} [pathOverrides=null]
+ * @param {{ strict?: boolean }} [options]
+ * @returns {TranslatorSettings}
+ */
 function readTranslatorSettings(pathOverrides = null, { strict = false } = {}) {
   const p = { ...resolveHostPaths(process.env), ...(pathOverrides || {}) };
   try {
@@ -562,6 +589,14 @@ function readTranslatorSettings(pathOverrides = null, { strict = false } = {}) {
   }
 }
 
+/**
+ * Atomically merges and persists a validated settings patch under an exclusive file lock.
+ *
+ * @param {Record<string, unknown>} patch
+ * @param {Partial<import('./paths').HostPathMap> | null} [pathOverrides=null]
+ * @param {{ allowCorruptedRecovery?: boolean }} [options]
+ * @returns {TranslatorSettings}
+ */
 function saveTranslatorSettings(patch, pathOverrides = null, { allowCorruptedRecovery = false } = {}) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new Error('INVALID_SETTINGS_PATCH');
@@ -632,6 +667,12 @@ function saveTranslatorSettings(patch, pathOverrides = null, { allowCorruptedRec
   }
 }
 
+/**
+ * Removes `ko_translator_settings.json` under an exclusive file lock if present.
+ *
+ * @param {Partial<import('./paths').HostPathMap> | null} [pathOverrides=null]
+ * @returns {boolean}
+ */
 function removeTranslatorSettings(pathOverrides = null) {
   const p = { ...resolveHostPaths(process.env), ...(pathOverrides || {}) };
   inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');

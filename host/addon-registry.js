@@ -34,6 +34,10 @@ const WINDOWS_DOS_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 const RESERVED_SETTINGS_FILES = new Set([
   'trust-policy.json',
+  'trusted-sources.json',
+  'plugin-sources.json',
+  'update-state.json',
+  'remote-bridge.json',
   'remote-preferences.json',
   'host-preferences.json',
   'secrets-vault.json',
@@ -47,6 +51,20 @@ const RESERVED_SETTINGS_FILES = new Set([
 const SEMVER_RE =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
+/**
+ * @typedef {object} ManifestValidationResult
+ * @property {boolean} ok
+ * @property {string} [reason]
+ * @property {string} [pluginId]
+ * @property {{ rendererScript: string | null }} [resolvedEntries]
+ */
+
+/**
+ * Parses a strict SemVer 2.0.0 string into major, minor, patch, and optional prerelease identifiers.
+ *
+ * @param {string} ver
+ * @returns {{ major: number, minor: number, patch: number, prerelease: string[] | null } | null}
+ */
 function parseSemver(ver) {
   if (typeof ver !== 'string') return null;
   const trimmed = ver.trim();
@@ -59,6 +77,13 @@ function parseSemver(ver) {
   return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), prerelease };
 }
 
+/**
+ * Compares two SemVer 2.0.0 strings (`<0`, `0`, `>0`, or `null` when either input is invalid).
+ *
+ * @param {string} a
+ * @param {string} b
+ * @returns {number | null}
+ */
 function compareSemver(a, b) {
   const pa = parseSemver(a);
   const pb = parseSemver(b);
@@ -96,6 +121,25 @@ function isDirectChildOfDir(dirPath, candidatePath) {
   return Boolean(rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep));
 }
 
+const WINDOWS_RESERVED_ENTRY_BASE_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
+function trimRightDotsAndSpaces(raw) {
+  let end = raw.length;
+  while (end > 0 && (raw[end - 1] === '.' || raw[end - 1] === ' ')) end -= 1;
+  return end === raw.length ? raw : raw.slice(0, end);
+}
+
+function hasDisallowedEntrySegmentOrColon(relScript) {
+  if (relScript.includes(':')) return true;
+  for (const rawSeg of relScript.split(/[\\/]+/)) {
+    const clean = trimRightDotsAndSpaces(rawSeg);
+    const dotPos = clean.indexOf('.');
+    const base = trimRightDotsAndSpaces(dotPos === -1 ? clean : clean.slice(0, dotPos));
+    if (WINDOWS_RESERVED_ENTRY_BASE_RE.test(base)) return true;
+  }
+  return false;
+}
+
 function validateRelScriptSyntax(relScript) {
   if (typeof relScript !== 'string' || !relScript.trim()) {
     return { ok: false, reason: 'ERR_EMPTY_ENTRY_SCRIPT' };
@@ -103,7 +147,9 @@ function validateRelScriptSyntax(relScript) {
   const trimmed = relScript.trim();
   const unsafePrefix =
     path.isAbsolute(relScript) ||
-    /^[A-Za-z]:/.test(relScript) ||
+    relScript.startsWith('/') ||
+    relScript.startsWith('\\') ||
+    hasDisallowedEntrySegmentOrColon(relScript) ||
     /^[\\/]{2}/.test(relScript) ||
     /^[\\/]{2}/.test(trimmed) ||
     path.win32.normalize(trimmed).startsWith('\\\\') ||
@@ -246,6 +292,14 @@ function validateUpdateMetadata(update) {
   return { ok: true };
 }
 
+/**
+ * Validates an `AddonManifest.v3` or `AddonManifest.v2` object against security, confinement, and compatibility invariants.
+ *
+ * @param {Record<string, unknown>} manifest
+ * @param {string | null} pluginsRootDir
+ * @param {{ expectedHostProfileId?: string | null, compatibleHostProfiles?: string[] | null, hostVersion?: string | null, checkFilesExist?: boolean }} [options]
+ * @returns {ManifestValidationResult}
+ */
 function validateAddonManifestContract(
   manifest,
   pluginsRootDir,
@@ -509,6 +563,13 @@ function readInstalledAddonHostVersion(loaderScriptPath) {
   return null;
 }
 
+/**
+ * Registers the validated source addon manifest into `<appDir>/addons.d/<pluginId>.json` under an exclusive lock.
+ *
+ * @param {Partial<import('./paths').HostPathMap> | null} [pathOverrides=null]
+ * @param {import('./profiles/antigravity').AntigravityHostProfile} [profile=ANTIGRAVITY_HOST_PROFILE]
+ * @returns {{ ok: boolean, reason?: string, manifestPath?: string, manifest: Record<string, unknown>, manifestValidation?: ManifestValidationResult }}
+ */
 function registerAddonManifest(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROFILE) {
   const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
@@ -541,6 +602,13 @@ function registerAddonManifest(pathOverrides = null, profile = ANTIGRAVITY_HOST_
   }
 }
 
+/**
+ * Unregisters this plugin's manifest from `<appDir>/addons.d/` without touching shared host files.
+ *
+ * @param {Partial<import('./paths').HostPathMap> | null} [pathOverrides=null]
+ * @param {import('./profiles/antigravity').AntigravityHostProfile} [profile=ANTIGRAVITY_HOST_PROFILE]
+ * @returns {boolean}
+ */
 function unregisterAddonManifest(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROFILE) {
   const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
