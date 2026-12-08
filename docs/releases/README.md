@@ -8,6 +8,7 @@
 
 | 버전 | 릴리즈 날짜 | 문서 |
 | --- | --- | --- |
+| `v5.0.0` | 2026-12-08 | [RELEASE_NOTES_v5.0.0.md](RELEASE_NOTES_v5.0.0.md) |
 | `v4.0.0` | 2026-12-07 | [RELEASE_NOTES_v4.0.0.md](RELEASE_NOTES_v4.0.0.md) |
 | `v3.10.8` | 2026-12-07 | [RELEASE_NOTES_v3.10.8.md](RELEASE_NOTES_v3.10.8.md) |
 | `v3.10.7` | 2026-12-06 | [RELEASE_NOTES_v3.10.7.md](RELEASE_NOTES_v3.10.7.md) |

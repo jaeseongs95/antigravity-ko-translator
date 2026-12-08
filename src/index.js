@@ -3,8 +3,8 @@
 /**
  * Clean-Slate Composition Root for Antigravity Desktop & Remote Web Korean Thought & UI Translator (AddonManifest.v3).
  *
- * Security Invariant (World 998 & Remote Web Isolation):
- * - When executed inside Extenra (`AddonContextV3` / `addonHost` capability handle present),
+ * Security Invariant (World 998 & Remote Web Isolation — Extenra v5.0.0+):
+ * - When executed inside Extenra (`AddonContextV3` present),
  *   the runtime instance is strictly closure-scoped: ZERO mutable globals (`window.__agyKoTranslator`
  *   / `window.__agyCreateKoTranslator`) are exposed on shared World 998 `window`, and settings come
  *   exclusively from `settingsBridge` / `ctx.storage`.
@@ -30,7 +30,7 @@ const {
 const { createDefaultProviderBundle } = require('./adapters/translators/default-providers');
 const { createUserscriptFetch } = require('./adapters/translators/gm-fetch');
 
-const PLUGIN_VERSION = '4.0.0';
+const PLUGIN_VERSION = '5.0.0';
 
 /**
  * Creates an Antigravity Korean translator runtime wired with host capability adapters and default providers.

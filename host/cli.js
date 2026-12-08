@@ -4,7 +4,7 @@
  * Explicit, Zero-Daemon Addon CLI for `ko-thought-translator` (AddonManifest.v3).
  *
  * Zero `app.asar` mutation: `app.asar` install/rollback belongs solely to
- * Extenra (`>= v4.0.0`). This CLI manages ONLY this plugin's
+ * Extenra (`>= v5.0.0`). This CLI manages ONLY this plugin's
  * manifest registration in `<appDir>/addons.d/ko-thought-translator.json` and isolated settings.
  *
  * Commands:
@@ -12,9 +12,11 @@
  *   --install    Register `addons.d/ko-thought-translator.json` (AddonManifest.v3) and initialize missing settings
  *   --uninstall  Unregister manifest & clean `ko_translator_settings.json`
  *   --rollback   Unregister this plugin's manifest & settings (delegates `app.asar` rollback to Extenra addon-host)
+ *   --help, -h   Print CLI usage summary and exit 0
  */
 
-const { assertSupportedNodeVersion } = require('./node-version-guard');
+const { assertSupportedNodeVersion, assertCliMainNodeVersion } = require('./node-version-guard');
+if (require.main === module) assertCliMainNodeVersion('[ko-thought-translator]');
 const { resolveHostPaths } = require('./paths');
 const { ANTIGRAVITY_HOST_PROFILE } = require('./profiles/antigravity');
 const {
@@ -34,10 +36,16 @@ const {
   unregisterAddonManifest,
 } = require('./addon-registry');
 
-const PKG_VERSION = require('../package.json').version || '4.0.0';
-const MIN_REQUIRED_HOST_VERSION = '4.0.0';
+let cachedPkgVersion = null;
+function getPkgVersion() {
+  if (!cachedPkgVersion) {
+    cachedPkgVersion = require('../package.json').version || '5.0.0';
+  }
+  return cachedPkgVersion;
+}
+const MIN_REQUIRED_HOST_VERSION = '5.0.0';
 const HOST_INSTALL_HINT =
-  'Install/upgrade Extenra (>= v4.0.0) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
+  'Install/upgrade Extenra (>= v5.0.0) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
 const TRUST_APPROVE_HINT =
   'Run `addon-host trust approve ko-thought-translator` after installing/updating real copied files in `~/.gemini/config/plugins/ko-thought-translator/`.';
 
@@ -52,7 +60,7 @@ function evaluateHostCompatibility(loaderScriptPath, minVersion = MIN_REQUIRED_H
 /**
  * @typedef {object} HostStatusReport
  * @property {string} version
- * @property {'AddonManifest.v2' | 'AddonManifest.v3'} manifestSchema
+ * @property {'AddonManifest.v3'} manifestSchema
  * @property {string} patchMarker
  * @property {boolean} pluginEnabled
  * @property {boolean} manifestRegistered
@@ -105,8 +113,8 @@ function buildStatusReport(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROF
     settingsError = err && err.message ? err.message : 'SETTINGS_FILE_CORRUPTED';
   }
   return {
-    version: PKG_VERSION,
-    manifestSchema: manifest && manifest.schemaVersion === 2 ? 'AddonManifest.v2' : 'AddonManifest.v3',
+    version: getPkgVersion(),
+    manifestSchema: 'AddonManifest.v3',
     patchMarker: activeProfile.patchMarker,
     pluginEnabled: isPluginEnabled(p.CONFIG_JSON_PATH, activeProfile.pluginId),
     manifestRegistered: Boolean(manifestValidation.ok),
@@ -165,8 +173,11 @@ function runInstallCommand(p, activeProfile) {
   return out;
 }
 
+const CLI_USAGE =
+  'Usage: node ./scripts/ensure_ko_thought_patch.js [--status|--install|--uninstall|--rollback|--help]\n';
+
 /**
- * Executes an explicit plugin lifecycle CLI command (`--status`, `--install`, `--uninstall`, `--rollback`)
+ * Executes an explicit plugin lifecycle CLI command (`--status`, `--install`, `--uninstall`, `--rollback`, `--help`, `-h`)
  * after asserting the Node.js `>= 24.0.0` runtime requirement.
  *
  * @param {string[]} [argv=process.argv.slice(2)]
@@ -182,6 +193,10 @@ async function runCli(
   options = {}
 ) {
   assertSupportedNodeVersion(options ? options.nodeVersion : undefined);
+  if (argv.includes('--help') || argv.includes('-h')) {
+    process.stdout.write(CLI_USAGE);
+    return { status: 'HELP', usage: CLI_USAGE };
+  }
   const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
 
@@ -217,6 +232,13 @@ async function runCli(
   }
 
   throw new Error(`Unsupported CLI arguments: ${argv.join(' ')}`);
+}
+
+if (require.main === module) {
+  runCli(process.argv.slice(2)).catch((err) => {
+    process.stderr.write(`[ko-thought-translator] error: ${err && err.message ? err.message : String(err)}\n`);
+    process.exitCode = 1;
+  });
 }
 
 module.exports = {

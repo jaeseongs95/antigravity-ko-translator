@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Deterministic Release Packager for `antigravity-ko-translator` (Extenra v4.0.0+ Trusted Auto-Update).
+ * Deterministic Release Packager for `antigravity-ko-translator` (Extenra v5.0.0+ Trusted Auto-Update).
  *
  * Produces all GitHub Release assets ready for Extenra strict trusted-asset verification:
  *   1. `antigravity-ko-translator-v<version>.tar.gz` — deterministic POSIX USTAR archive
@@ -13,6 +13,9 @@
  *   3. `SHA256SUMS.txt` — canonical lowercase SHA-256 manifest matching every generated release asset.
  */
 
+const { assertSupportedNodeVersion, assertCliMainNodeVersion } = require('../host/node-version-guard');
+if (require.main === module) assertCliMainNodeVersion('[pack-release]');
+
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -20,7 +23,6 @@ const crypto = require('node:crypto');
 
 const { buildBundle } = require('./build');
 const { buildUserscript, DEFAULT_UPDATE_BASE_URL } = require('./build-userscript');
-const { assertSupportedNodeVersion } = require('../host/node-version-guard');
 const { validateAddonManifestContract } = require('../host/addon-registry');
 const {
   WINDOWS_RESERVED_NAME_RE,
@@ -109,6 +111,34 @@ function compareLex(a, b) {
   return 0;
 }
 
+function assertNoArchivePathCollisions(entries) {
+  const seenLower = new Set();
+  const dirPrefixes = new Set();
+  const normalized = [];
+
+  for (const ent of entries) {
+    const cleanName = assertSafeRelativeEntryPath(ent && ent.name);
+    const lower = cleanName.toLowerCase();
+    if (seenLower.has(lower)) {
+      throw new Error(`ERR_RELEASE_PATH_COLLISION:${cleanName}`);
+    }
+    seenLower.add(lower);
+    normalized.push({ cleanName, lower });
+
+    let slashIdx = lower.indexOf('/');
+    while (slashIdx !== -1) {
+      dirPrefixes.add(lower.slice(0, slashIdx));
+      slashIdx = lower.indexOf('/', slashIdx + 1);
+    }
+  }
+
+  for (const item of normalized) {
+    if (dirPrefixes.has(item.lower)) {
+      throw new Error(`ERR_RELEASE_PATH_COLLISION:${item.cleanName}`);
+    }
+  }
+}
+
 /**
  * Builds a cross-OS deterministic POSIX USTAR `.tar.gz` buffer with pinned GZIP MTIME and OS header bytes.
  *
@@ -116,8 +146,13 @@ function compareLex(a, b) {
  * @returns {Buffer}
  */
 function buildDeterministicTarGz(entries) {
+  assertNoArchivePathCollisions(entries);
   const chunks = [];
-  const sorted = entries.toSorted((a, b) => compareLex(a.name, b.name));
+  const normalized = entries.map((ent) => ({
+    name: assertSafeRelativeEntryPath(ent.name),
+    content: ent.content,
+  }));
+  const sorted = normalized.toSorted((a, b) => compareLex(a.name, b.name));
   for (const ent of sorted) {
     const data = ent.content
       ? Buffer.isBuffer(ent.content)
@@ -153,6 +188,30 @@ function normalizePackagedFileContent(buf) {
   return Buffer.from(text.replace(/\r\n/g, '\n'), 'utf8');
 }
 
+function walkReleaseDirectory(baseRoot, curDir, rootPrefix, out) {
+  const names = fs.readdirSync(curDir).toSorted(compareLex);
+  for (const name of names) {
+    const full = path.join(curDir, name);
+    const st = lstatNoFollow(full);
+    if (!st) continue;
+    if (st.isSymbolicLink()) {
+      throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${full}`);
+    }
+    if (st.isDirectory()) {
+      walkReleaseDirectory(baseRoot, full, rootPrefix, out);
+    } else if (st.isFile()) {
+      if (typeof st.nlink === 'number' && st.nlink > 1) {
+        throw new Error(`ERR_RELEASE_HARDLINK_FORBIDDEN:${full}`);
+      }
+      const rel = assertSafeRelativeEntryPath(path.relative(baseRoot, full));
+      out.push({
+        name: `${rootPrefix}/${rel}`,
+        content: normalizePackagedFileContent(fs.readFileSync(full)),
+      });
+    }
+  }
+}
+
 function collectDirectoryEntries(baseRoot, relDir, rootPrefix, out) {
   const startDir = path.join(baseRoot, relDir);
   const startStat = lstatNoFollow(startDir);
@@ -165,27 +224,7 @@ function collectDirectoryEntries(baseRoot, relDir, rootPrefix, out) {
   if (!startStat.isDirectory()) {
     throw new Error(`ERR_RELEASE_NON_DIRECTORY:${startDir}`);
   }
-  function walk(curDir) {
-    const names = fs.readdirSync(curDir).toSorted(compareLex);
-    for (const name of names) {
-      const full = path.join(curDir, name);
-      const st = lstatNoFollow(full);
-      if (!st) continue;
-      if (st.isSymbolicLink()) {
-        throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${full}`);
-      }
-      if (st.isDirectory()) {
-        walk(full);
-      } else if (st.isFile()) {
-        const rel = assertSafeRelativeEntryPath(path.relative(baseRoot, full));
-        out.push({
-          name: `${rootPrefix}/${rel}`,
-          content: normalizePackagedFileContent(fs.readFileSync(full)),
-        });
-      }
-    }
-  }
-  walk(startDir);
+  walkReleaseDirectory(baseRoot, startDir, rootPrefix, out);
 }
 
 function collectReleaseEntries(repoRoot, rootPrefix) {
@@ -194,7 +233,9 @@ function collectReleaseEntries(repoRoot, rootPrefix) {
     const rel = assertSafeRelativeEntryPath(fileName);
     entries.push({
       name: `${rootPrefix}/${rel}`,
-      content: normalizePackagedFileContent(readRegularFileNoSymlink(path.join(repoRoot, fileName))),
+      content: normalizePackagedFileContent(
+        readRegularFileNoSymlink(path.join(repoRoot, fileName), { rejectHardlinks: true })
+      ),
     });
   }
   const distDir = path.join(repoRoot, 'dist');
@@ -210,11 +251,14 @@ function collectReleaseEntries(repoRoot, rootPrefix) {
   }
   entries.push({
     name: `${rootPrefix}/dist/renderer.js`,
-    content: normalizePackagedFileContent(readRegularFileNoSymlink(path.join(distDir, 'renderer.js'))),
+    content: normalizePackagedFileContent(
+      readRegularFileNoSymlink(path.join(distDir, 'renderer.js'), { rejectHardlinks: true })
+    ),
   });
   for (const relDir of STATIC_DIRS) {
     collectDirectoryEntries(repoRoot, relDir, rootPrefix, entries);
   }
+  assertNoArchivePathCollisions(entries);
   return entries;
 }
 
@@ -252,8 +296,12 @@ function packRelease({
     buildBundle({ checkOnly: true, nodeVersion });
   }
 
-  const pkg = JSON.parse(readRegularFileNoSymlink(path.join(resolvedRoot, 'package.json')).toString('utf8'));
-  const manifest = JSON.parse(readRegularFileNoSymlink(path.join(resolvedRoot, 'addon-manifest.v3.json')).toString('utf8'));
+  const pkg = JSON.parse(
+    readRegularFileNoSymlink(path.join(resolvedRoot, 'package.json'), { rejectHardlinks: true }).toString('utf8')
+  );
+  const manifest = JSON.parse(
+    readRegularFileNoSymlink(path.join(resolvedRoot, 'addon-manifest.v3.json'), { rejectHardlinks: true }).toString('utf8')
+  );
   const version = String(pkg.version || '').trim();
   if (!version || manifest.version !== version) {
     throw new Error(`ERR_RELEASE_VERSION_MISMATCH:${version}!=${manifest.version}`);
@@ -284,7 +332,7 @@ function packRelease({
       nodeVersion,
     });
     for (const p of [userscriptResult.userscriptPath, userscriptResult.metaPath]) {
-      const buf = readRegularFileNoSymlink(p);
+      const buf = readRegularFileNoSymlink(p, { rejectHardlinks: true });
       assets.push({
         fileName: path.basename(p),
         filePath: p,
@@ -362,6 +410,7 @@ module.exports = {
   STATIC_DIRS,
   sha256Hex,
   assertSafeRelativeEntryPath,
+  assertNoArchivePathCollisions,
   buildDeterministicTarGz,
   collectReleaseEntries,
   formatSha256Sums,

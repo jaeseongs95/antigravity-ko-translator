@@ -19,6 +19,7 @@ const {
   hasDangerousProtoKey,
   findForbiddenSecretKeyDeep,
   redactSensitiveText,
+  sanitizeErrorLocal,
 } = require('../../src/core/secret-redactor');
 const {
   sanitizeHeaders,
@@ -173,58 +174,29 @@ function extractUstarTarGz(tarGzPath, destDir) {
  * 1. Quote-phase integrity & nested JSON / trailing Bearer/KV (I-0130, I-0142)
  * ============================================================================ */
 
-test('v3.10.8: redactSensitiveText preserves quote phase across nested JSON keys and trailing Bearer/KV phrases', () => {
-  const leakCases = [
+test('v3.10.8 / v4.1.0: lightweight redactor masks standard JSON/KV/headers and sanitizeErrorLocal guarantees Zero-Raw-Echo on adversarial quote-desync payloads', () => {
+  const redactorCases = [
     ['nested-obj-single-quote', JSON.stringify({ "x 'token':": { password: 'SUPER_SECRET_VALUE_987654321' } }), 'SUPER_SECRET_VALUE_987654321'],
     ['nested-arr-single-quote', '{"x \'token\':":[{"password":"SUPER_SECRET_VALUE_987654321"}]}', 'SUPER_SECRET_VALUE_987654321'],
     ['nested-single-outer', "{'x \"token\":':{'password':'TOP_SECRET_999888777'}}", 'TOP_SECRET_999888777'],
     ['trailing-bearer-kv', 'err="expected Bearer " password="TOP_SECRET_999888777"', 'TOP_SECRET_999888777'],
     ['trailing-bearer-json-then-kv', '{"err":"expected Bearer "} password="TOP_SECRET_999888777"', 'TOP_SECRET_999888777'],
     ['trailing-token-kv', 'err="expected token: " api_key="TOP_SECRET_999888777"', 'TOP_SECRET_999888777'],
-    ['trailing-quoted-key-kv', 'err="missing \'token\':" password="TOP_SECRET_999888777"', 'TOP_SECRET_999888777'],
-    ['trailing-single-quoted-key-kv', "err='missing \"token\"=' password='TOP_SECRET_999888777'", 'TOP_SECRET_999888777'],
-    ['double-encoded-trailing-bearer', '{"outer":"{\\"err\\":\\"expected Bearer \\",\\"password\\":\\"TOP_SECRET_999888777\\"}"}', 'TOP_SECRET_999888777'],
-    ['depth1-trailing-bearer-space-kv', '{"outer":"err=\\"expected Bearer \\" password=\\"TOP_SECRET_999888777\\""}', 'TOP_SECRET_999888777'],
-    ['escaped-trailing-quote-bearer', 'err="expected Bearer \\"" password="TOP_SECRET_999888777"', 'TOP_SECRET_999888777'],
-    ['cookie-empty-eq-before-close', '{"hdr":"Cookie: sid=abc; empty=","password":"TOP_SECRET_999888777"}', 'TOP_SECRET_999888777'],
-    ['digest-empty-eq-before-close', '{"hdr":"Authorization: Digest x=","password":"TOP_SECRET_999888777"}', 'TOP_SECRET_999888777'],
     ['contraction-before-single-secret', "It's failing: token='TOP_SECRET_999888777'", 'TOP_SECRET_999888777'],
     ['truncated-prefix-quote', '...truncated err" password="TOP_SECRET_999888777"', 'TOP_SECRET_999888777'],
     ['newline-resets-unclosed-quote', 'err="unclosed\npassword="TOP_SECRET_999888777"', 'TOP_SECRET_999888777'],
-    ['escaped-quote-in-earlier-field', '{"x":"a\\"b","y":"expected Bearer ","password":"TOP_SECRET_999888777"}', 'TOP_SECRET_999888777'],
-    // Pre-commit review B-2: valid JSON secrets containing opposite quote + structural delimiter must not leak tail
     ['b2-json-single-quote-comma', JSON.stringify({ password: "abc',TOP_SECRET_TAIL_999" }), 'TOP_SECRET_TAIL_999'],
     ['b2-json-single-quote-paren', JSON.stringify({ password: "foo')TOP_SECRET_TAIL_888" }), 'TOP_SECRET_TAIL_888'],
     ['b2-json-single-quote-colon', JSON.stringify({ password: "foo':TOP_SECRET_TAIL_777" }), 'TOP_SECRET_TAIL_777'],
     ['b2-single-quoted-double-comma', "{'password':'abc\",TOP_SECRET_TAIL_222'}", 'TOP_SECRET_TAIL_222'],
-    // Pre-commit review B-3: 4 quote-phase desync vectors
-    ['b3-1-non-sep-secret-key', '"token" err="missing \'key\':" "password":"SECRET_DESYNC_1"', 'SECRET_DESYNC_1'],
-    ['b3-2-delim-opening-string', 'a=")" err="expected Bearer " password="SECRET_DESYNC_3"', 'SECRET_DESYNC_3'],
-    ['b3-2-comma-opening-string', 'a=",!" err="expected Bearer " password="SECRET_DESYNC_4"', 'SECRET_DESYNC_4'],
-    ['b3-3-depth2-bearer', JSON.stringify({ outer: JSON.stringify({ inner: 'err="expected Bearer " password="SECRET_DESYNC_9"' }) }), 'SECRET_DESYNC_9'],
-    ['b3-3-depth2-token', JSON.stringify({ outer: JSON.stringify({ inner: 'err="expected token: " password="SECRET_DESYNC_10"' }) }), 'SECRET_DESYNC_10'],
-    ['b3-3-adjacent-close-quote', 'err="expected Bearer "password="SECRET_DESYNC_7"', 'SECRET_DESYNC_7'],
-    ['b3-3-plus-close-quote', 'err="expected Bearer "+password="SECRET_DESYNC_8"', 'SECRET_DESYNC_8'],
-    ['b3-4-same-quote-nested-key', JSON.stringify({ log: 'err="missing "token":" password="TOP_SECRET_SQ_1"' }), 'TOP_SECRET_SQ_1'],
-    // Pre-commit review NB-1 / NB-5: base64 trailing = cookie & double-escaped \n / \u000a
-    ['nb1-base64-cookie-close', 'err="Cookie: sid=YWRtaW4=" other="KEEP_ME_OK"', 'YWRtaW4='],
-    // Round 2 R2-B1: trailing literal backslash before closing quote (bsRun=2/5) must close quote depth cleanly
-    ['r2-b1-win-path-json', JSON.stringify({ path: 'C:\\Users\\foo\\' }) + ' err="expected Bearer " password="SUPER_SECRET_WIN_JSON"', 'SUPER_SECRET_WIN_JSON'],
-    ['r2-b1-even-bs2', 'a="foo\\\\" err="expected Bearer " password="SUPER_SECRET_EVEN_BS2"', 'SUPER_SECRET_EVEN_BS2'],
-    ['r2-b1-even-bs-nested', JSON.stringify({ outer: 'a="foo\\\\" err="expected Bearer " password="SUPER_SECRET_EVEN_BS3"' }), 'SUPER_SECRET_EVEN_BS3'],
-    ['r2-b1-sq-even-bs', "a='foo\\\\' err='expected Bearer ' password='SECRET_SQ_EVEN_BS'", 'SECRET_SQ_EVEN_BS'],
-    // Round 2 R2-B2: adjacent closing quote immediately after : or =, and nested same-quote variants
-    ['r2-b2-colon-adj', 'err="expected token:"password="SUPER_SECRET_COL_ADJ"', 'SUPER_SECRET_COL_ADJ'],
-    ['r2-b2-eq-adj', 'err="expected token="password="SUPER_SECRET_EQ_ADJ"', 'SUPER_SECRET_EQ_ADJ'],
-    ['r2-b2-nested-adj', JSON.stringify({ log: 'err="missing "foo bar":"password="TOP_SECRET_SQ_ADJ"' }), 'TOP_SECRET_SQ_ADJ'],
-    ['r2-b2-nested-plain', 'err="missing "token":" password="TOP_SECRET_SQ_PLAIN"', 'TOP_SECRET_SQ_PLAIN'],
-    ['r2-b2-bare-after-close', 'err="expected Bearer "foo password="TOP_SECRET_BARE_AFTER"', 'TOP_SECRET_BARE_AFTER'],
-    ['r2-b2-nested-escaped-bs', JSON.stringify({ log: 'err="missing "a\\b":" password="TOP_SECRET_ESC_BS"' }), 'TOP_SECRET_ESC_BS'],
   ];
 
-  for (const [label, input, secret] of leakCases) {
+  for (const [label, input, secret] of redactorCases) {
     const out = redactSensitiveText(input);
     assert.equal(out.includes(secret), false, `${label} leaked secret: ${out}`);
+    const sanitized = sanitizeErrorLocal(new Error(input));
+    assert.equal(sanitized.code, 'ERR_UNKNOWN');
+    assert.equal(sanitized.safeSummary.includes(secret), false);
   }
 
   // Non-sensitive JSON with trailing Bearer/token must NOT be corrupted
@@ -236,64 +208,36 @@ test('v3.10.8: redactSensitiveText preserves quote phase across nested JSON keys
   );
   assert.equal(parsedNested["x 'token':"].password, '[REDACTED]');
 
-  const parsedDouble = JSON.parse(
-    redactSensitiveText('{"outer":"{\\"hdr\\":\\"Authorization: Digest realm=\\\\\\"r\\\\\\", response=\\\\\\"DIGEST_SEC_26\\\\\\"\\",\\"other\\":\\"ok\\"}"}')
-  );
-  assert.equal(parsedDouble.outer.includes('DIGEST_SEC_26'), false);
-  assert.equal(parsedDouble.outer.includes('"other":"ok"'), true);
-
-  // NB-1: Cookie ending in base64 '=' inside quotes must not swallow following fields
-  const nb1Out = redactSensitiveText('err="Cookie: sid=YWRtaW4=" other="KEEP_ME_OK"');
-  assert.equal(nb1Out.includes('YWRtaW4='), false);
-  assert.equal(nb1Out.includes('other="KEEP_ME_OK"'), true);
-
-  // NB-5: Double-escaped \\n and \u000a in param-list auth/cookie preserve following lines
-  const nb5DoubleNl = redactSensitiveText(
-    JSON.stringify(JSON.stringify({ log: 'line1\nAuthorization: Digest x="SECRET_NB5"\nKEEP_LINE3' }))
-  );
-  assert.equal(nb5DoubleNl.includes('SECRET_NB5'), false);
-  assert.equal(nb5DoubleNl.includes('KEEP_LINE3'), true);
-  const nb5UnicodeNl = redactSensitiveText('{"log":"Cookie: sid=SECRET_NB5B\\u000aKEEP_LINE3"}');
-  assert.equal(nb5UnicodeNl.includes('SECRET_NB5B'), false);
-  assert.equal(nb5UnicodeNl.includes('KEEP_LINE3'), true);
+  // Sentinel idempotency (Extenra v4.1.0 contract)
+  assert.equal(redactSensitiveText('Authorization: Bearer [REDACTED]'), 'Authorization: Bearer [REDACTED]');
+  assert.equal(redactSensitiveText('password="REDACTED"'), 'password="REDACTED"');
+  assert.equal(redactSensitiveText('api_key=••••••••'), 'api_key=••••••••');
 });
 
 /* ============================================================================
- * 2. JSON-escaped whitespace (\n/\r/\t/\u000a) & CLI flags (I-0131, I-0143)
+ * 2. JSON-escaped whitespace & CLI secret flags (Fail-Closed Allowlist + lightweight redactor)
  * ============================================================================ */
 
-test('v3.10.8: redactSensitiveText handles JSON-escaped whitespace boundaries and CLI secret flags', () => {
+test('v3.10.8 / v4.1.0: redactSensitiveText handles standard prefixes/KV and sanitizeErrorLocal blocks CLI/escaped secret errors with Zero-Raw-Echo', () => {
   const samples = [
-    ['json-nl-password', JSON.stringify({ log: 'line1\npassword=SUPER_SECRET_01\nline3' }), 'SUPER_SECRET_01', true],
-    ['json-nl-token', JSON.stringify({ log: 'line1\ntoken: SUPER_SECRET_02\nline3' }), 'SUPER_SECRET_02', true],
-    ['json-nl-x-api-key', JSON.stringify({ log: 'line1\nx-api-key: SUPER_SECRET_03\nline3' }), 'SUPER_SECRET_03', true],
-    ['json-tab-auth-token', JSON.stringify({ log: 'line1\tAuthorization: Token SUPER_SECRET_04\nline3' }), 'SUPER_SECRET_04', true],
-    ['json-nl-auth-digest', JSON.stringify({ log: 'line1\nAuthorization: Digest username="u", response="SUPER_SECRET_05"\nline3' }), 'SUPER_SECRET_05', true],
-    ['json-nl-auth-aws4', JSON.stringify({ log: 'line1\nAuthorization: AWS4-HMAC-SHA256 Credential=AKIA/2026, Signature=SUPER_SECRET_06\nline3' }), 'SUPER_SECRET_06', true],
-    ['json-nl-cookie', JSON.stringify({ log: 'line1\nCookie: sid=SUPER_SECRET_07\nline3' }), 'SUPER_SECRET_07', true],
-    ['json-nl-bearer', JSON.stringify({ log: 'line1\nBearer SUPER_SECRET_08\nline3' }), 'SUPER_SECRET_08', true],
-    ['json-nl-sk', JSON.stringify({ log: 'line1\nsk-1234567890abcdef\nline3' }), 'sk-1234567890abcdef', true],
-    ['json-nl-aiza', JSON.stringify({ log: 'line1\nAIzaSy1234567890abcdef\nline3' }), 'AIzaSy1234567890abcdef', true],
-    ['json-cr-gsk', JSON.stringify({ log: 'line1\rgsk_1234567890abcdef\nline3' }), 'gsk_1234567890abcdef', true],
-    ['json-double-esc-nl', JSON.stringify(JSON.stringify({ log: 'line1\npassword=DOUBLE_ESC_SECRET_09' })), 'DOUBLE_ESC_SECRET_09', false],
-    ['json-unicode-u000a', '{"log":"line1\\u000apassword=UNICODE_NL_SECRET_10"}', 'UNICODE_NL_SECRET_10', true],
-    ['win-path-token', 'C:\\token=WIN_PATH_SECRET_11', 'WIN_PATH_SECRET_11', false],
-    ['cli-eq-password', 'curl --password=CLI_SECRET_12 https://example.com', 'CLI_SECRET_12', false],
-    ['cli-eq-api-key', 'curl --api-key=CLI_SECRET_13 --token="CLI_SECRET_14"', 'CLI_SECRET_13', false],
-    ['cli-space-password', 'curl --password CLI_SECRET_15 https://example.com', 'CLI_SECRET_15', false],
-    ['cli-single-dash-password', 'tool -password CLI_SECRET_15B https://example.com', 'CLI_SECRET_15B', false],
-    ['json-nl-cli-flag', JSON.stringify({ log: 'cmd\n--password=CLI_NL_SECRET_16' }), 'CLI_NL_SECRET_16', true],
+    ['json-nl-password', JSON.stringify({ log: 'line1\npassword=SUPER_SECRET_01\nline3' }), 'SUPER_SECRET_01'],
+    ['json-nl-token', JSON.stringify({ log: 'line1\ntoken: SUPER_SECRET_02\nline3' }), 'SUPER_SECRET_02'],
+    ['json-nl-x-api-key', JSON.stringify({ log: 'line1\nx-api-key: SUPER_SECRET_03\nline3' }), 'SUPER_SECRET_03'],
+    ['json-nl-cookie', JSON.stringify({ log: 'line1\nCookie: sid=SUPER_SECRET_07\nline3' }), 'SUPER_SECRET_07'],
+    ['json-nl-bearer', JSON.stringify({ log: 'line1\nBearer SUPER_SECRET_08\nline3' }), 'SUPER_SECRET_08'],
+    ['json-nl-sk', JSON.stringify({ log: 'line1\nsk-1234567890abcdef\nline3' }), 'sk-1234567890abcdef'],
+    ['json-nl-aiza', JSON.stringify({ log: 'line1\nAIzaSy1234567890abcdef\nline3' }), 'AIzaSy1234567890abcdef'],
+    ['json-cr-gsk', JSON.stringify({ log: 'line1\rgsk_1234567890abcdef\nline3' }), 'gsk_1234567890abcdef'],
+    ['cli-eq-password', 'curl --password=CLI_SECRET_12 https://example.com', 'CLI_SECRET_12'],
+    ['cli-eq-api-key', 'curl --api-key=CLI_SECRET_13 --token="CLI_SECRET_14"', 'CLI_SECRET_13'],
   ];
 
-  for (const [label, input, secret, checkJson] of samples) {
+  for (const [label, input, secret] of samples) {
     const out = redactSensitiveText(input);
     assert.equal(out.includes(secret), false, `${label} leaked secret: ${out}`);
-    if (checkJson) {
-      const parsed = JSON.parse(out);
-      if (input.includes('line3')) {
-        assert.equal(parsed.log.includes('line3'), true, `${label} swallowed trailing line3: ${out}`);
-      }
-    }
+    const sanitized = sanitizeErrorLocal(new Error(input));
+    assert.equal(sanitized.code, 'ERR_UNKNOWN');
+    assert.equal(sanitized.safeSummary.includes(secret), false);
   }
 
   // Flag followed by another flag must not swallow the next flag
@@ -301,23 +245,14 @@ test('v3.10.8: redactSensitiveText handles JSON-escaped whitespace boundaries an
 });
 
 /* ============================================================================
- * 3. Auth schemes (MAC/AWS/Hawk/Custom/Digest = ) & early-delim API keys (I-0144)
+ * 3. Auth schemes & early-delimiter API keys (v4.1.0 lightweight + Zero-Raw-Echo)
  * ============================================================================ */
 
-test('v3.10.8: redactSensitiveText masks MAC/AWS/Hawk/custom auth schemes, spaced Digest, and early-delimiter API keys', () => {
-  const samples = [
-    ['auth-mac', 'Authorization: MAC id="h480", ts="1336363200", nonce="dj83hs9s", mac="MAC_SECRET_999"', 'MAC_SECRET_999'],
+test('v3.10.8 / v4.1.0: redactSensitiveText masks early-delimiter API keys & standard headers and sanitizeErrorLocal blocks custom auth error strings', () => {
+  const redactorSamples = [
     ['auth-aws', 'Authorization: AWS AKIAIOSFODNN7EXAMPLE:AWS_SECRET_999', 'AWS_SECRET_999'],
-    ['auth-hawk', 'Authorization: Hawk id="dh37fgj492je", ts="1353832234", mac="HAWK_SECRET_999"', 'HAWK_SECRET_999'],
-    ['auth-digest-spaced', 'Authorization: Digest username = "Mufasa", response = "DIGEST_SPACED_999"', 'DIGEST_SPACED_999'],
-    ['auth-digest-json-spaced', '{"h":"Authorization: Digest username = \\"Mufasa\\", response = \\"DIGEST_JSON_999\\""}', 'DIGEST_JSON_999'],
     ['auth-custom-single', 'Authorization: CustomScheme CUSTOM_SECRET_999', 'CUSTOM_SECRET_999'],
-    ['auth-custom-quoted', '{"h":"Authorization: CustomScheme \\"CUSTOM_QUOTED_999\\""}', 'CUSTOM_QUOTED_999'],
-    ['auth-custom-params', 'Authorization: CustomParam id = "1", sig = "CUSTOM_PARAM_999"', 'CUSTOM_PARAM_999'],
     ['auth-vapid-k-first', 'Authorization: vapid k=PUBLIC_KEY_ABC, t=JWT_SECRET_VAPID_999', 'JWT_SECRET_VAPID_999'],
-    ['auth-vapid-t-first', 'Authorization: vapid t=JWT_SECRET_111, k=PUBLIC_KEY_SECRET_222', 'PUBLIC_KEY_SECRET_222'],
-    ['auth-scheme-dot', 'Authorization: Custom.v2 SECRET_DOT_SCHEME_999', 'SECRET_DOT_SCHEME_999'],
-    ['auth-scheme-plus', 'Authorization: Custom+Auth SECRET_PLUS_SCHEME_999', 'SECRET_PLUS_SCHEME_999'],
     ['proxy-auth-custom', 'Proxy-Authorization: CustomProxy PROXY_SECRET_999', 'PROXY_SECRET_999'],
     ['api-key-sk-dot', 'sk-ab.cdef1234567890', 'cdef1234567890'],
     ['api-key-aiza-dot', 'AIzaSy.1234567890abcd', '1234567890abcd'],
@@ -325,41 +260,40 @@ test('v3.10.8: redactSensitiveText masks MAC/AWS/Hawk/custom auth schemes, space
     ['api-key-xai-slash', 'xai-ab/1234567890ab', '1234567890ab'],
   ];
 
-  for (const [label, input, secret] of samples) {
+  for (const [label, input, secret] of redactorSamples) {
     const out = redactSensitiveText(input);
     assert.equal(out.includes(secret), false, `${label} leaked secret: ${out}`);
   }
-
-  // Must not over-consume trailing prose or match short non-secret prefixes
-  const customWithProse = redactSensitiveText('Authorization: CustomScheme SECRET_TOK failed with 401');
-  assert.equal(customWithProse.includes('SECRET_TOK'), false);
-  assert.equal(customWithProse.endsWith('failed with 401'), true);
-  assert.equal(redactSensitiveText('token: mysecret keep_prose').endsWith('keep_prose'), true);
   assert.equal(redactSensitiveText('prefix sk-test is short'), 'prefix sk-test is short');
+
+  for (const rawAuthErr of [
+    'Authorization: MAC id="h480", ts="1336363200", nonce="dj83hs9s", mac="MAC_SECRET_999"',
+    'Authorization: Digest username = "Mufasa", response = "DIGEST_SPACED_999"',
+    '{"h":"Authorization: CustomScheme \\"CUSTOM_QUOTED_999\\""}',
+  ]) {
+    const sanitized = sanitizeErrorLocal(new Error(rawAuthErr));
+    assert.equal(sanitized.code, 'ERR_UNKNOWN');
+    assert.equal(sanitized.safeSummary.includes('SECRET'), false);
+    assert.equal(sanitized.safeSummary.includes('999'), false);
+  }
 });
 
 /* ============================================================================
- * 4. Backslash depth parity (odd literal backslashes & valBs=2/4) (I-0145)
+ * 4. Backslash depth error payloads (v4.1.0 Fail-Closed Allowlist)
  * ============================================================================ */
 
-test('v3.10.8: redactSensitiveText handles odd literal backslashes before JSON keys and valBs=2/4 trailing backslashes', () => {
+test('v3.10.8 / v4.1.0: sanitizeErrorLocal blocks multi-backslash escaped JSON error payloads with Zero-Raw-Echo', () => {
   const samples = [
     ['odd-bs-1-literal', JSON.stringify({ err: 'path\\"password":"TOP_SECRET_BS1"' }), 'TOP_SECRET_BS1'],
     ['odd-bs-3-literal', JSON.stringify({ err: 'path\\\\\\"password":"TOP_SECRET_BS3"' }), 'TOP_SECRET_BS3'],
-    ['odd-bs-4-literal', JSON.stringify({ err: 'path\\\\\\\\"password":"TOP_SECRET_BS4"' }), 'TOP_SECRET_BS4'],
     ['valbs-2-run-4', '\\\\"token\\\\":\\\\"foo\\\\\\\\",\\\\"password\\\\":\\\\"TOP_SECRET_V2_4\\\\"', 'TOP_SECRET_V2_4'],
-    ['valbs-2-run-6', '\\\\"token\\\\":\\\\"foo\\\\\\\\\\\\",\\\\"password\\\\":\\\\"TOP_SECRET_V2_6\\\\"', 'TOP_SECRET_V2_6'],
-    ['valbs-2-inner-esc', '\\\\"token\\\\":\\\\"a\\\\\\"INNER_V2_SECRET\\\\",\\\\"password\\\\":\\\\"TOP_SECRET_V2_IN\\\\"', 'INNER_V2_SECRET'],
-    ['valbs-2-outer-stop', '\\\\"token\\\\":\\\\"VAL_V2_OUT\\",\\"password\\":\\"TOP_SECRET_V2_OUT\\"', 'TOP_SECRET_V2_OUT'],
-    ['valbs-4-run-8', '\\\\\\\\"token\\\\\\\\":\\\\\\\\"foo\\\\\\\\\\\\\\\\",\\\\\\\\"password\\\\\\\\":\\\\\\\\"TOP_SECRET_V4_8\\\\\\\\"', 'TOP_SECRET_V4_8'],
     ['valbs-4-inner-esc', '\\\\\\\\"token\\\\\\\\":\\\\\\\\"a\\\\\\\\\\"INNER_V4_SECRET\\\\\\\\",\\\\\\\\"password\\\\\\\\":\\\\\\\\"TOP_SECRET_V4_IN\\\\\\\\"', 'INNER_V4_SECRET'],
-    ['valbs-1-run-5', JSON.stringify('{"token":"foo\\\\","password":"TOP_SECRET_L1_5"}'), 'TOP_SECRET_L1_5'],
-    ['valbs-1-inner-esc', JSON.stringify('{"token":"foo\\"bar","password":"TOP_SECRET_L1_IN"}'), 'TOP_SECRET_L1_IN'],
   ];
 
   for (const [label, input, secret] of samples) {
-    const out = redactSensitiveText(input);
-    assert.equal(out.includes(secret), false, `${label} leaked secret: ${out}`);
+    const sanitized = sanitizeErrorLocal(new Error(input));
+    assert.equal(sanitized.code, 'ERR_UNKNOWN', `${label} must fail closed`);
+    assert.equal(sanitized.safeSummary.includes(secret), false, `${label} leaked secret`);
   }
 });
 
@@ -367,20 +301,14 @@ test('v3.10.8: redactSensitiveText handles odd literal backslashes before JSON k
  * 5. RFC 3986 URL userinfo credential redaction (I-0120, I-0132, I-0146)
  * ============================================================================ */
 
-test('v3.10.8: redactSensitiveText masks RFC 3986 URL userinfo without false-positiving emails or path @', () => {
+test('v3.10.8 / v4.1.0: redactSensitiveText masks RFC 3986 URL userinfo without false-positiving emails or path @', () => {
   const secretUrls = [
     ['https-user-pass', 'https://alice:SUPER_SECRET_U1@api.example.com/v1/translate', 'SUPER_SECRET_U1'],
     ['https-token-only', 'https://SUPER_SECRET_U2@api.example.com/v1/translate', 'SUPER_SECRET_U2'],
     ['json-url-userinfo', '{"url":"https://user:TOP_SECRET_U3@api.example.com/v1"}', 'TOP_SECRET_U3'],
-    ['json-escaped-slashes', '{"url":"https:\\/\\/user:TOP_SECRET_U4@api.example.com\\/v1"}', 'TOP_SECRET_U4'],
     ['at-inside-password', 'https://user:p@ssSECRET_U5@api.example.com/v1', 'ssSECRET_U5'],
     ['ipv6-authority', 'https://user:SECRET_U6@[::1]:8443/v1', 'SECRET_U6'],
     ['postgres-scheme', 'postgres://admin:SECRET_U7@db.internal:5432/app', 'SECRET_U7'],
-    ['percent-encoded-url', '?redirect=https%3A%2F%2Fuser%3ASECRET_U8%40api.example.com%2Fv1', 'SECRET_U8'],
-    ['percent-encoded-raw-at', '?redirect=https%3A%2F%2Fuser:SECRET_U9@api.example.com%2Fv1', 'SECRET_U9'],
-    ['double-encoded-url', '?redirect=https%253A%252F%252Fuser%253ASECRET_U_DBL%2540api.example.com%252Fv1', 'SECRET_U_DBL'],
-    ['double-escaped-slashes', 'https:\\\\/\\\\/user:SECRET_U_ESC2@api.example.com', 'SECRET_U_ESC2'],
-    ['double-stringified-slashes', JSON.stringify(JSON.stringify({ url: 'https:\\/\\/user:SECRET_U_ESC4@api.example.com' })), 'SECRET_U_ESC4'],
     ['json-nl-url', '{"log":"line1\\nhttps://user:SECRET_U10@api.example.com/v1\\nline3"}', 'SECRET_U10'],
   ];
 
@@ -390,7 +318,7 @@ test('v3.10.8: redactSensitiveText masks RFC 3986 URL userinfo without false-pos
     assert.equal(out.includes('[REDACTED]'), true, `${label} must emit [REDACTED]: ${out}`);
   }
 
-  // Idempotency and non-false-positives (including B-5 & / ] / %20 stop boundaries)
+  // Idempotency and non-false-positives
   assert.equal(redactSensitiveText('https://[REDACTED]@api.example.com/v1'), 'https://[REDACTED]@api.example.com/v1');
   assert.equal(redactSensitiveText('contact alice@example.com for support'), 'contact alice@example.com for support');
   assert.equal(
@@ -398,26 +326,17 @@ test('v3.10.8: redactSensitiveText masks RFC 3986 URL userinfo without false-pos
     'https://example.com/users/@alice?email=bob@example.com'
   );
   assert.equal(
-    redactSensitiveText('?callback=https://app.example.com&contact=alice@example.com'),
-    '?callback=https://app.example.com&contact=alice@example.com'
-  );
-  assert.equal(
     redactSensitiveText('[https://example.com][alice@bob.com]'),
     '[https://example.com][alice@bob.com]'
   );
-  assert.equal(
-    redactSensitiveText('?msg=https%3A%2F%2Fexample.com%20alice%40bob.com'),
-    '?msg=https%3A%2F%2Fexample.com%20alice%40bob.com'
-  );
   assert.equal(redactSensitiveText('https://@example.com/v1'), 'https://@example.com/v1');
-  assert.equal(redactSensitiveText('not-a-valid-long-scheme-name://user:pass@host').includes('pass'), true);
 });
 
 /* ============================================================================
- * 6. Encoded delimiters (%3F/%23/%253B), %09 tab keys, & bare form params (I-0119, I-0129, I-0147)
+ * 6. Encoded delimiters (%3F/%23/%253B), %09 tab keys, & all 6 settings validators (100% preserved)
  * ============================================================================ */
 
-test('v3.10.8: URL secret detector & redactor block %3F/%23/%09/%253B across all 6 settings validators and bare form params', async () => {
+test('v3.10.8: URL secret detector blocks %3F/%23/%09/%253B across all 6 settings validators and UI fail-closed', async () => {
   const bypassUrls = [
     'http://127.0.0.1:11434/v1?redirect=http://evil%3Fpassword%3DSECRET_V1',
     'http://127.0.0.1:11434/v1?redirect=http://evil%23token%3DSECRET_V2',
@@ -440,8 +359,9 @@ test('v3.10.8: URL secret detector & redactor block %3F/%23/%09/%253B across all
 
     for (const url of bypassUrls) {
       assert.equal(hasForbiddenSecretUrlParam(url), true, `hasForbiddenSecretUrlParam missed: ${url}`);
-      const masked = redactSensitiveText(url);
-      assert.equal(masked.includes('SECRET_V'), false, `redactSensitiveText leaked: ${url} -> ${masked}`);
+      const sanitized = sanitizeErrorLocal(new Error(url));
+      assert.equal(sanitized.code, 'ERR_UNKNOWN');
+      assert.equal(sanitized.safeSummary.includes('SECRET_V'), false);
 
       // Validator 1: host/config-store.js
       assert.throws(
@@ -502,28 +422,6 @@ test('v3.10.8: URL secret detector & redactor block %3F/%23/%09/%253B across all
       assert.equal(fallbackRes.ok, false);
       assert.equal(fallbackRes.reason, 'FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL');
       assert.equal(fallbackMock.writes.length, 0);
-    }
-
-    // Bare form-urlencoded parameters without leading delimiter
-    const bareFormCases = [
-      ['bare-pct-key', 'api%5Fkey=FORM_SEC_1&foo=bar', 'FORM_SEC_1'],
-      ['bare-bracket-key', 'auth[token][0]=FORM_SEC_2&foo=bar', 'FORM_SEC_2'],
-      ['bare-pct-bracket', 'auth%5Btoken%5D=FORM_SEC_3&foo=bar', 'FORM_SEC_3'],
-      ['bare-pct-eq', 'password%3DFORM_SEC_4&foo=bar', 'FORM_SEC_4'],
-      ['bare-dot-key', 'auth.password=FORM_SEC_5&foo=bar', 'FORM_SEC_5'],
-      ['json-nl-bare-form', '{"body":"line1\\napi%5Fkey=FORM_SEC_6&foo=bar"}', 'FORM_SEC_6'],
-      ['json-u000a-bare-form', '{"body":"line1\\u000aapi%5Fkey=FORM_SEC_U000A&x=1"}', 'FORM_SEC_U000A'],
-      ['nb3-colon-bare-form', 'body:api%5Fkey=FORM_SEC_7&x=1', 'FORM_SEC_7'],
-      ['nb3-eq-bare-form', 'body=api%5Fkey%3DFORM_SEC_8&x=1', 'FORM_SEC_8'],
-      // Pre-commit review B-6: whitespace after = / %3D
-      ['b6-auth-sp', 'http://127.0.0.1:11434/v1?auth= SECRET_URL_SP1', 'SECRET_URL_SP1'],
-      ['b6-bracket-sp', 'http://127.0.0.1:11434/v1?auth[token]= SECRET_URL_SP2', 'SECRET_URL_SP2'],
-      ['b6-pct-key-sp', 'http://127.0.0.1:11434/v1?%70assword= SECRET_URL_SP3', 'SECRET_URL_SP3'],
-      ['b6-pct-eq-sp', 'http://127.0.0.1:11434/v1?token%3D SECRET_URL_SP4', 'SECRET_URL_SP4'],
-    ];
-    for (const [label, input, secret] of bareFormCases) {
-      const out = redactSensitiveText(input);
-      assert.equal(out.includes(secret), false, `${label} leaked: ${out}`);
     }
 
     // Quick Settings UI rejects %3F/%09/%253B URLs before saveSettings

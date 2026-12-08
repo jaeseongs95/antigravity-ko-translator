@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * AddonManifest.v3 / v2 Registry & Diagnostics Adapter (Zero `app.asar` Access).
+ * Pure `AddonManifest.v3` Registry & Diagnostics Adapter (Zero `app.asar` Access — Extenra v5.0.0+).
  *
  * Manages ONLY this plugin's declarative manifest in `<appDir>/addons.d/<pluginId>.json`
  * and reports read-only shared host loader presence (`addon-host-loader.js`).
@@ -292,8 +292,43 @@ function validateUpdateMetadata(update) {
   return { ok: true };
 }
 
+function validateSettingsBridgeContract(manifest) {
+  if (manifest.settingsBridge === undefined) {
+    return null;
+  }
+  const sb = manifest.settingsBridge;
+  if (
+    !sb ||
+    typeof sb !== 'object' ||
+    Array.isArray(sb) ||
+    typeof sb.fileName !== 'string' ||
+    !SETTINGS_FILE_RE.test(sb.fileName) ||
+    sb.fileName.includes('..') ||
+    RESERVED_SETTINGS_FILES.has(sb.fileName.toLowerCase()) ||
+    sb.fileName.toLowerCase().endsWith('.orig.json') ||
+    WINDOWS_DOS_DEVICE_RE.test(sb.fileName.toLowerCase())
+  ) {
+    return { ok: false, reason: 'ERR_INVALID_SETTINGS_BRIDGE' };
+  }
+  if (
+    sb.maxBytes !== undefined &&
+    (!Number.isInteger(sb.maxBytes) || sb.maxBytes < 1024 || sb.maxBytes > 262144)
+  ) {
+    return { ok: false, reason: 'ERR_INVALID_SETTINGS_BRIDGE_MAX_BYTES' };
+  }
+  if (sb.rejectSecrets !== undefined && typeof sb.rejectSecrets !== 'boolean') {
+    return { ok: false, reason: 'ERR_INVALID_SETTINGS_BRIDGE_REJECT_SECRETS' };
+  }
+  if (manifest.trustLevel !== 'trusted') {
+    return { ok: false, reason: 'ERR_RESTRICTED_SETTINGS_BRIDGE_FORBIDDEN' };
+  }
+  return null;
+}
+
 /**
- * Validates an `AddonManifest.v3` or `AddonManifest.v2` object against security, confinement, and compatibility invariants.
+ * Validates an `AddonManifest.v3` object against Extenra v5.0.0+ security, confinement, and compatibility invariants.
+ *
+ * Rejects any manifest with `schemaVersion !== 3` (`ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION`).
  *
  * @param {Record<string, unknown>} manifest
  * @param {string | null} pluginsRootDir
@@ -308,10 +343,10 @@ function validateAddonManifestContract(
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     return { ok: false, reason: 'INVALID_MANIFEST_OBJECT' };
   }
-  if (manifest.schemaVersion !== 2 && manifest.schemaVersion !== 3) {
-    return { ok: false, reason: 'UNSUPPORTED_SCHEMA_VERSION' };
+  if (manifest.schemaVersion !== 3) {
+    return { ok: false, reason: 'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION' };
   }
-  if (manifest.schemaVersion === 3 && manifest.apiVersion !== undefined && manifest.apiVersion !== 3) {
+  if (manifest.apiVersion !== undefined && manifest.apiVersion !== 3) {
     return { ok: false, reason: 'ERR_INVALID_API_VERSION' };
   }
   if (
@@ -390,7 +425,7 @@ function validateAddonManifestContract(
     return { ok: false, reason: 'ERR_MISSING_ENTRY' };
   }
   if (capSet.has('mainHook') || entry.mainHookScript) {
-    return { ok: false, reason: 'ERR_MAIN_HOOK_FORBIDDEN_IN_V2_PLUGIN' };
+    return { ok: false, reason: 'ERR_MAIN_HOOK_FORBIDDEN_IN_V3_PLUGIN' };
   }
   if (capSet.has('renderer') && !entry.rendererScript) {
     return { ok: false, reason: 'ERR_MISSING_RENDERER_ENTRY' };
@@ -399,30 +434,9 @@ function validateAddonManifestContract(
     return { ok: false, reason: 'ERR_UNDECLARED_RENDERER_CAPABILITY' };
   }
 
-  if (manifest.settingsBridge !== undefined) {
-    const sb = manifest.settingsBridge;
-    if (
-      !sb ||
-      typeof sb !== 'object' ||
-      Array.isArray(sb) ||
-      typeof sb.fileName !== 'string' ||
-      !SETTINGS_FILE_RE.test(sb.fileName) ||
-      sb.fileName.includes('..') ||
-      RESERVED_SETTINGS_FILES.has(sb.fileName.toLowerCase()) ||
-      sb.fileName.toLowerCase().endsWith('.orig.json') ||
-      WINDOWS_DOS_DEVICE_RE.test(sb.fileName.toLowerCase())
-    ) {
-      return { ok: false, reason: 'ERR_INVALID_SETTINGS_BRIDGE' };
-    }
-    if (
-      sb.maxBytes !== undefined &&
-      (!Number.isInteger(sb.maxBytes) || sb.maxBytes < 1024 || sb.maxBytes > 262144)
-    ) {
-      return { ok: false, reason: 'ERR_INVALID_SETTINGS_BRIDGE_MAX_BYTES' };
-    }
-    if (manifest.trustLevel !== 'trusted') {
-      return { ok: false, reason: 'ERR_RESTRICTED_SETTINGS_BRIDGE_FORBIDDEN' };
-    }
+  const settingsBridgeErr = validateSettingsBridgeContract(manifest);
+  if (settingsBridgeErr) {
+    return settingsBridgeErr;
   }
 
   if (!manifest.isolation || typeof manifest.isolation !== 'object') {
@@ -453,7 +467,7 @@ function validateAddonManifestContract(
     }
   }
 
-  if (manifest.schemaVersion === 3 && manifest.permissions !== undefined) {
+  if (manifest.permissions !== undefined) {
     const perms = manifest.permissions;
     if (!perms || typeof perms !== 'object' || Array.isArray(perms)) {
       return { ok: false, reason: 'ERR_INVALID_PERMISSIONS' };

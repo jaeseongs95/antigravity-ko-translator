@@ -1,19 +1,19 @@
 'use strict';
 
 /**
- * Antigravity Statusbar Item & Quick Settings Modal / Settings Page (v3.0.0).
+ * Antigravity Statusbar Item & Quick Settings Modal / Settings Page (v5.0.0 — Pure `AddonContextV3`).
  *
- * - Primary path (`AddonContextV3`):
+ * - Primary host path (`AddonContextV3` on Extenra v5.0.0+):
  *   - Tier-1 `ctx.ui.registerStatusItem` (delegates to `host.statusbar` when installed,
- *     with automatic host fallback bar on Remote Web / standalone Desktop; avoids duplicate
- *     floating bars when legacy v2 `window.statusbarAddons` is mounted without `host.statusbar`).
+ *     with automatic host fallback bar on Remote Web / standalone Desktop).
  *   - Tier-1 `ctx.ui.registerSettingsPage` (Desktop Settings + Remote Web Drawer unified).
  *   - Tier-1 `ctx.ui.registerCommand` (`open-quick-settings`, `toggle-engine`).
  *   - Tier-2/3 `ctx.ui.openModal` (host Top-Layer `<dialog>`, `PlacementEngine`, attribution badge,
  *     Escape LIFO, focus restoration, mobile bottom-sheet responsive).
- * - Backward compatibility: preserves v2 `addonHost` (`openModal`, `registerSettingsTab`,
- *   `registerAction`, `window.statusbarAddons`) and standalone fallback portal.
- * - Redesigned UX (v3.0.0):
+ * - Standalone fallback: retains an isolated Top-Layer `<dialog>` fallback portal when mounted
+ *   without a host context; legacy v1/v2 host APIs (`window.statusbarAddons`, `registerSettingsTab`,
+ *   `registerAction`, legacy `openModal`) are removed in v5.0.0.
+ * - Redesigned UX:
  *   - Merges duplicate "한국어 번역 사용" + "영문 고정 UI 한글화" into 1 clear slide ON/OFF switch
  *     (`영문 UI 한글화`), with `enabled` derived cleanly from active localization / thinking-hide state.
  *   - Converts all toggles (`영문 UI 한글화`, `Thinking(추론 과정) 한국어 번역`, `Thinking 블록 표시`,
@@ -33,6 +33,7 @@ const {
 } = require('../translators/default-providers');
 const {
   validateCloudApiConfig,
+  formatCloudApiError,
   fetchCloudApiModels,
   probeCloudApiConnection,
   redactSensitiveText,
@@ -54,7 +55,11 @@ const {
   buildExportableSettingsPayload,
   parseAndValidateImportedSettingsJson,
 } = require('./settings-backup');
-const { hasForbiddenSecretUrlParam } = require('../../core/secret-redactor');
+const {
+  hasForbiddenSecretUrlParam,
+  isAllowedDiagnosticCode,
+  sanitizeErrorLocal,
+} = require('../../core/secret-redactor');
 
 const STATUSBAR_ADDON_ID = 'ko-translator';
 const QUICK_SETTINGS_MODAL_SLOT_ID = 'ko-translator.quick-settings-modal';
@@ -761,19 +766,36 @@ function deriveToggleSaveState({ translateStaticUi, translateThinking, showThink
   };
 }
 
-function formatErrorMessage(reason) {
-  const code = String(reason || 'ERR_SETTINGS_SAVE_FAILED');
-  if (code === 'ERR_HOST_SAVE_UNSUPPORTED' || code === 'ERR_SETTINGS_SAVE_UNAVAILABLE') {
-    return '호스트 런타임이 구버전입니다. addon-host 업그레이드 후 앱을 재시작해 주세요.';
+function sanitizeUiErrorCode(errOrReason, fallbackCode, securityFacade = null) {
+  const safeFallback = isAllowedDiagnosticCode(fallbackCode) ? fallbackCode : 'ERR_UNKNOWN';
+  if (errOrReason === null || errOrReason === undefined || errOrReason === '') {
+    return safeFallback;
   }
-  if (code === 'ERR_SETTINGS_BRIDGE_NOT_BOUND' || code === 'ERR_SETTINGS_BRIDGE_NOT_DECLARED') {
-    return '신뢰된 설정 브리지가 연결되지 않았습니다. addon-host 신뢰 승인을 확인해 주세요.';
+  if (securityFacade && typeof securityFacade.sanitizeError === 'function') {
+    try {
+      const sanitized = securityFacade.sanitizeError(errOrReason, { fallbackCode: safeFallback });
+      if (sanitized && typeof sanitized === 'object' && isAllowedDiagnosticCode(sanitized.code)) {
+        return sanitized.code;
+      }
+    } catch (_err) {}
   }
-  if (code === 'ERR_SETTINGS_FILE_TOO_LARGE') {
-    return '설정 파일 크기가 허용 한도를 초과했습니다.';
-  }
-  if (code === 'ERR_SETTINGS_WRITE_FAILED') {
-    return '설정 파일을 저장하지 못했습니다. 파일 잠금이나 권한을 확인해 주세요.';
+  return sanitizeErrorLocal(errOrReason, { fallbackCode: safeFallback }).code;
+}
+
+const SAVE_ERROR_MESSAGES = Object.freeze({
+  ERR_HOST_SAVE_UNSUPPORTED: '호스트 런타임이 구버전입니다. addon-host 업그레이드 후 앱을 재시작해 주세요.',
+  ERR_SETTINGS_SAVE_UNAVAILABLE: '호스트 런타임이 구버전입니다. addon-host 업그레이드 후 앱을 재시작해 주세요.',
+  ERR_SETTINGS_BRIDGE_NOT_BOUND: '신뢰된 설정 브리지가 연결되지 않았습니다. addon-host 신뢰 승인을 확인해 주세요.',
+  ERR_SETTINGS_BRIDGE_NOT_DECLARED: '신뢰된 설정 브리지가 연결되지 않았습니다. addon-host 신뢰 승인을 확인해 주세요.',
+  ERR_SETTINGS_PLAINTEXT_SECRET_FORBIDDEN: '보안상 평문 시크릿이 포함된 설정은 저장할 수 없습니다.',
+  ERR_SETTINGS_FILE_TOO_LARGE: '설정 파일 크기가 허용 한도를 초과했습니다.',
+  ERR_SETTINGS_WRITE_FAILED: '설정 파일을 저장하지 못했습니다. 파일 잠금이나 권한을 확인해 주세요.',
+});
+
+function formatErrorMessage(reasonOrRes, securityFacade = null) {
+  const code = sanitizeUiErrorCode(reasonOrRes, 'ERR_SETTINGS_SAVE_FAILED', securityFacade);
+  if (Object.hasOwn(SAVE_ERROR_MESSAGES, code)) {
+    return SAVE_ERROR_MESSAGES[code];
   }
   return `저장 실패 (${code})`;
 }
@@ -798,6 +820,8 @@ const UPDATE_ERROR_MESSAGES = Object.freeze({
     '보안을 위해 버튼 클릭 등 직접 사용자 동작으로만 업데이트를 요청할 수 있습니다.',
   ERR_UPDATE_REQUEST_RATE_LIMITED:
     '업데이트 요청이 너무 잦습니다. 잠시(약 30초) 후 다시 시도해 주세요.',
+  ERR_UPDATE_RATE_LIMITED:
+    '업데이트 요청이 너무 잦습니다. 잠시(약 30초) 후 다시 시도해 주세요.',
   ERR_AUTO_UPDATE_DISABLED_BY_POLICY:
     '호스트 자동 업데이트 정책이 비활성화되어 있습니다. Extenra 설정에서 직접 업데이트해 주세요.',
   ERR_SELF_UPDATE_POLICY_DISABLED:
@@ -811,42 +835,106 @@ const HOST_APPROVAL_UPDATE_REASONS = new Set([
   'ERR_SELF_UPDATE_POLICY_DISABLED',
 ]);
 
-function formatUpdateErrorMessage(reason) {
-  const code = String(reason || 'ERR_PLUGIN_UPDATE_FAILED');
+function formatUpdateErrorMessage(reasonOrRes, securityFacade = null) {
+  const code = sanitizeUiErrorCode(reasonOrRes, 'ERR_PLUGIN_UPDATE_FAILED', securityFacade);
   if (Object.hasOwn(UPDATE_ERROR_MESSAGES, code)) {
     return UPDATE_ERROR_MESSAGES[code];
   }
   return `업데이트 실패 (${code})`;
 }
 
-function formatImportErrorMessage(reason) {
-  const code = String(reason || 'ERR_SETTINGS_IMPORT_FAILED');
-  if (code === 'ERR_SETTINGS_IMPORT_EMPTY') return '가져온 설정 파일이 비어 있습니다.';
-  if (code === 'ERR_SETTINGS_IMPORT_TOO_LARGE') return '설정 파일 크기가 허용 한도(64KB)를 초과했습니다.';
-  if (code === 'ERR_SETTINGS_IMPORT_INVALID_JSON') return '올바른 JSON 형식의 설정 파일이 아닙니다.';
-  if (code === 'ERR_UNSAFE_JSON_PROTO_KEY') return '허용되지 않는 JSON 키가 포함되어 가져오기가 차단되었습니다.';
-  if (code === 'UNSUPPORTED_SETTINGS_SCHEMA_VERSION') return '지원하지 않는 설정 스키마 버전입니다(schemaVersion: 1만 지원).';
-  if (
-    code === 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG' ||
-    code === 'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG' ||
-    code === 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS' ||
-    code === 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER' ||
-    code === 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY'
-  ) {
-    return '보안상 평문 API 키가 포함된 파일은 가져올 수 없습니다. API 키 필드를 제거해 주세요.';
+const IMPORT_ERROR_MESSAGES = Object.freeze({
+  ERR_SETTINGS_IMPORT_EMPTY: '가져온 설정 파일이 비어 있습니다.',
+  ERR_SETTINGS_IMPORT_TOO_LARGE: '설정 파일 크기가 허용 한도(64KB)를 초과했습니다.',
+  ERR_SETTINGS_IMPORT_INVALID_JSON: '올바른 JSON 형식의 설정 파일이 아닙니다.',
+  ERR_UNSAFE_JSON_PROTO_KEY: '허용되지 않는 JSON 키가 포함되어 가져오기가 차단되었습니다.',
+  UNSUPPORTED_SETTINGS_SCHEMA_VERSION: '지원하지 않는 설정 스키마 버전입니다(schemaVersion: 1만 지원).',
+  FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG:
+    '보안상 평문 API 키가 포함된 파일은 가져올 수 없습니다. API 키 필드를 제거해 주세요.',
+  FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG:
+    '보안상 평문 API 키가 포함된 파일은 가져올 수 없습니다. API 키 필드를 제거해 주세요.',
+  FORBIDDEN_SECRET_FIELD_IN_SETTINGS:
+    '보안상 평문 API 키가 포함된 파일은 가져올 수 없습니다. API 키 필드를 제거해 주세요.',
+  FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER:
+    '보안상 평문 API 키가 포함된 파일은 가져올 수 없습니다. API 키 필드를 제거해 주세요.',
+  FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY:
+    '보안상 평문 API 키가 포함된 파일은 가져올 수 없습니다. API 키 필드를 제거해 주세요.',
+  FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL: '로컬 LLM 주소에 비밀 쿼리 파라미터가 포함되어 가져오기가 차단되었습니다.',
+  ERR_CLOUD_API_HTTPS_REQUIRED: '외부 API 주소는 공개 HTTPS 엔드포인트만 허용됩니다.',
+  ERR_CLOUD_API_HOST_MISMATCH: '공식 외부 API 프리셋 주소가 공식 호스트명과 일치하지 않습니다.',
+  ERR_CLOUD_API_PRESET_HOST_MISMATCH: '공식 외부 API 프리셋 주소가 공식 호스트명과 일치하지 않습니다.',
+  TOO_MANY_CUSTOM_PROVIDERS: '사용자 정의 프로바이더는 최대 16개까지 가져올 수 있습니다.',
+  DUPLICATE_CUSTOM_PROVIDER_ID: '중복된 사용자 정의 프로바이더 ID가 포함되어 있습니다.',
+  INVALID_BOOLEAN_SETTING: '설정 스위치 값이 올바른 불리언(true/false) 형식이 아닙니다.',
+  INVALID_PROVIDER_ID: '알 수 없거나 지원하지 않는 번역 프로바이더 ID입니다.',
+});
+
+function formatImportErrorMessage(reasonOrRes, securityFacade = null) {
+  const code = sanitizeUiErrorCode(reasonOrRes, 'ERR_SETTINGS_IMPORT_FAILED', securityFacade);
+  if (Object.hasOwn(IMPORT_ERROR_MESSAGES, code)) {
+    return IMPORT_ERROR_MESSAGES[code];
   }
-  if (code === 'FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL') {
-    return '로컬 LLM 주소에 비밀 쿼리 파라미터가 포함되어 가져오기가 차단되었습니다.';
-  }
-  if (code === 'ERR_CLOUD_API_HTTPS_REQUIRED') return '외부 API 주소는 공개 HTTPS 엔드포인트만 허용됩니다.';
-  if (code === 'ERR_CLOUD_API_HOST_MISMATCH' || code === 'ERR_CLOUD_API_PRESET_HOST_MISMATCH') {
-    return '공식 외부 API 프리셋 주소가 공식 호스트명과 일치하지 않습니다.';
-  }
-  if (code === 'TOO_MANY_CUSTOM_PROVIDERS') return '사용자 정의 프로바이더는 최대 16개까지 가져올 수 있습니다.';
-  if (code.startsWith('DUPLICATE_CUSTOM_PROVIDER_ID:')) return '중복된 사용자 정의 프로바이더 ID가 포함되어 있습니다.';
-  if (code.startsWith('INVALID_BOOLEAN_SETTING:')) return '설정 스위치 값이 올바른 불리언(true/false) 형식이 아닙니다.';
-  if (code.startsWith('INVALID_PROVIDER_ID:')) return '알 수 없거나 지원하지 않는 번역 프로바이더 ID입니다.';
   return `설정 가져오기 실패 (${code})`;
+}
+
+const UI_INPUT_AND_PROBE_ERROR_MESSAGES = Object.freeze({
+  FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL: '서버 주소에 비밀 쿼리 파라미터(key/token 등)를 넣을 수 없습니다.',
+  ERR_INVALID_LLM_TIMEOUT_MS: '타임아웃은 1000~120000ms 범위여야 합니다.',
+  ERR_CLOUD_API_MODEL_REQUIRED:
+    '모델을 선택하거나 직접 입력해 주세요. (API 키 입력 후 [불러오기]로 현재 제공 모델을 조회할 수 있습니다)',
+  ERR_CLOUD_API_INVALID_MODEL: '올바른 모델 ID 형식이 아닙니다.',
+  ERR_CLOUD_API_SECRET_QUERY_FORBIDDEN: '외부 API 주소에 비밀 쿼리 파라미터를 넣을 수 없습니다.',
+  ERR_CLOUD_API_HTTPS_REQUIRED: '외부 API 주소는 공개 HTTPS 엔드포인트만 허용됩니다.',
+  ERR_CLOUD_API_PRESET_HOST_MISMATCH: '선택한 API 프리셋의 공식 HTTPS 도메인과 입력된 주소가 일치하지 않습니다.',
+  ERR_SECRET_HOST_MISMATCH: '선택한 API 프리셋의 공식 HTTPS 도메인과 입력된 주소가 일치하지 않습니다.',
+  ERR_ENDPOINT_NON_HTTPS_FORBIDDEN: '원격 번역 서버는 원격 HTTPS 허용 옵션을 켠 HTTPS 주소만 사용할 수 있습니다.',
+  ERR_ENDPOINT_INTERNAL_HOST_FORBIDDEN: '로컬·내부 호스트명은 원격 HTTPS 엔드포인트로 허용되지 않습니다.',
+  ERR_ENDPOINT_PRIVATE_IP_FORBIDDEN: '사설·루프백·예약 IP 주소는 원격 HTTPS 엔드포인트로 허용되지 않습니다.',
+  ERR_ENDPOINT_UNSUPPORTED_PROTOCOL: '지원하지 않는 프로토콜입니다. http:// 또는 https:// 주소만 허용됩니다.',
+  ERR_ENDPOINT_MALFORMED_URL: '올바른 서버 주소 형식이 아닙니다.',
+  ERR_NET_CONNECTION_REFUSED: '서버에 연결할 수 없습니다 (ECONNREFUSED)',
+  ERR_NET_CONNECTION_RESET: '서버 연결이 초기화되었습니다 (ERR_NET_CONNECTION_RESET)',
+  ERR_NET_DNS_RESOLUTION_FAILED: '서버 도메인을 찾을 수 없습니다 (ERR_NET_DNS_RESOLUTION_FAILED)',
+  ERR_NET_TIMEOUT: '요청 시간이 초과되었습니다 (ETIMEDOUT)',
+  ERR_TIMEOUT: '요청 시간이 초과되었습니다 (ERR_TIMEOUT)',
+  ERR_NET_ABORTED: '요청이 취소되었습니다 (ERR_NET_ABORTED)',
+  ERR_NET_HOST_NOT_ALLOWED: '호스트 네트워크 허용 목록에 없는 도메인입니다 (ERR_NET_HOST_NOT_ALLOWED)',
+  ERR_NET_LOOPBACK_NOT_ALLOWED: '허용되지 않은 로컬 루프백 포트입니다 (ERR_NET_LOOPBACK_NOT_ALLOWED)',
+  ERR_NET_PRIVATE_IP_BLOCKED: '사설·예약 IP 주소로의 연결이 차단되었습니다 (ERR_NET_PRIVATE_IP_BLOCKED)',
+  ERR_NET_REQUEST_FAILED: '네트워크 요청에 실패했습니다 (ERR_NET_REQUEST_FAILED)',
+});
+
+/**
+ * Formats UI input validation or network probe errors using a strict Korean Allowlist + Fail-Closed code (Zero-Raw-Echo).
+ *
+ * @param {unknown} err
+ * @param {{ sanitizeError?: Function } | null} [securityFacade=null]
+ * @param {{ fallbackCode?: string, prefix?: string }} [options]
+ * @returns {string}
+ */
+function formatUiInputOrProbeError(err, securityFacade = null, { fallbackCode = 'ERR_UNKNOWN', prefix = '' } = {}) {
+  const code = sanitizeUiErrorCode(err, fallbackCode, securityFacade);
+  if (Object.hasOwn(UI_INPUT_AND_PROBE_ERROR_MESSAGES, code)) {
+    const mapped = UI_INPUT_AND_PROBE_ERROR_MESSAGES[code];
+    return prefix ? `${prefix}: ${mapped}` : mapped;
+  }
+  return prefix ? `${prefix} (${code})` : `설정 오류 (${code})`;
+}
+
+function formatCloudResultFailure(prefix, res, securityFacade = null) {
+  const status = res && Number.isInteger(res.status) && res.status >= 100 && res.status <= 599 ? res.status : null;
+  const providerCode = res && typeof res.providerCode === 'string' ? res.providerCode : '';
+  if (res && res.code === 'ERR_CLOUD_API_EMPTY_MODELS') {
+    return `${prefix} (사용 가능한 모델 목록이 비어 있습니다.)`;
+  }
+  if (res && res.code === 'ERR_CLOUD_API_EMPTY_RESPONSE') {
+    return `${prefix} (응답 본문에 번역 텍스트가 비어 있습니다.)`;
+  }
+  if (status !== null) {
+    return `${prefix} (${formatCloudApiError(status, providerCode)})`;
+  }
+  const code = sanitizeUiErrorCode(res, 'ERR_CLOUD_API_REQUEST_FAILED', securityFacade);
+  return `${prefix} (${formatCloudApiError(code)})`;
 }
 
 function resolveThemeFacade(hostCapability, v3Ctx) {
@@ -892,7 +980,15 @@ function resolveSecurityFacade(hostCapability, v3Ctx) {
     typeof hostCapability.security.available === 'boolean' &&
     typeof hostCapability.security.redactText === 'function'
   ) {
-    return hostCapability.security;
+    if (typeof hostCapability.security.sanitizeError === 'function') {
+      return hostCapability.security;
+    }
+    return Object.freeze({
+      available: hostCapability.security.available,
+      hasSanitizeError: false,
+      redactText: hostCapability.security.redactText,
+      sanitizeError: (err, opts) => sanitizeErrorLocal(err, opts),
+    });
   }
   return createSecurityFacade(v3Ctx || hostCapability);
 }
@@ -1001,7 +1097,7 @@ function resolveUpdatesFacade(hostCapability, v3Ctx) {
   };
 }
 
-function summarizePluginUpdateInfo(info, fallbackVersion) {
+function summarizePluginUpdateInfo(info, fallbackVersion, securityFacade = null) {
   const curVer = (info && info.currentVersion) || fallbackVersion || '';
   const latestVer = (info && info.latestVersion) || curVer;
   const verTag = curVer ? `v${curVer}` : '';
@@ -1019,16 +1115,18 @@ function summarizePluginUpdateInfo(info, fallbackVersion) {
       showApply: true,
     };
   }
-  if (info && (info.requiresHostApproval || HOST_APPROVAL_UPDATE_REASONS.has(info.reason))) {
+  const infoCode =
+    info && (info.diagnostic || info.reason) ? sanitizeUiErrorCode(info, 'ERR_PLUGIN_UPDATE_FAILED', securityFacade) : null;
+  if (info && (info.requiresHostApproval || (infoCode && HOST_APPROVAL_UPDATE_REASONS.has(infoCode)))) {
     return {
-      text: formatUpdateErrorMessage(info.reason || 'ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL'),
+      text: formatUpdateErrorMessage(infoCode || 'ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL', securityFacade),
       kind: 'warn',
       showApply: false,
     };
   }
-  if (info && info.ok === false && info.reason) {
+  if (info && info.ok === false && infoCode) {
     return {
-      text: formatUpdateErrorMessage(info.reason),
+      text: formatUpdateErrorMessage(info, securityFacade),
       kind: 'err',
       showApply: false,
     };
@@ -1046,6 +1144,7 @@ function wireUpdatesBar({
   updatesFacade,
   externalNavFacade = null,
   uiFeedback = null,
+  securityFacade = null,
   currentVersion,
   isCardClosed,
   activeCardCleanups,
@@ -1153,13 +1252,14 @@ function wireUpdatesBar({
 
   function applyStatus(info) {
     if (isCardClosed()) return;
-    if (!info || info.supported === false || info.reason === 'ERR_UPDATE_DESKTOP_ONLY') {
+    const infoCode = info ? sanitizeUiErrorCode(info, 'ERR_UNKNOWN', securityFacade) : null;
+    if (!info || info.supported === false || infoCode === 'ERR_UPDATE_DESKTOP_ONLY') {
       updateBar.hidden = true;
       return;
     }
     lastInfo = info;
     updateBar.hidden = false;
-    const view = summarizePluginUpdateInfo(info, currentVersion);
+    const view = summarizePluginUpdateInfo(info, currentVersion, securityFacade);
     statusEl.textContent = view.text;
     statusEl.setAttribute('data-kind', view.kind);
     applyBtn.hidden = !view.showApply;
@@ -1175,8 +1275,9 @@ function wireUpdatesBar({
       const res = await externalNavFacade.openExternal(activeReleaseUrl);
       if (isCardClosed()) return;
       if ((!res || res.ok !== true) && uiFeedback && typeof uiFeedback.showToast === 'function') {
+        const navCode = sanitizeUiErrorCode(res, 'ERR_OPEN_EXTERNAL_FAILED', securityFacade);
         uiFeedback.showToast({
-          message: `릴리즈 페이지를 열지 못했습니다 (${(res && res.reason) || 'ERR_OPEN_EXTERNAL_FAILED'})`,
+          message: `릴리즈 페이지를 열지 못했습니다 (${navCode})`,
           variant: 'error',
         });
       }
@@ -1195,9 +1296,13 @@ function wireUpdatesBar({
     try {
       const res = await updatesFacade.check();
       applyStatus(res);
-    } catch (_err) {
+    } catch (err) {
       if (!isCardClosed()) {
-        statusEl.textContent = formatUpdateErrorMessage('ERR_UPDATE_CHECK_FAILED');
+        const errCode = sanitizeUiErrorCode(err, 'ERR_UPDATE_CHECK_FAILED', securityFacade);
+        statusEl.textContent = formatUpdateErrorMessage(
+          errCode === 'ERR_UNKNOWN' ? 'ERR_UPDATE_CHECK_FAILED' : errCode,
+          securityFacade
+        );
         statusEl.setAttribute('data-kind', 'err');
       }
     } finally {
@@ -1217,7 +1322,8 @@ function wireUpdatesBar({
     try {
       const res = await updatesFacade.requestUpdate();
       if (isCardClosed()) return;
-      if (!res || res.supported === false || res.reason === 'ERR_UPDATE_DESKTOP_ONLY') {
+      const updateCode = res ? sanitizeUiErrorCode(res, 'ERR_PLUGIN_UPDATE_FAILED', securityFacade) : null;
+      if (!res || res.supported === false || updateCode === 'ERR_UPDATE_DESKTOP_ONLY') {
         updateBar.hidden = true;
         return;
       }
@@ -1232,9 +1338,9 @@ function wireUpdatesBar({
           statusEl.setAttribute('data-kind', 'ok');
         }
       } else {
-        const needsHostApproval = Boolean(res.requiresHostApproval) || HOST_APPROVAL_UPDATE_REASONS.has(res.reason);
-        statusEl.textContent = formatUpdateErrorMessage(res.reason);
-        if (res.reason === 'ERR_ALREADY_UP_TO_DATE') {
+        const needsHostApproval = Boolean(res.requiresHostApproval) || HOST_APPROVAL_UPDATE_REASONS.has(updateCode);
+        statusEl.textContent = formatUpdateErrorMessage(res, securityFacade);
+        if (updateCode === 'ERR_ALREADY_UP_TO_DATE') {
           statusEl.setAttribute('data-kind', 'ok');
           applyBtn.hidden = true;
         } else if (needsHostApproval) {
@@ -1244,9 +1350,13 @@ function wireUpdatesBar({
           statusEl.setAttribute('data-kind', 'err');
         }
       }
-    } catch (_err) {
+    } catch (err) {
       if (!isCardClosed()) {
-        statusEl.textContent = formatUpdateErrorMessage('ERR_PLUGIN_UPDATE_FAILED');
+        const errCode = sanitizeUiErrorCode(err, 'ERR_PLUGIN_UPDATE_FAILED', securityFacade);
+        statusEl.textContent = formatUpdateErrorMessage(
+          errCode === 'ERR_UNKNOWN' ? 'ERR_PLUGIN_UPDATE_FAILED' : errCode,
+          securityFacade
+        );
         statusEl.setAttribute('data-kind', 'err');
       }
     } finally {
@@ -1386,7 +1496,6 @@ function createQuickSettingsUi({
   }
 
   const v3Ctx = extractV3Context(hostCapability);
-  const isPureV3 = Boolean(hostCapability && hostCapability.isPureV3 && v3Ctx);
 
   const effectiveFetch =
     typeof fetchFn === 'function'
@@ -1424,30 +1533,6 @@ function createQuickSettingsUi({
     }
     try {
       (targetWin.clearTimeout || clearTimeout)(id);
-    } catch (_err) {}
-  }
-
-  function managedSetInterval(fn, intervalMs) {
-    if (hostLifecycle && typeof hostLifecycle.setInterval === 'function') {
-      return hostLifecycle.setInterval(() => {
-        if (typeof fn === 'function') fn();
-      }, intervalMs);
-    }
-    return (targetWin.setInterval || setInterval)(() => {
-      if (typeof fn === 'function') fn();
-    }, intervalMs);
-  }
-
-  function managedClearInterval(id) {
-    if (id === null || id === undefined) return;
-    if (hostLifecycle && typeof hostLifecycle.clearInterval === 'function') {
-      try {
-        hostLifecycle.clearInterval(id);
-        return;
-      } catch (_err) {}
-    }
-    try {
-      (targetWin.clearInterval || clearInterval)(id);
     } catch (_err) {}
   }
 
@@ -1541,11 +1626,8 @@ function createQuickSettingsUi({
 
   let started = false;
   let disposed = false;
-  let statusbarRegistered = false;
   let v3StatusItemHandle = null;
   let v3ToggleCommandHandle = null;
-  let pollTimer = null;
-  let pollTicks = 0;
   let shiftKeyDown = false;
   let lastPointerShift = false;
   let saveInProgress = false;
@@ -1588,32 +1670,6 @@ function createQuickSettingsUi({
     });
   }
 
-  function clearPollTimer() {
-    if (pollTimer !== null) {
-      managedClearInterval(pollTimer);
-      pollTimer = null;
-    }
-  }
-
-  function hasV3StatusbarService() {
-    if (!v3Ctx || !v3Ctx.services || typeof v3Ctx.services.has !== 'function') return false;
-    try {
-      return Boolean(v3Ctx.services.has('host.statusbar'));
-    } catch (_err) {
-      return false;
-    }
-  }
-
-  function unregisterLegacyStatusbar() {
-    if (!statusbarRegistered) return;
-    if (targetWin.statusbarAddons && typeof targetWin.statusbarAddons.unregister === 'function') {
-      try {
-        targetWin.statusbarAddons.unregister(STATUSBAR_ADDON_ID);
-      } catch (_err) {}
-    }
-    statusbarRegistered = false;
-  }
-
   function handleStatusClick(evOrCtx, maybeEv) {
     if (disposed) return;
     const shiftPressed = Boolean(
@@ -1629,55 +1685,30 @@ function createQuickSettingsUi({
 
   function syncStatusbarButton() {
     if (disposed) return false;
+    if (!v3Ctx || !v3Ctx.ui || typeof v3Ctx.ui.registerStatusItem !== 'function') {
+      return false;
+    }
     const meta = computeStatusbarMeta(translator.getStatus());
-    const legacyApi = targetWin.statusbarAddons;
-    const hasLegacyApi = Boolean(legacyApi && typeof legacyApi.register === 'function');
-    const canUseV3StatusItem = Boolean(v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.registerStatusItem === 'function');
-    const preferV3StatusItem = Boolean(canUseV3StatusItem && (hasV3StatusbarService() || !hasLegacyApi));
-
-    if (preferV3StatusItem) {
-      unregisterLegacyStatusbar();
-      try {
-        if (v3StatusItemHandle && typeof v3StatusItemHandle.update === 'function') {
-          v3StatusItemHandle.update({
-            label: meta.label,
-            getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
-            tooltip: meta.title,
-            priority: meta.order,
-          });
-        } else {
-          v3StatusItemHandle = v3Ctx.ui.registerStatusItem({
-            id: STATUSBAR_ADDON_ID,
-            label: meta.label,
-            getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
-            surfaces: ['desktop', 'remote-web'],
-            tooltip: meta.title,
-            align: 'right',
-            priority: meta.order,
-            onClick: (ev) => handleStatusClick(ev),
-          });
-        }
-        clearPollTimer();
-        return true;
-      } catch (_err) {}
-    }
-
-    if (!hasLegacyApi) return false;
-    if (v3StatusItemHandle && typeof v3StatusItemHandle.dispose === 'function') {
-      try {
-        v3StatusItemHandle.dispose();
-      } catch (_err) {}
-      v3StatusItemHandle = null;
-    }
     try {
-      legacyApi.register({
-        ...meta,
-        onClick(ctx, ev) {
-          handleStatusClick(ctx, ev);
-        },
-      });
-      statusbarRegistered = true;
-      clearPollTimer();
+      if (v3StatusItemHandle && typeof v3StatusItemHandle.update === 'function') {
+        v3StatusItemHandle.update({
+          label: meta.label,
+          getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
+          tooltip: meta.title,
+          priority: meta.order,
+        });
+      } else {
+        v3StatusItemHandle = v3Ctx.ui.registerStatusItem({
+          id: STATUSBAR_ADDON_ID,
+          label: meta.label,
+          getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
+          surfaces: ['desktop', 'remote-web'],
+          tooltip: meta.title,
+          align: 'right',
+          priority: meta.order,
+          onClick: (evOrCtx, maybeEv) => handleStatusClick(evOrCtx, maybeEv),
+        });
+      }
       return true;
     } catch (_err) {
       return false;
@@ -1702,7 +1733,7 @@ function createQuickSettingsUi({
       }
       const res = await translator.saveSettings(patch);
       if (!res || res.ok !== true) {
-        const errMsg = redactUiText(formatErrorMessage(res && res.reason));
+        const errMsg = formatErrorMessage(res, securityFacade);
         uiFeedback.showToast({ message: errMsg, variant: 'error' });
         openModal({ initialError: errMsg });
       } else {
@@ -1975,7 +2006,7 @@ function createQuickSettingsUi({
     const bannerText = targetDoc.createElement('span');
     bannerText.textContent = cfg.settingsMissing
       ? '설정 파일이 없어 안전 차단 상태입니다. 저장하면 기본 설정으로 복구됩니다.'
-      : `설정 오류(${cfg.lastError || 'SETTINGS_FILE_CORRUPTED'})로 안전 차단 상태입니다.`;
+      : `설정 오류(${sanitizeUiErrorCode(cfg.lastError, 'SETTINGS_FILE_CORRUPTED', securityFacade)})로 안전 차단 상태입니다.`;
     const recoverBtn = targetDoc.createElement('button');
     recoverBtn.type = 'button';
     recoverBtn.className = 'ko-qs-btn ko-qs-btn-danger';
@@ -2037,9 +2068,10 @@ function createQuickSettingsUi({
     bridgeConnectBtn.addEventListener('click', () => {
       const res = remoteBridgeFacade.openDialog();
       if (!res || res.ok !== true) {
-        const msg = `호스트 브리지 창을 열지 못했습니다 (${(res && res.reason) || 'ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE'})`;
+        const dialogCode = sanitizeUiErrorCode(res, 'ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE', securityFacade);
+        const msg = `호스트 브리지 창을 열지 못했습니다 (${dialogCode})`;
         setFeedback(msg, 'err');
-        uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+        uiFeedback.showToast({ message: msg, variant: 'error' });
       }
     });
 
@@ -2236,7 +2268,7 @@ function createQuickSettingsUi({
 
     body.appendChild(llmBox);
 
-    // External Cloud API Config Box (Extenra v3.3.0 ctx.secrets + net.fetch secretHeaders)
+    // External Cloud API Config Box (Extenra v5.0.0 ctx.secrets + net.fetch secretHeaders)
     cloudBox.className = 'ko-qs-cloud-box';
     cloudBox.setAttribute('data-testid', 'ko-qs-cloud-section');
     const cloudCfg = { ...DEFAULT_CLOUD_API_CONFIG, ...(cfg.cloudApiConfig || {}) };
@@ -2458,7 +2490,7 @@ function createQuickSettingsUi({
     const apiKeyStatusPill = targetDoc.createElement('span');
     apiKeyStatusPill.className = 'ko-qs-secret-pill';
     apiKeyStatusPill.setAttribute('data-testid', 'ko-qs-cloud-key-status');
-    apiKeyStatusPill.textContent = secretsFacade.available ? '확인 중...' : 'Extenra v3.3.0+ 필요';
+    apiKeyStatusPill.textContent = secretsFacade.available ? '확인 중...' : 'Extenra v5.0.0+ 필요';
     apiKeyMeta.appendChild(apiKeyLbl);
     apiKeyMeta.appendChild(apiKeyStatusPill);
 
@@ -2492,7 +2524,7 @@ function createQuickSettingsUi({
     cloudTestResultEl.setAttribute('data-testid', 'ko-qs-cloud-test-result');
     cloudTestResultEl.textContent = secretsFacade.available
       ? 'API 키는 호스트 암호화 금고에 저장되며 번역 요청 시 호스트가 헤더를 주입합니다.'
-      : '외부 API 키 저장을 위해 Extenra v3.3.0 이상 호스트가 필요합니다.';
+      : '외부 API 키 저장을 위해 Extenra v5.0.0 이상 호스트가 필요합니다.';
     const cloudTestBtn = targetDoc.createElement('button');
     cloudTestBtn.type = 'button';
     cloudTestBtn.className = 'ko-qs-btn';
@@ -2516,7 +2548,7 @@ function createQuickSettingsUi({
       const seq = ++modelFetchSeq;
       if (!secretsFacade.available) {
         if (!silent) {
-          cloudTestResultEl.textContent = 'Extenra v3.3.0 이상 호스트의 시크릿 저장소가 필요합니다.';
+          cloudTestResultEl.textContent = 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.';
           cloudTestResultEl.setAttribute('data-kind', 'err');
         }
         return false;
@@ -2535,7 +2567,7 @@ function createQuickSettingsUi({
         const secretSave = await persistPendingCloudSecretIfEntered();
         if (seq !== modelFetchSeq) return false;
         if (!secretSave.ok) {
-          cloudTestResultEl.textContent = formatErrorMessage(secretSave.reason);
+          cloudTestResultEl.textContent = formatErrorMessage(secretSave, securityFacade);
           cloudTestResultEl.setAttribute('data-kind', 'err');
           return false;
         }
@@ -2567,7 +2599,6 @@ function createQuickSettingsUi({
           },
           fetchFn: effectiveFetch,
           signal: reqCtrl.signal,
-          hostRedactFn: securityFacade.available ? securityFacade.redactText : null,
         });
         if (seq !== modelFetchSeq || presetSelect.value !== activePresetId) return false;
         if (res.ok && Array.isArray(res.models) && res.models.length > 0) {
@@ -2581,7 +2612,7 @@ function createQuickSettingsUi({
           return true;
         }
         if (!silent) {
-          cloudTestResultEl.textContent = redactUiText(`모델 목록 불러오기 실패 (${res.reason || `HTTP ${res.status}`})`);
+          cloudTestResultEl.textContent = formatCloudResultFailure('모델 목록 불러오기 실패', res, securityFacade);
           cloudTestResultEl.setAttribute('data-kind', 'err');
         }
         return false;
@@ -2600,7 +2631,7 @@ function createQuickSettingsUi({
     async function refreshCloudKeyStatus({ autoLoadModels = true } = {}) {
       const seq = ++keyStatusSeq;
       if (!secretsFacade.available) {
-        apiKeyStatusPill.textContent = 'Extenra v3.3.0+ 필요';
+        apiKeyStatusPill.textContent = 'Extenra v5.0.0+ 필요';
         apiKeyStatusPill.setAttribute('data-state', 'warn');
         apiKeyDelBtn.disabled = true;
         return false;
@@ -2797,6 +2828,7 @@ function createQuickSettingsUi({
       updatesFacade,
       externalNavFacade,
       uiFeedback,
+      securityFacade,
       currentVersion: (status && status.version) || (hostCapability && hostCapability.version) || null,
       isCardClosed: () => disposed || cardClosed,
       activeCardCleanups,
@@ -2843,12 +2875,12 @@ function createQuickSettingsUi({
       const rawUrl = String(urlInput.value || '').trim();
       const allowRemoteHttps = Boolean(remoteChk.checked);
       if (hasForbiddenSecretUrlParam(rawUrl)) {
-        throw new Error('서버 주소에 비밀 쿼리 파라미터(key/token 등)를 넣을 수 없습니다.');
+        throw new Error('FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL');
       }
       const parsedUrl = validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps });
       const rawTimeout = Number(timeoutInput.value);
       if (!Number.isFinite(rawTimeout) || rawTimeout < 1000 || rawTimeout > 120000) {
-        throw new Error('타임아웃은 1000~120000ms 범위여야 합니다.');
+        throw new Error('ERR_INVALID_LLM_TIMEOUT_MS');
       }
       const model = String(modelInput.value || '').trim().slice(0, 128) || 'gemma3:4b';
       const apiFormat = formatSelect.value === 'openai' ? 'openai' : 'ollama';
@@ -2864,7 +2896,7 @@ function createQuickSettingsUi({
     function readValidatedCloudInput() {
       const modelValue = String(cloudModelInput.value || '').trim();
       if (!modelValue) {
-        throw new Error('모델을 선택하거나 직접 입력해 주세요. (API 키 입력 후 [불러오기]로 현재 제공 모델을 조회할 수 있습니다)');
+        throw new Error('ERR_CLOUD_API_MODEL_REQUIRED');
       }
       const validated = validateCloudApiConfig(
         {
@@ -2892,7 +2924,13 @@ function createQuickSettingsUi({
       const secretKey = getCloudSecretKeyForPreset(presetSelect.value);
       const res = await secretsFacade.set(secretKey, rawKey);
       if (!res || res.ok !== true) {
-        return { saved: false, ok: false, reason: (res && res.reason) || 'ERR_SECRETS_SAVE_FAILED' };
+        const secCode = sanitizeUiErrorCode(res, 'ERR_SECRETS_SAVE_FAILED', securityFacade);
+        return {
+          saved: false,
+          ok: false,
+          reason: secCode,
+          diagnostic: res && typeof res === 'object' && res.diagnostic ? res.diagnostic : null,
+        };
       }
       apiKeyInput.value = '';
       await refreshCloudKeyStatus({ autoLoadModels: false });
@@ -2938,7 +2976,10 @@ function createQuickSettingsUi({
           try {
             nextLlmConfig = readValidatedLlmInput();
           } catch (err) {
-            setFeedback(err && err.message ? err.message : '로컬 LLM 설정이 올바르지 않습니다.', 'err');
+            setFeedback(
+              formatUiInputOrProbeError(err, securityFacade, { fallbackCode: 'ERR_INVALID_LLM_CONFIG' }),
+              'err'
+            );
             return;
           }
           let nextCloudConfig = { ...DEFAULT_CLOUD_API_CONFIG, ...(cfg.cloudApiConfig || {}) };
@@ -2946,13 +2987,16 @@ function createQuickSettingsUi({
             try {
               nextCloudConfig = readValidatedCloudInput();
             } catch (err) {
-              setFeedback(err && err.message ? err.message : '외부 API 설정이 올바르지 않습니다.', 'err');
+              setFeedback(
+                formatUiInputOrProbeError(err, securityFacade, { fallbackCode: 'ERR_INVALID_CLOUD_CONFIG' }),
+                'err'
+              );
               return;
             }
             setFeedback('API 키를 안전하게 저장하는 중...', 'info');
             const secretRes = await persistPendingCloudSecretIfEntered();
             if (!secretRes.ok) {
-              setFeedback(formatErrorMessage(secretRes.reason), 'err');
+              setFeedback(formatErrorMessage(secretRes, securityFacade), 'err');
               return;
             }
           }
@@ -2972,7 +3016,7 @@ function createQuickSettingsUi({
         setFeedback('설정을 저장하는 중...', 'info');
         const res = await translator.saveSettings(patch);
         if (!res || res.ok !== true) {
-          setFeedback(formatErrorMessage(res && res.reason), 'err');
+          setFeedback(formatErrorMessage(res, securityFacade), 'err');
           return;
         }
         banner.hidden = true;
@@ -2999,7 +3043,9 @@ function createQuickSettingsUi({
       try {
         nextLlm = readValidatedLlmInput();
       } catch (err) {
-        testResultEl.textContent = err && err.message ? err.message : '잘못된 서버 주소입니다.';
+        testResultEl.textContent = formatUiInputOrProbeError(err, securityFacade, {
+          fallbackCode: 'ERR_INVALID_LLM_CONFIG',
+        });
         testResultEl.setAttribute('data-kind', 'err');
         return;
       }
@@ -3016,7 +3062,10 @@ function createQuickSettingsUi({
           signal: reqCtrl.signal,
         });
         if (!res || !res.ok) {
-          testResultEl.textContent = `연결 실패 (HTTP ${res ? res.status : 'ERR'})`;
+          const validStatus = res && Number.isInteger(res.status) && res.status >= 100 && res.status <= 599 ? res.status : null;
+          testResultEl.textContent = validStatus
+            ? `연결 실패 (HTTP ${validStatus})`
+            : `연결 실패 (${sanitizeUiErrorCode(res, 'ERR_NET_REQUEST_FAILED', securityFacade)})`;
           testResultEl.setAttribute('data-kind', 'err');
           return;
         }
@@ -3030,7 +3079,10 @@ function createQuickSettingsUi({
           modelCount !== null ? `연결 성공 · 모델 ${modelCount}개 확인` : '연결 성공';
         testResultEl.setAttribute('data-kind', 'ok');
       } catch (err) {
-        testResultEl.textContent = redactUiText(`연결 실패 (${err && err.message ? err.message : String(err)})`);
+        testResultEl.textContent = formatUiInputOrProbeError(err, securityFacade, {
+          fallbackCode: 'ERR_NET_REQUEST_FAILED',
+          prefix: '연결 실패',
+        });
         testResultEl.setAttribute('data-kind', 'err');
       } finally {
         reqCtrl.cleanup();
@@ -3040,7 +3092,7 @@ function createQuickSettingsUi({
 
     async function handleTestCloudConnection() {
       if (!secretsFacade.available) {
-        cloudTestResultEl.textContent = 'Extenra v3.3.0 이상 호스트의 시크릿 저장소가 필요합니다.';
+        cloudTestResultEl.textContent = 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.';
         cloudTestResultEl.setAttribute('data-kind', 'err');
         return;
       }
@@ -3053,7 +3105,9 @@ function createQuickSettingsUi({
       try {
         nextCloud = readValidatedCloudInput();
       } catch (err) {
-        cloudTestResultEl.textContent = err && err.message ? err.message : '외부 API 설정이 올바르지 않습니다.';
+        cloudTestResultEl.textContent = formatUiInputOrProbeError(err, securityFacade, {
+          fallbackCode: 'ERR_INVALID_CLOUD_CONFIG',
+        });
         cloudTestResultEl.setAttribute('data-kind', 'err');
         return;
       }
@@ -3063,7 +3117,7 @@ function createQuickSettingsUi({
       try {
         const secretSave = await persistPendingCloudSecretIfEntered();
         if (!secretSave.ok) {
-          cloudTestResultEl.textContent = formatErrorMessage(secretSave.reason);
+          cloudTestResultEl.textContent = formatErrorMessage(secretSave, securityFacade);
           cloudTestResultEl.setAttribute('data-kind', 'err');
           return;
         }
@@ -3079,7 +3133,6 @@ function createQuickSettingsUi({
             config: nextCloud,
             fetchFn: effectiveFetch,
             signal: reqCtrl.signal,
-            hostRedactFn: securityFacade.available ? securityFacade.redactText : null,
           });
           if (probe.ok) {
             cloudTestResultEl.textContent = probe.sample
@@ -3087,7 +3140,7 @@ function createQuickSettingsUi({
               : '연결 성공';
             cloudTestResultEl.setAttribute('data-kind', 'ok');
           } else {
-            cloudTestResultEl.textContent = redactUiText(`연결 실패 (${probe.reason || `HTTP ${probe.status}`})`);
+            cloudTestResultEl.textContent = formatCloudResultFailure('연결 실패', probe, securityFacade);
             cloudTestResultEl.setAttribute('data-kind', 'err');
           }
         } finally {
@@ -3109,9 +3162,10 @@ function createQuickSettingsUi({
           mimeType: 'application/json;charset=utf-8',
         });
         if (!res || res.ok !== true) {
-          const msg = `설정 내보내기 실패 (${(res && res.reason) || 'ERR_FILE_EXPORT_FAILED'})`;
+          const exportCode = sanitizeUiErrorCode(res, 'ERR_FILE_EXPORT_FAILED', securityFacade);
+          const msg = `설정 내보내기 실패 (${exportCode})`;
           setFeedback(msg, 'err');
-          uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+          uiFeedback.showToast({ message: msg, variant: 'error' });
           return;
         }
         const okMsg = '설정을 JSON 파일로 내보냈습니다. (API 키 제외)';
@@ -3137,18 +3191,18 @@ function createQuickSettingsUi({
           return;
         }
         if (!imported || imported.ok !== true || typeof imported.text !== 'string') {
-          const msg = formatImportErrorMessage(imported && imported.reason);
+          const msg = formatImportErrorMessage(imported, securityFacade);
           setFeedback(msg, 'err');
-          uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+          uiFeedback.showToast({ message: msg, variant: 'error' });
           return;
         }
         let validated;
         try {
           validated = parseAndValidateImportedSettingsJson(imported.text);
         } catch (err) {
-          const msg = formatImportErrorMessage(err && err.message ? err.message : 'ERR_SETTINGS_IMPORT_FAILED');
+          const msg = formatImportErrorMessage(err, securityFacade);
           setFeedback(msg, 'err');
-          uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+          uiFeedback.showToast({ message: msg, variant: 'error' });
           return;
         }
         if (uiFeedback.hasConfirm) {
@@ -3179,9 +3233,9 @@ function createQuickSettingsUi({
         try {
           const saveRes = await translator.saveSettings(validated);
           if (!saveRes || saveRes.ok !== true) {
-            const msg = formatErrorMessage(saveRes && saveRes.reason);
+            const msg = formatErrorMessage(saveRes, securityFacade);
             setFeedback(msg, 'err');
-            uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+            uiFeedback.showToast({ message: msg, variant: 'error' });
             return;
           }
           banner.hidden = true;
@@ -3287,9 +3341,10 @@ function createQuickSettingsUi({
         const res = await clipboardFacade.writeText(text);
         if (disposed || cardClosed) return;
         if (!res || res.ok !== true) {
-          const msg = `진단 복사 실패 (${(res && res.reason) || 'ERR_CLIPBOARD_WRITE_FAILED'})`;
+          const clipCode = sanitizeUiErrorCode(res, 'ERR_CLIPBOARD_WRITE_FAILED', securityFacade);
+          const msg = `진단 복사 실패 (${clipCode})`;
           setFeedback(msg, 'err');
-          uiFeedback.showToast({ message: redactUiText(msg), variant: 'error' });
+          uiFeedback.showToast({ message: msg, variant: 'error' });
           return;
         }
         const okMsg = '진단 정보를 클립보드에 복사했습니다.';
@@ -3382,7 +3437,7 @@ function createQuickSettingsUi({
       activeModalHandles = null;
     };
 
-    const useV3Overlay = Boolean(isPureV3 && v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.openModal === 'function');
+    const useV3Overlay = Boolean(v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.openModal === 'function');
     let portal;
     if (useV3Overlay) {
       portal = v3Ctx.ui.openModal({
@@ -3390,8 +3445,6 @@ function createQuickSettingsUi({
         placement: { zone: 'surface-center', width: 516 },
         onClose: onPortalClosed,
       });
-    } else if (hostCapability && typeof hostCapability.openModal === 'function') {
-      portal = hostCapability.openModal(QUICK_SETTINGS_MODAL_SLOT_ID, { shadow: true, onClose: onPortalClosed });
     } else {
       portal = createFallbackPortal(onPortalClosed);
     }
@@ -3499,14 +3552,6 @@ function createQuickSettingsUi({
       },
       true
     );
-    addTrackedListener(
-      targetWin,
-      'statusbar-addons-ready',
-      () => {
-        syncStatusbarButton();
-      },
-      false
-    );
 
     if (typeof translator.subscribeStatus === 'function') {
       unsubStatus = translator.subscribeStatus((st) => {
@@ -3524,7 +3569,7 @@ function createQuickSettingsUi({
       });
     }
 
-    // Tier-1 Unified Settings Page (v3) or Legacy Settings Tab (v2)
+    // Tier-1 Unified Settings Page (`AddonContextV3`)
     if (v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.registerSettingsPage === 'function') {
       try {
         const pageReg = v3Ctx.ui.registerSettingsPage({
@@ -3557,17 +3602,9 @@ function createQuickSettingsUi({
         });
         if (pageReg) hostRegistrations.push(pageReg);
       } catch (_err) {}
-    } else if (hostCapability && typeof hostCapability.registerSettingsTab === 'function') {
-      try {
-        const reg = hostCapability.registerSettingsTab(QUICK_SETTINGS_TAB_ID, {
-          label: '한국어 번역 설정',
-          onSelect: () => openModal(),
-        });
-        if (reg) hostRegistrations.push(reg);
-      } catch (_err) {}
     }
 
-    // Tier-1 Commands (v3) or Legacy Actions (v2)
+    // Tier-1 Commands (`AddonContextV3`)
     if (v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.registerCommand === 'function') {
       try {
         const openReg = v3Ctx.ui.registerCommand(HOST_ACTION_IDS.openQuickSettings, {
@@ -3588,27 +3625,9 @@ function createQuickSettingsUi({
           hostRegistrations.push(toggleReg);
         }
       } catch (_err) {}
-    } else if (hostCapability && typeof hostCapability.registerAction === 'function') {
-      try {
-        const openReg = hostCapability.registerAction(HOST_ACTION_IDS.openQuickSettings, {
-          label: '한국어 번역 설정 열기',
-          run: () => openModal(),
-        });
-        if (openReg) hostRegistrations.push(openReg);
-      } catch (_err) {}
-      try {
-        const toggleReg = hostCapability.registerAction(HOST_ACTION_IDS.toggleEngine, {
-          label: '번역 엔진 전환 (구글 ↔ 로컬 LLM)',
-          run: () => toggleEngineQuick(),
-        });
-        if (toggleReg) hostRegistrations.push(toggleReg);
-      } catch (_err) {}
     }
 
-    const hasServiceSubscription = Boolean(
-      v3Ctx && v3Ctx.services && typeof v3Ctx.services.onDidChange === 'function'
-    );
-    if (hasServiceSubscription) {
+    if (v3Ctx && v3Ctx.services && typeof v3Ctx.services.onDidChange === 'function') {
       try {
         const unsubService = v3Ctx.services.onDidChange('host.statusbar', () => {
           if (!disposed) {
@@ -3621,25 +3640,13 @@ function createQuickSettingsUi({
       } catch (_err) {}
     }
 
-    if (!syncStatusbarButton() && !hasServiceSubscription) {
-      pollTicks = 0;
-      pollTimer = managedSetInterval(() => {
-        pollTicks += 1;
-        if (disposed || syncStatusbarButton() || pollTicks >= 20) {
-          clearPollTimer();
-        }
-      }, 500);
-      if (pollTimer && typeof pollTimer.unref === 'function') {
-        pollTimer.unref();
-      }
-    }
+    syncStatusbarButton();
   }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
     started = false;
-    clearPollTimer();
     closeModal();
     cleanupActiveCard();
     v3ToggleCommandHandle = null;
@@ -3673,7 +3680,6 @@ function createQuickSettingsUi({
         fn();
       } catch (_err) {}
     }
-    unregisterLegacyStatusbar();
   }
 
   return {
@@ -3699,9 +3705,11 @@ module.exports = {
   deriveToggleSaveState,
   computeStatusbarMeta,
   buildProbeUrl,
+  sanitizeUiErrorCode,
   formatErrorMessage,
   formatImportErrorMessage,
   formatUpdateErrorMessage,
+  formatUiInputOrProbeError,
   summarizePluginUpdateInfo,
   createQuickSettingsUi,
 };

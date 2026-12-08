@@ -300,7 +300,7 @@ test('host-capability-adapter facades for theme, files, uiFeedback, and security
   assert.equal(badSec.redactText('secret-fallback'), 'secret-fallback');
   assert.equal(badSec.redactText(''), '');
 
-  // Pure V3 and V2-wrapped adapter expose all 4 facades
+  // Pure V3 adapter exposes all 4 facades; legacy V2 wrapper fails closed in v5.0.0
   const mock = createV3MockContext({ initialMode: 'light' });
   const pureAdapted = createHostCapabilityAdapter(mock.v3Ctx);
   assert.equal(pureAdapted.theme.available, true);
@@ -311,11 +311,11 @@ test('host-capability-adapter facades for theme, files, uiFeedback, and security
   assert.equal(pureAdapted.security.available, true);
   assert.equal(pureAdapted.security.redactText('tok ghp_1234567890abcdef'), 'tok [HOST_REDACTED]');
 
-  const v2Wrapped = createHostCapabilityAdapter({ v3: mock.v3Ctx, hostProfileId: 'antigravity-desktop' });
-  assert.equal(v2Wrapped.theme.getMode(), 'light');
-  assert.equal(v2Wrapped.files.available, true);
-  assert.equal(v2Wrapped.uiFeedback.hasConfirm, true);
-  assert.equal(v2Wrapped.security.available, true);
+  assert.equal(
+    createHostCapabilityAdapter({ v3: mock.v3Ctx, hostProfileId: 'antigravity-desktop' }),
+    null,
+    'v5.0.0 must reject legacy V2 wrapper handles fail-closed'
+  );
 });
 
 test('settings-backup validates exported payloads and fails closed on prototype pollution, secrets, SSRF, and malformed imports', () => {
@@ -401,7 +401,7 @@ test('settings-backup validates exported payloads and fails closed on prototype 
           llmConfig: { ...exported.llmConfig, baseUrl: 'http://169.254.169.254/latest' },
         })
       ),
-    /Non-loopback endpoint/
+    /ERR_ENDPOINT_NON_HTTPS_FORBIDDEN/
   );
   assert.throws(
     () =>
@@ -514,7 +514,8 @@ test('settings-backup validates exported payloads and fails closed on prototype 
   assert.match(formatImportErrorMessage('DUPLICATE_CUSTOM_PROVIDER_ID:x'), /중복/);
   assert.match(formatImportErrorMessage('INVALID_BOOLEAN_SETTING:enabled'), /불리언/);
   assert.match(formatImportErrorMessage('INVALID_PROVIDER_ID:bad'), /프로바이더/);
-  assert.match(formatImportErrorMessage('OTHER_ERR'), /OTHER_ERR/);
+  assert.match(formatImportErrorMessage('ERR_OTHER_IMPORT'), /ERR_OTHER_IMPORT/);
+  assert.match(formatImportErrorMessage('OTHER_ERR'), /ERR_SETTINGS_IMPORT_FAILED/);
 });
 
 test('ctx.theme real-time synchronization updates Thinking overlay CSS and Quick Settings modal theme without leaks', () => {
@@ -738,6 +739,7 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
       { text: async () => JSON.stringify({ error: { message: 'leaked ghp_abcdefghij123456' } }) },
       mock.v3Ctx.security.redactText
     );
+    assert.equal(detailRedacted, '');
     assert.equal(detailRedacted.includes('ghp_abcdefghij'), false);
 
     // Feedback error redacts host-level secrets
@@ -810,12 +812,12 @@ test(
     }
   const sdk = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
   const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v3.json'), 'utf8'));
-  assert.equal(manifest.version, '4.0.0');
+  assert.equal(manifest.version, '5.0.0');
   assert.equal(manifest.permissions.ui.dialogs, true);
 
   const host = sdk.createTestHost({
     surface: 'desktop',
-    hostVersion: '4.0.0',
+    hostVersion: '5.0.0',
     themeMode: 'light',
     initialSettings: {
       'ko-thought-translator': {

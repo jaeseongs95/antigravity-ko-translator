@@ -227,6 +227,34 @@ function createTranslationService({
     }, saveDebounceMs);
   }
 
+  function collectValidCacheKeys(parsed) {
+    let purged = 0;
+    const validKeys = [];
+    for (const k of Object.keys(parsed)) {
+      const v = parsed[k];
+      if (typeof v === 'string' && v && !isInvalidCachedOrTranslatedText(v, k)) {
+        validKeys.push(k);
+      } else {
+        purged++;
+      }
+    }
+    return { validKeys, purged };
+  }
+
+  function findPrefixFragmentKeys(validKeys) {
+    const sortedKeys =
+      typeof validKeys.toSorted === 'function' ? validKeys.toSorted(compareLex) : validKeys.slice().sort(compareLex);
+    const prefixFragments = new Set();
+    for (let i = 0; i < sortedKeys.length - 1; i++) {
+      const cur = sortedKeys[i];
+      const next = sortedKeys[i + 1];
+      if (next.length > cur.length && next.startsWith(cur) && !/[.!?:)"'\]]$/.test(cur.trim())) {
+        prefixFragments.add(cur);
+      }
+    }
+    return prefixFragments;
+  }
+
   function hydrateCache() {
     if (!storage || typeof storage.getItem !== 'function') return;
     const raw = storage.getItem(cacheStorageKey);
@@ -234,25 +262,9 @@ function createTranslationService({
     try {
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
-      let purged = 0;
-      const validKeys = [];
-      for (const k of Object.keys(parsed)) {
-        const v = parsed[k];
-        if (typeof v === 'string' && v && !isInvalidCachedOrTranslatedText(v, k)) {
-          validKeys.push(k);
-        } else {
-          purged++;
-        }
-      }
-      const sortedKeys = validKeys.toSorted(compareLex);
-      const prefixFragments = new Set();
-      for (let i = 0; i < sortedKeys.length - 1; i++) {
-        const cur = sortedKeys[i];
-        const next = sortedKeys[i + 1];
-        if (next.length > cur.length && next.startsWith(cur) && !/[.!?:)"'\]]$/.test(cur.trim())) {
-          prefixFragments.add(cur);
-        }
-      }
+      const { validKeys, purged: invalidCount } = collectValidCacheKeys(parsed);
+      const prefixFragments = findPrefixFragmentKeys(validKeys);
+      let purged = invalidCount;
       for (let i = 0; i < validKeys.length; i++) {
         const k = validKeys[i];
         if (prefixFragments.has(k)) {

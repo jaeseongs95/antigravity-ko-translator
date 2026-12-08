@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart LR
-  Host["Antigravity 데스크톱 / 원격 웹"] --> Extenra["Extenra 호스트 (>= 4.0.0)\nAddonContextV3 · ctx.secrets · net.fetch"]
+  Host["Antigravity 데스크톱 / 원격 웹"] --> Extenra["Extenra 호스트 (>= 5.0.0)\nAddonContextV3 · ctx.secrets · ctx.security · net.fetch"]
   Extenra --> Bundle["dist/renderer.js\n읽기 전용 DOM 오버레이 + 빠른 설정 모달"]
   Bundle --> Google["구글 번역 (HTTPS)"]
   Bundle --> LocalLLM["로컬 LLM (Ollama / OpenAI 루프백)"]
@@ -24,7 +24,7 @@ flowchart LR
 ## 사전 요구사항
 - **운영체제**: Windows, macOS 또는 Linux
 - **원격 웹 (Userscript)**: **Tampermonkey**, **Violentmonkey** 또는 **Userscripts(iOS/macOS Safari)** 가 설치된 브라우저
-- **데스크톱 네이티브 앱**: **Node.js `>= 24.0.0`** 및 **[Extenra](https://github.com/jaeseongs95/extenra) `>= 4.0.0`**
+- **데스크톱 네이티브 앱**: **Node.js `>= 24.0.0`** 및 **[Extenra](https://github.com/jaeseongs95/extenra) `>= 5.0.0`**
 
 ## 설치
 

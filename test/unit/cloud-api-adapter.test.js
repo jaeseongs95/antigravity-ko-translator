@@ -489,7 +489,7 @@ test('cloud-api uses max_completion_tokens and omits temperature:0 for modern Op
   assert.equal(probeOk.ok, true);
   assert.equal(probeOk.sample, '준비 완료.');
 
-  // HTTP 400 server JSON error message is surfaced (with secret redaction)
+  // HTTP 400 server JSON error body is NEVER echoed (v4.1.0 Zero-Raw-Echo -> fixed Korean guidance)
   const probeErr = await probeCloudApiConnection({
     config: { preset: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-6-luna', timeoutMs: 20000 },
     fetchFn: async () => ({
@@ -497,13 +497,16 @@ test('cloud-api uses max_completion_tokens and omits temperature:0 for modern Op
       status: 400,
       text: async () =>
         JSON.stringify({
-          error: { message: 'Invalid model parameter near sk-secret1234567890' },
+          error: { code: 'invalid_request_error', message: 'Invalid model parameter near sk-secret1234567890' },
         }),
     }),
   });
   assert.equal(probeErr.ok, false);
   assert.equal(probeErr.status, 400);
-  assert.match(probeErr.reason, /외부 API HTTP 오류 \(400\): Invalid model parameter near \[REDACTED\]/);
+  assert.equal(probeErr.code, 'ERR_CLOUD_API_INVALID_REQUEST');
+  assert.match(probeErr.reason, /외부 API 요청 형식 오류 \(HTTP 400\)/);
+  assert.equal(probeErr.reason.includes('sk-secret1234567890'), false);
+  assert.equal(probeErr.reason.includes('Invalid model parameter'), false);
 });
 
 test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini, and OpenAI-compat and Quick Settings UI populates model select box with custom fallback', async () => {

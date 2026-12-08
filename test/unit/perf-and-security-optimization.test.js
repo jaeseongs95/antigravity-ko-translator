@@ -511,7 +511,7 @@ test('Security hardening: oversized response DoS cap, prompt-injection amplifica
     delete Object.prototype.translations;
   }
 
-  // S5: Expanded secret redaction in HTTP error details
+  // S5: Zero-Raw-Echo on Cloud API HTTP error responses (raw secret body is never echoed)
   const redactedProbe = await probeCloudApiConnection({
     config: { preset: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', timeoutMs: 20000 },
     fetchFn: async () => ({
@@ -529,7 +529,8 @@ test('Security hardening: oversized response DoS cap, prompt-injection amplifica
   assert.equal(redactedProbe.reason.includes('gsk_secret123456'), false);
   assert.equal(redactedProbe.reason.includes('xai-token987654'), false);
   assert.equal(redactedProbe.reason.includes('rawSecretVal99'), false);
-  assert.match(redactedProbe.reason, /\[REDACTED\]/);
+  assert.equal(redactedProbe.reason.includes('Rejected'), false);
+  assert.match(redactedProbe.reason, /API 인증 실패 \(HTTP 401\)/);
 });
 
 test('ObserverScheduler throttles default full-document scanAll to 120ms while keeping fastPass immediate', async () => {

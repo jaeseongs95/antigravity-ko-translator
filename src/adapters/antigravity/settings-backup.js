@@ -38,11 +38,17 @@ const BOOLEAN_SETTING_KEYS = Object.freeze([
   'translateStaticUi',
 ]);
 
+let sharedTextEncoder = null;
+
 function measureUtf8Bytes(str) {
-  if (typeof TextEncoder === 'function') {
-    return new TextEncoder().encode(str).length;
+  const s = String(str || '');
+  if (!sharedTextEncoder && typeof TextEncoder === 'function') {
+    sharedTextEncoder = new TextEncoder();
   }
-  return str.length * 3;
+  if (sharedTextEncoder) {
+    return sharedTextEncoder.encode(s).length;
+  }
+  return typeof Buffer !== 'undefined' && typeof Buffer.byteLength === 'function' ? Buffer.byteLength(s, 'utf8') : s.length * 3;
 }
 
 function hasDangerousJsonKey(value) {

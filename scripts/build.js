@@ -6,10 +6,12 @@
  * - `dist/renderer.js` — self-contained browser IIFE for Isolated World 998 & Remote Web (`AddonManifest.v3`, renderer-only).
  */
 
+const { assertSupportedNodeVersion, assertCliMainNodeVersion } = require('../host/node-version-guard');
+if (require.main === module) assertCliMainNodeVersion('[build]');
+
 const path = require('node:path');
 const crypto = require('node:crypto');
 const esbuild = require('esbuild');
-const { assertSupportedNodeVersion } = require('../host/node-version-guard');
 const {
   lstatNoFollow,
   isStrictlyInsideDir,
@@ -26,9 +28,16 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const SRC_ROOT = path.join(REPO_ROOT, 'src');
 const ENTRY_FILE = path.join(SRC_ROOT, 'index.js');
 const OUTPUT_BUNDLE_REL_PATH = 'dist/renderer.js';
-const PLUGIN_VERSION =
-  JSON.parse(readRegularFileNoSymlink(path.join(REPO_ROOT, 'package.json'), { label: 'packageJson' }).toString('utf8'))
-    .version || '4.0.0';
+
+let cachedPluginVersion = null;
+function getPluginVersion() {
+  if (!cachedPluginVersion) {
+    cachedPluginVersion =
+      JSON.parse(readRegularFileNoSymlink(path.join(REPO_ROOT, 'package.json'), { label: 'packageJson' }).toString('utf8'))
+        .version || '5.0.0';
+  }
+  return cachedPluginVersion;
+}
 
 /**
  * @typedef {object} BundleBuildResult
@@ -60,7 +69,7 @@ function generateBundleSource(entryAbs = ENTRY_FILE) {
     legalComments: 'none',
     logLevel: 'silent',
     banner: {
-      js: `// === Antigravity Korean Thought & UI Translator v${PLUGIN_VERSION} (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===`,
+      js: `// === Antigravity Korean Thought & UI Translator v${getPluginVersion()} (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===`,
     },
     footer: {
       js: 'if (typeof module !== "undefined" && module && module.exports) { module.exports = __agyKoTranslatorBundleExports; }',

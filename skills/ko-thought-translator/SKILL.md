@@ -1,13 +1,13 @@
 ---
 name: ko-thought-translator
-description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v4.0.0+, AddonManifest.v3) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
+description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v5.0.0+, AddonManifest.v3) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
 ---
 
-# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v4.0.0 · AddonManifest.v3)
+# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v5.0.0 · AddonManifest.v3)
 
 ## 역할 및 안전 경계
 
-- **단일 책임**: Antigravity 데스크톱 네이티브 앱(`antigravity-desktop`) 및 원격 웹(`antigravity-remote-web`, Extenra `>= 4.0.0`, Node.js `>= 24.0.0`)의 영문 `Thinking` 블록과 고정 UI 텍스트를 순수 읽기 전용 DOM 오버레이로 한국어 표시합니다.
+- **단일 책임**: Antigravity 데스크톱 네이티브 앱(`antigravity-desktop`) 및 원격 웹(`antigravity-remote-web`, Extenra `>= 5.0.0`, Node.js `>= 24.0.0`)의 영문 `Thinking` 블록과 고정 UI 텍스트를 순수 읽기 전용 DOM 오버레이로 한국어 표시합니다.
 - **호스트 불간섭**: `mainHook`과 `app.asar` 직접 패치, Sidecar `AUX_PANE`, `hooks.json`이 전혀 없는 순수 렌더러 전용(`capabilities: ["renderer"]`) 플러그인입니다. `lsClient`, Protobuf, `React Fiber`, `Angular`, `Worker`, `AudioWorklet`, `iframe`에 개입하지 않으며, 호스트 `app_storage.json`이나 `config.json`을 수정하지 않습니다.
 - **신뢰 경계 및 `ctx.secrets` / `settingsBridge`**:
   - Extenra `AddonContextV3`의 `settingsBridge` / `ctx.storage`를 통해 데스크톱은 `~/.gemini/antigravity/ko_translator_settings.json`, 원격 웹은 호스트 브리지/스토리지에 설정을 저장·구독합니다.
@@ -29,8 +29,8 @@ description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenr
 ## 설치 및 명시적 CLI 명령
 
 - 실제 파일 설치 경로(심볼릭 링크 금지): `~/.gemini/config/plugins/ko-thought-translator/`
-- 호스트·런타임 요구 버전: **Node.js `>= 24.0.0`**, **Extenra `>= 4.0.0`** (`addon-manifest.v3.json`, 신뢰 업데이트 `manifest.update` + `ctx.updates` 연동, `trusted` 플러그인 업데이트는 Extenra 설정 화면의 명시적 호스트 승인 후 적용)
-- Extenra 매니페스트 등록 및 SHA-256 신뢰 승인(최초 설치·수동 업데이트 후 1회, 데스크톱 `v4.0.0+`에서는 빠른 설정 모달에서 최신 버전 확인 후 Extenra 설정 화면에서 직접 업데이트 승인·적용):
+- 호스트·런타임 요구 버전: **Node.js `>= 24.0.0`**, **Extenra `>= 5.0.0`** (순수 `AddonManifest.v3` / `AddonContextV3` 전용, `settingsBridge.rejectSecrets` 기본 거부 정렬, 구조화 오류 진단 `ctx.security.sanitizeError`, 신뢰 업데이트 `manifest.update` + `ctx.updates` 연동, `trusted` 플러그인 업데이트는 Extenra 설정 화면의 명시적 호스트 승인 후 적용)
+- Extenra 매니페스트 등록 및 SHA-256 신뢰 승인(최초 설치·수동 업데이트 후 1회, 데스크톱 `v5.0.0+`에서는 빠른 설정 모달에서 최신 버전 확인 후 Extenra 설정 화면에서 직접 업데이트 승인·적용):
   - `addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manifest.v3.json`
   - `addon-host trust approve ko-thought-translator`
 - 플러그인 CLI 명령:

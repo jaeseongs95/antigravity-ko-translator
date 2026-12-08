@@ -34,20 +34,21 @@
 | `--install` | `--register` | `0` / `1` | `<appDir>/addons.d/ko-thought-translator.json` 검증·등록, `<appDir>/ko_translator_settings.json` 부재 시 초기화 |
 | `--uninstall` | `--unregister` | `0` / `1` | `<appDir>/addons.d/ko-thought-translator.json` 및 `<appDir>/ko_translator_settings.json` 삭제 |
 | `--rollback` | — | `0` / `1` | `--uninstall`과 동일하게 플러그인 정리 후 `status: "MANIFEST_REMOVED_HOST_PRESERVED"` 반환 |
+| `--help` | `-h` | `0` / `1` | CLI 사용법 요약 출력 후 파일 변경 없이 즉시 종료 |
 
 ### `--status` JSON 출력 필드
 
 | 필드 | 자료형 | 의미 |
 | --- | --- | --- |
 | `version` | string | `package.json`의 플러그인 SemVer |
-| `manifestSchema` | string | `"AddonManifest.v3"`(구버전 등록 시 `"AddonManifest.v2"`) |
+| `manifestSchema` | string | `"AddonManifest.v3"` (Extenra v5.0.0+ v3 전용) |
 | `patchMarker` | string | 호스트 프로필 마커 |
 | `pluginEnabled` | boolean | `~/.gemini/config/config.json` 읽기 전용 확인 결과(명시적 비활성 또는 손상 시 `false`) |
 | `manifestRegistered` | boolean | 등록된 매니페스트가 계약 검증을 통과했는지 여부 |
 | `manifestValidation` | object | `{ ok: boolean, reason?: string }` |
 | `addonHostInstalled` | boolean | Extenra 로더 스크립트 존재 여부 |
 | `addonHostVersion` | string \| null | 감지된 Extenra 호스트 버전 |
-| `addonHostCompatible` | boolean | `addonHostVersion >= minHostVersion`(`4.0.0`) 충족 여부 |
+| `addonHostCompatible` | boolean | `addonHostVersion >= minHostVersion`(`5.0.0`) 충족 여부 |
 | `asarLoaderInstalled` | boolean | `addonHostInstalled`와 동일한 호환성 별칭 |
 | `settings` | object \| null | 유효할 때 파싱된 `ko_translator_settings.json` |
 | `settingsCorrupted` | boolean | `ko_translator_settings.json` 엄격 검증 실패 여부 |
@@ -83,7 +84,7 @@
 
 ## 릴리즈 패키저 (`scripts/pack-release.js`)
 
-Extenra `v4.0.0+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아카이브(`antigravity-ko-translator-v<version>.tar.gz`), Userscript(`.user.js`, `.meta.js`), 표준 소문자 `SHA256SUMS.txt`를 생성합니다.
+Extenra `v5.0.0+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아카이브(`antigravity-ko-translator-v<version>.tar.gz`), Userscript(`.user.js`, `.meta.js`), 표준 소문자 `SHA256SUMS.txt`를 생성합니다.
 
 | 플래그 | 필수 | 기본값 | 설명 |
 | --- | :---: | --- | --- |
@@ -104,6 +105,8 @@ Extenra `v4.0.0+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아
 | `ERR_RELEASE_MANIFEST_INVALID` | `1` | 매니페스트 계약 검증 실패 |
 | `ERR_RELEASE_MISSING_DIR` / `ERR_RELEASE_NON_DIRECTORY` | `1` | 필수 패키징 디렉터리(`dist`, `host`, `scripts`, `skills`, `src`) 누락 또는 비디렉터리 |
 | `ERR_RELEASE_SYMLINK_FORBIDDEN` | `1` | 패키징 대상 파일 또는 디렉터리에 심볼릭 링크·정션 포함 |
+| `ERR_RELEASE_HARDLINK_FORBIDDEN` | `1` | 패키징 대상 파일에 다중 하드링크(`nlink > 1`) 포함 |
+| `ERR_RELEASE_PATH_COLLISION` | `1` | 아카이브 엔트리 간 대소문자 무시 중복 또는 파일·디렉터리 접두사 경로 충돌 감지 |
 | `ERR_RELEASE_UNSAFE_ENTRY_PATH` / `ERR_TAR_PATH_TOO_LONG` | `1` | 아카이브 엔트리 경로가 안전 규격 또는 USTAR 길이 제한 위반 |
 
 ## 공개 텍스트 위생 검사기 (`scripts/check-public-text-hygiene.js`)

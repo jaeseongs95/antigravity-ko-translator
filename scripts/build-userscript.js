@@ -9,10 +9,12 @@
  * and `--update-base-url` so published Userscript assets never lose CSP/CORS transport or auto-updates.
  */
 
+const { assertSupportedNodeVersion, assertCliMainNodeVersion } = require('../host/node-version-guard');
+if (require.main === module) assertCliMainNodeVersion('[build-userscript]');
+
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { assertSupportedNodeVersion } = require('../host/node-version-guard');
 const {
   lstatNoFollow,
   assertSafeLocalPath,
@@ -26,6 +28,7 @@ const {
 const {
   stripBracketsAndTrailingDots,
   isCanonicalLoopbackHost,
+  isForbiddenInternalHostname,
   isForbiddenIp,
 } = require('../src/adapters/translators/endpoint-validator');
 
@@ -44,10 +47,7 @@ function resolveExtenraBinPath(customBinPath = null) {
   if (customBinPath) {
     return assertSafeLocalPath(customBinPath, { label: 'extenraBinPath' });
   }
-  const candidates = [
-    path.resolve(REPO_ROOT, '..', 'extenra', 'bin', 'addon-host.js'),
-    path.resolve(REPO_ROOT, '..', 'antigravity-addons', 'bin', 'addon-host.js'),
-  ];
+  const candidates = [path.resolve(REPO_ROOT, '..', 'extenra', 'bin', 'addon-host.js')];
   for (const candidate of candidates) {
     const st = lstatNoFollow(candidate);
     if (st && !st.isSymbolicLink() && st.isFile()) return candidate;
@@ -126,11 +126,7 @@ function assertSafeUpdateBaseUrl(rawUrl) {
   if (
     !cleanHost ||
     cleanHost.includes('%') ||
-    cleanHost === 'localdomain' ||
-    cleanHost.endsWith('.localdomain') ||
-    cleanHost.endsWith('.localhost') ||
-    cleanHost.endsWith('.local') ||
-    cleanHost.endsWith('.internal') ||
+    isForbiddenInternalHostname(cleanHost) ||
     isCanonicalLoopbackHost(cleanHost) ||
     isForbiddenIp(cleanHost) ||
     !cleanHost.includes('.')

@@ -62,7 +62,8 @@ test('I-0072: REDACT_SECRET_RE masks base64/JWT/+/:=/= Bearer and x-api-key toke
       assert.equal(msg.includes('abc+def'), false, `Bearer tail leaked in error: ${msg}`);
       assert.equal(msg.includes('ghi=='), false, `Bearer padding leaked in error: ${msg}`);
       assert.equal(msg.includes('key+part'), false, `x-api-key leaked in error: ${msg}`);
-      assert.ok(msg.includes('[REDACTED]'), `Expected [REDACTED] in error: ${msg}`);
+      assert.equal(msg.includes('Bad credentials'), false, `Raw HTTP body must never echo: ${msg}`);
+      assert.match(msg, /API 인증 실패 \(HTTP 401\)/);
       return true;
     }
   );
@@ -513,37 +514,35 @@ test('I-0077: TranslationService batch partial fallback enforces global maxConcu
   }
 });
 
-test('I-0078: createHostCapabilityAdapter delegates isElementInsideIgnored in !pureV3 wrapper branch', () => {
+test('I-0078: createHostCapabilityAdapter delegates isElementInsideIgnored on Pure V3 and rejects legacy V2 handles fail-closed', () => {
   const calls = [];
-  const v2Wrapped = {
-    apiVersion: 2,
-    hostProfileId: 'antigravity-desktop',
-    v3: {
-      apiVersion: 3,
-      ui: {},
-      dom: {
-        isElementInsideIgnored(node, opts) {
-          calls.push({ node, opts });
-          return Boolean(node && node.ignored === true);
-        },
+  const pureV3Ctx = {
+    apiVersion: 3,
+    ui: {},
+    dom: {
+      isElementInsideIgnored(node, opts) {
+        calls.push({ node, opts });
+        return Boolean(node && node.ignored === true);
       },
-      lifecycle: { onDispose: () => {} },
     },
+    lifecycle: { onDispose: () => {} },
   };
-  const adapted = createHostCapabilityAdapter(v2Wrapped);
-  assert.equal(adapted.isPureV3, false);
+  const adapted = createHostCapabilityAdapter(pureV3Ctx);
+  assert.equal(adapted.isPureV3, true);
   assert.equal(typeof adapted.isElementInsideIgnored, 'function');
   assert.equal(adapted.isElementInsideIgnored({ ignored: true }, { shadow: true }), true);
   assert.equal(adapted.isElementInsideIgnored({ ignored: false }), false);
   assert.equal(calls.length, 2);
 
-  // Explicit top-level override on !pureV3 handle takes precedence
-  const overrideAdapter = createHostCapabilityAdapter({
-    apiVersion: 2,
-    isElementInsideIgnored: () => true,
-    v3: { apiVersion: 3, dom: { isElementInsideIgnored: () => false }, lifecycle: { onDispose: () => {} } },
-  });
-  assert.equal(overrideAdapter.isElementInsideIgnored({}), true);
+  // Legacy V2 wrappers are rejected fail-closed in v5.0.0
+  assert.equal(
+    createHostCapabilityAdapter({ apiVersion: 2, hostProfileId: 'antigravity-desktop', v3: pureV3Ctx }),
+    null
+  );
+  assert.equal(
+    createHostCapabilityAdapter({ apiVersion: 2, isElementInsideIgnored: () => true, v3: pureV3Ctx }),
+    null
+  );
 });
 
 test('I-0079: isSafeUpdateAssetName rejects Windows trailing dot and trailing space asset names', () => {

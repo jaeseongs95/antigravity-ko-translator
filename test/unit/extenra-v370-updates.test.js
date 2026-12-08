@@ -95,7 +95,7 @@ function makeMinimalV3Ctx(overrides = {}) {
 
 test('host/addon-registry validates optional AddonManifest.v3.update metadata and rejects unsafe shapes', () => {
   const base = loadSourceAddonManifest(MANIFEST_V3_PATH);
-  const okRes = validateAddonManifestContract(base, null, { hostVersion: '4.0.0', checkFilesExist: false });
+  const okRes = validateAddonManifestContract(base, null, { hostVersion: '5.0.0', checkFilesExist: false });
   assert.equal(okRes.ok, true);
 
   const okWithAsset = validateAddonManifestContract(
@@ -109,7 +109,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
       },
     },
     null,
-    { hostVersion: '4.0.0', checkFilesExist: false }
+    { hostVersion: '5.0.0', checkFilesExist: false }
   );
   assert.equal(okWithAsset.ok, true);
 
@@ -126,7 +126,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
   ];
   for (const badUpdate of invalidCases) {
     const res = validateAddonManifestContract({ ...base, update: badUpdate }, null, {
-      hostVersion: '4.0.0',
+      hostVersion: '5.0.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, false, `must reject update=${JSON.stringify(badUpdate)}`);
@@ -173,20 +173,23 @@ test('host-capability-adapter wraps ctx.updates safely for present, missing, and
   assert.equal((await throwingMethods.updates.requestUpdate()).reason, 'ERR_PLUGIN_UPDATE_FAILED');
   assert.equal(typeof throwingMethods.updates.onStatusChange(() => {}), 'function');
 
-  // V2 wrapper with nested .v3 exposes updates facade
-  const v2WithV3 = createHostCapabilityAdapter({
-    hostProfileId: 'antigravity-desktop',
-    v3: makeMinimalV3Ctx({
-      updates: {
-        getStatus: async () => ({ ok: true, supported: true, currentVersion: '3.4.0' }),
-        check: async () => ({ ok: true, supported: true, updateAvailable: false }),
-        requestUpdate: async () => ({ ok: false, supported: true, applied: false, reason: 'ERR_ALREADY_UP_TO_DATE' }),
-        onStatusChange: () => () => {},
-      },
-    }),
+  // Pure V3 exposes updates facade; legacy v2 wrapper fails closed (returns null) in v5.0.0
+  const updatesV3Ctx = makeMinimalV3Ctx({
+    updates: {
+      getStatus: async () => ({ ok: true, supported: true, currentVersion: '5.0.0' }),
+      check: async () => ({ ok: true, supported: true, updateAvailable: false }),
+      requestUpdate: async () => ({ ok: false, supported: true, applied: false, reason: 'ERR_ALREADY_UP_TO_DATE' }),
+      onStatusChange: () => () => {},
+    },
   });
-  assert.equal(v2WithV3.updates.available, true);
-  assert.equal((await v2WithV3.updates.getStatus()).currentVersion, '3.4.0');
+  const pureUpdates = createHostCapabilityAdapter(updatesV3Ctx);
+  assert.equal(pureUpdates.updates.available, true);
+  assert.equal((await pureUpdates.updates.getStatus()).currentVersion, '5.0.0');
+  assert.equal(
+    createHostCapabilityAdapter({ hostProfileId: 'antigravity-desktop', v3: updatesV3Ctx }),
+    null,
+    'v5.0.0 must reject legacy v2 wrapper handles fail-closed'
+  );
 });
 
 test('quick-settings-ui update helpers format all error codes and summary states accurately', () => {
@@ -663,13 +666,13 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '4.0.0',
+        hostVersion: '5.0.0',
         minVersionExclusive: '3.3.0',
         fetchJson,
         fetchBuffer,
       });
 
-      assert.equal(installed.ok, true, `Extenra v4.0.0 install failed: ${JSON.stringify(installed)}`);
+      assert.equal(installed.ok, true, `Extenra v5.0.0 install failed: ${JSON.stringify(installed)}`);
       assert.equal(installed.pluginId, 'ko-thought-translator');
       assert.equal(installed.version, packed.version);
       assert.equal(installed.verifiedTier, 'release-checksum-verified');
@@ -691,7 +694,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '4.0.0',
+        hostVersion: '5.0.0',
         minVersionExclusive: packed.version,
         fetchJson,
         fetchBuffer,
@@ -711,7 +714,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '4.0.0',
+        hostVersion: '5.0.0',
         fetchJson: async () => ({
           ok: true,
           status: 200,
@@ -739,7 +742,7 @@ test(
     let updateApplyCalls = 0;
     const desktopHost = createTestHost({
       surface: 'desktop',
-      hostVersion: '3.9.0',
+      hostVersion: '5.0.0',
       initialSettings: {
         'ko-thought-translator': {
           status: 'ok',
@@ -807,7 +810,7 @@ test(
 
     const remoteHost = createTestHost({
       surface: 'remote-web',
-      hostVersion: '3.9.0',
+      hostVersion: '5.0.0',
     });
     let remoteTranslator = null;
     let remoteUi = null;

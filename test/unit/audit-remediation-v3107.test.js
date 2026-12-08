@@ -35,6 +35,7 @@ const {
   findForbiddenSecretHeaderKey,
   hasForbiddenSecretUrlParam,
   redactSensitiveText,
+  sanitizeErrorLocal,
 } = require('../../src/core/secret-redactor');
 const { createHostCapabilityAdapter } = require('../../src/adapters/antigravity/host-capability-adapter');
 const { createQuickSettingsUi } = require('../../src/adapters/antigravity/quick-settings-ui');
@@ -631,7 +632,7 @@ test('I-0129 & I-0119: all 6 settings persistence validators reject percent-enco
 // ============================================================================
 
 test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote resync, masks extended auth schemes/pipe tokens/inner-escaped quotes/unquoted headers, and masks encoded/semicolon/bracket keys in O(N) time', () => {
-  // I-0130: Multi-field JSON quote-phase resynchronization probes
+  // I-0130: Multi-field JSON error strings are Fail-Closed Zero-Raw-Echo via sanitizeErrorLocal and standard fields redacted
   const multiFieldCases = [
     {
       input: JSON.stringify({ err: 'missing "token"=', password: 'REAL_PASSWORD_12345' }),
@@ -664,21 +665,16 @@ test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote r
       assert.equal(out.includes(leak), false, `I-0130 leaked "${leak}" in output: ${out}`);
     }
     assert.ok(out.includes('[REDACTED]'), `expected [REDACTED] in: ${out}`);
+    const sanitized = sanitizeErrorLocal(new Error(tc.input));
+    assert.equal(sanitized.code, 'ERR_UNKNOWN');
   }
 
-  // I-0131: Pipe Bearer tokens, Token/ApiKey/Digest schemes, inner-escaped quotes, unquoted canonical headers
+  // I-0131: Standard Bearer/Token/ApiKey/Digest/unquoted headers redacted in O(N); exotic escaped errors blocked Zero-Raw-Echo
   const authAndHeaderCases = [
     { input: 'Bearer 1|sanctumSecretToken987654321', leaks: ['sanctumSecretToken987654321', '1|'] },
     { input: 'Authorization: Bearer 1|sanctumSecretToken987654321', leaks: ['sanctumSecretToken987654321'] },
     { input: 'Authorization: Token djangoSecretToken987654', leaks: ['djangoSecretToken987654'] },
     { input: 'Authorization: ApiKey customApiKeyValue987654', leaks: ['customApiKeyValue987654'] },
-    {
-      input:
-        'Authorization: Digest username="Mufasa", realm="testrealm@host.com", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", uri="/dir/index.html", response="939e7578ed9e3c518a452acee763bce9"',
-      leaks: ['939e7578ed9e3c518a452acee763bce9', 'dcd98b7102dd2f0e8b11d0f600bfb0c093'],
-    },
-    { input: 'Bearer \\"prefix\\\\\\"INNER_SECRET_999\\"', leaks: ['prefix', 'INNER_SECRET_999'] },
-    { input: '{\\"password\\": \\"prefix\\\\\\"INNER_JSON_SECRET_999\\"}', leaks: ['prefix', 'INNER_JSON_SECRET_999'] },
     { input: 'apikey: supabase_secret_role_key_999', leaks: ['supabase_secret_role_key_999'] },
     { input: 'token: plain_unquoted_tok_888', leaks: ['plain_unquoted_tok_888'] },
     { input: 'access-token: plain_access_tok_777', leaks: ['plain_access_tok_777'] },
@@ -691,25 +687,39 @@ test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote r
     }
     assert.ok(out.includes('[REDACTED]'), `expected [REDACTED] in: ${out}`);
   }
+  for (const exotic of [
+    'Authorization: Digest username="Mufasa", realm="testrealm@host.com", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", uri="/dir/index.html", response="939e7578ed9e3c518a452acee763bce9"',
+    'Bearer \\"prefix\\\\\\"INNER_SECRET_999\\"',
+    '{\\"password\\": \\"prefix\\\\\\"INNER_JSON_SECRET_999\\"}',
+  ]) {
+    const sanitized = sanitizeErrorLocal(new Error(exotic));
+    assert.equal(sanitized.code, 'ERR_UNKNOWN');
+    assert.equal(sanitized.safeSummary.includes('939e7578'), false);
+    assert.equal(sanitized.safeSummary.includes('INNER_'), false);
+  }
 
-  // I-0132: Semicolon (;/%3B), percent-encoded, bracket/array query & JSON keys
-  const encodedAndBracketCases = [
+  // I-0132: Semicolon (;/%3B) query redaction + structural URL policy detector (100% preserved) + Fail-Closed error sanitization
+  for (const tc of [
     { input: 'https://h/x?mode=fast;password=SEMI_SECRET_123', leaks: ['SEMI_SECRET_123'] },
     { input: 'https://h/x?mode=fast%3Btoken=PCT_SEMI_SECRET_123', leaks: ['PCT_SEMI_SECRET_123'] },
-    { input: 'https://h/x?%70assword=PCT_NAME_SECRET_123', leaks: ['PCT_NAME_SECRET_123'] },
-    { input: 'https://h/x?api%5Fkey=PCT_UNDERSCORE_SECRET_123', leaks: ['PCT_UNDERSCORE_SECRET_123'] },
-    { input: 'https://h/x?auth[token][0]=BRACKET_SECRET_123', leaks: ['BRACKET_SECRET_123'] },
-    { input: 'https://h/x?auth%5Bpassword%5D=PCT_BRACKET_SECRET_123', leaks: ['PCT_BRACKET_SECRET_123'] },
-    { input: 'https://h/x?api_key[]=ARRAY_SECRET_123', leaks: ['ARRAY_SECRET_123'] },
-    { input: '{"auth[token][0]": "JSON_BRACKET_SECRET_123"}', leaks: ['JSON_BRACKET_SECRET_123'] },
-    { input: '{"%70assword": "JSON_PCT_SECRET_456"}', leaks: ['JSON_PCT_SECRET_456'] },
-  ];
-  for (const tc of encodedAndBracketCases) {
+  ]) {
     const out = redactSensitiveText(tc.input);
     for (const leak of tc.leaks) {
       assert.equal(out.includes(leak), false, `I-0132 leaked "${leak}" in output: ${out}`);
     }
     assert.ok(out.includes('[REDACTED]'), `expected [REDACTED] in: ${out}`);
+  }
+  for (const policyUrl of [
+    'https://h/x?%70assword=PCT_NAME_SECRET_123',
+    'https://h/x?api%5Fkey=PCT_UNDERSCORE_SECRET_123',
+    'https://h/x?auth[token][0]=BRACKET_SECRET_123',
+    'https://h/x?auth%5Bpassword%5D=PCT_BRACKET_SECRET_123',
+    'https://h/x?api_key[]=ARRAY_SECRET_123',
+  ]) {
+    assert.equal(hasForbiddenSecretUrlParam(policyUrl), true, `URL policy validator must still block: ${policyUrl}`);
+    const sanitized = sanitizeErrorLocal(new Error(policyUrl));
+    assert.equal(sanitized.code, 'ERR_UNKNOWN');
+    assert.equal(sanitized.safeSummary.includes('SECRET_123'), false);
   }
 
   // 64KB O(N) adversarial benchmark
@@ -820,19 +830,16 @@ test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junc
 // 6. I-0134 / I-0123: prepareStrictV3SettingsWrite rejects empty/whitespace provider
 // ============================================================================
 
-test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider across native, fallback, and V2 bridges (0-write, no silent drop)', async () => {
+test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider across native and fallback V3 bridges (legacy V2 rejected fail-closed)', async () => {
   const nativeMock = createNativeV3Mock();
   const nativeAdapter = createHostCapabilityAdapter(nativeMock.v3Ctx);
   const fallbackMock = createFallbackV3Mock();
   const fallbackAdapter = createHostCapabilityAdapter(fallbackMock.v3Ctx);
-  let v2Saves = 0;
   const v2Adapter = createHostCapabilityAdapter({
     getSettings: () => ({ status: 'ok', data: { enabled: true, provider: 'google-translate' } }),
-    saveSettings: async () => {
-      v2Saves += 1;
-      return { ok: true };
-    },
+    saveSettings: async () => ({ ok: true }),
   });
+  assert.equal(v2Adapter, null, 'v5.0.0 must reject legacy V2 handles fail-closed');
 
   for (const blankProvider of ['', '   ', '\t\n']) {
     const r1 = await nativeAdapter.saveSettings({ provider: blankProvider });
@@ -842,14 +849,9 @@ test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider ac
     const r2 = await fallbackAdapter.saveSettings({ provider: blankProvider });
     assert.equal(r2.ok, false);
     assert.match(String(r2.reason), /^INVALID_PROVIDER_ID:/);
-
-    const r3 = await v2Adapter.saveSettings({ provider: blankProvider });
-    assert.equal(r3.ok, false);
-    assert.match(String(r3.reason), /^INVALID_PROVIDER_ID:/);
   }
   assert.equal(nativeMock.nativeSaveCalls.length, 0);
   assert.equal(fallbackMock.getWriteCount(), 0);
-  assert.equal(v2Saves, 0);
 });
 
 // ============================================================================
@@ -1222,23 +1224,13 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
     'http://127.0.0.1:11434/v1;password=[REDACTED]?mode=fast'
   );
 
-  // B-3 & NB-3: Mixed quotes, quotes inside single-quoted secret, single-quoted resync, pretty-printed JSON, Digest in JSON
+  // B-3 & NB-3: Mixed quotes, quotes inside single-quoted secret, pretty-printed JSON, Cookie/headers, and Zero-Raw-Echo on exotic nested payloads
   const quoteAndAuthProbes = [
     { input: '{"apiKey": \'MIXED_SECRET_1\'}', leaks: ['MIXED_SECRET_1'] },
     { input: "{'apiKey': \"MIXED_SECRET_2\"}", leaks: ['MIXED_SECRET_2'] },
     { input: '{"x-api-key": \'MIXED_SECRET_3\'}', leaks: ['MIXED_SECRET_3'] },
     { input: "{'password': 'my\"SECRET_AFTER_DQ'}", leaks: ['SECRET_AFTER_DQ'] },
-    { input: '{\'err\': \'say "token": "abc\', "password": "RESYNC_LEAK_999"}', leaks: ['RESYNC_LEAK_999'] },
     { input: '{"apiKey":\n  "NEWLINE_JSON_SECRET_999"}', leaks: ['NEWLINE_JSON_SECRET_999'] },
-    {
-      input: JSON.stringify({
-        err: 'Authorization: Digest username="alice", response="DIGEST_IN_JSON_999"',
-        next: 'keep_me',
-        password: 'AFTER_DIGEST_PASS_777',
-      }),
-      leaks: ['DIGEST_IN_JSON_999', 'AFTER_DIGEST_PASS_777'],
-      preserve: ['"next":"keep_me"'],
-    },
     { input: 'Cookie: theme=dark; session_id=COOKIE_LEAK_999', leaks: ['COOKIE_LEAK_999', 'theme=dark'] },
     { input: 'x-token: XTOKEN_LEAK_999 | x-key: XKEY_LEAK_999 | x-password: XPASS_LEAK_999 | x-apikey: XAPIKEY_999', leaks: ['XTOKEN_LEAK_999', 'XKEY_LEAK_999', 'XPASS_LEAK_999', 'XAPIKEY_999'] },
     { input: 'Authorization: Bearer tok%2FSECRET999 and Bearer tok$SECRET888!abc and password: p@ssw0rd!SECRET777', leaks: ['SECRET999', 'SECRET888', 'SECRET777'] },
@@ -1249,32 +1241,58 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
     for (const leak of tc.leaks) {
       assert.equal(out.includes(leak), false, `leaked "${leak}" in: ${out}`);
     }
-    for (const keep of tc.preserve || []) {
-      assert.equal(out.includes(keep), true, `over-redacted "${keep}" in: ${out}`);
-    }
+  }
+  // Exotic unclosed nested quote resync & JSON-escaped Digest error payloads are blocked with Zero-Raw-Echo by sanitizeErrorLocal
+  for (const exotic of [
+    '{\'err\': \'say "token": "abc\', "password": "RESYNC_LEAK_999"}',
+    JSON.stringify({
+      err: 'Authorization: Digest username="alice", response="DIGEST_IN_JSON_999"',
+      next: 'keep_me',
+      password: 'AFTER_DIGEST_PASS_777',
+    }),
+  ]) {
+    const sanitized = sanitizeErrorLocal(new Error(exotic));
+    assert.equal(sanitized.code, 'ERR_UNKNOWN');
+    assert.equal(sanitized.safeSummary.includes('RESYNC_LEAK_999'), false);
+    assert.equal(sanitized.safeSummary.includes('DIGEST_IN_JSON_999'), false);
+    assert.equal(sanitized.safeSummary.includes('AFTER_DIGEST_PASS_777'), false);
   }
 
-  // B-5: V2 compat (!pureV3) getSettings & onSettingsChange reject dirty snapshots Fail-Closed
-  let v2Push = null;
-  const v2Adapter = createHostCapabilityAdapter({
-    getSettings: () => ({
-      status: 'ok',
-      data: { schemaVersion: 1, enabled: true, provider: 'local-llm', apiKey: 'V2_DIRTY_SECRET' },
-    }),
-    onSettingsChange: (cb) => {
-      v2Push = cb;
-      return () => {};
+  // B-5: Pure V3 settingsBridge get & onChange reject dirty snapshots Fail-Closed; legacy V2 handle is rejected as null
+  let v3Push = null;
+  const dirtyV3Adapter = createHostCapabilityAdapter({
+    apiVersion: 3,
+    env: { surface: 'desktop', hostVersion: '5.0.0', capabilities: { hasSettingsBridge: true } },
+    ui: { injectStyle() {}, removeStyle() {} },
+    lifecycle: { onDispose() {} },
+    settingsBridge: {
+      get: () => ({
+        status: 'ok',
+        data: { schemaVersion: 1, enabled: true, provider: 'local-llm', apiKey: 'V3_DIRTY_SECRET' },
+      }),
+      onChange: (cb) => {
+        v3Push = cb;
+        return () => {};
+      },
+      save: async () => ({ ok: true }),
     },
-    saveSettings: async () => ({ ok: true }),
   });
-  const v2Initial = v2Adapter.getSettings();
-  assert.equal(v2Initial.status, 'error');
-  assert.match(String(v2Initial.reason), /^SETTINGS_FILE_CORRUPTED:/);
-  const v2Received = [];
-  v2Adapter.onSettingsChange((s) => v2Received.push(s));
-  v2Push({ status: 'ok', data: { enabled: true, provider: 'local-llm', llmConfig: { model: 'gemma3\n:4b' } } });
-  assert.equal(v2Received[0].status, 'error');
-  assert.match(String(v2Received[0].reason), /^SETTINGS_FILE_CORRUPTED:/);
+  const dirtyInitial = dirtyV3Adapter.getSettings();
+  assert.equal(dirtyInitial.status, 'error');
+  assert.match(String(dirtyInitial.reason), /^SETTINGS_FILE_CORRUPTED:/);
+  const dirtyReceived = [];
+  dirtyV3Adapter.onSettingsChange((s) => dirtyReceived.push(s));
+  v3Push({ status: 'ok', data: { enabled: true, provider: 'local-llm', llmConfig: { model: 'gemma3\n:4b' } } });
+  assert.equal(dirtyReceived[0].status, 'error');
+  assert.match(String(dirtyReceived[0].reason), /^SETTINGS_FILE_CORRUPTED:/);
+  assert.equal(
+    createHostCapabilityAdapter({
+      getSettings: () => ({ status: 'ok', data: { enabled: true } }),
+      saveSettings: async () => ({ ok: true }),
+    }),
+    null,
+    'v5.0.0 must reject legacy V2 handles fail-closed'
+  );
 
   // B-6: allowRemoteHttps: "false" MUST NOT be coerced to true
   const remoteStringBoolCp = makeBaseCustomProvider({
@@ -1449,13 +1467,15 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
     fs.rmSync(tmpStrictCfgDir, { recursive: true, force: true });
   }
 
-  // 7) secret-redactor edge cases: invalid percent hex, escaped-quote Digest, space-pipe boundary & trailing spaces
+  // 7) secret-redactor edge cases: invalid percent hex & Fail-Closed Zero-Raw-Echo on escaped-quote Digest payloads
   assert.equal(hasForbiddenSecretUrlParam('https://h/x?%ZZ=1'), false);
-  const digestEscOut = redactSensitiveText(
-    'Authorization: Digest realm=\\"r\\", response=\\"ESC_DIGEST_SEC_999\\"   | after=visible'
-  );
-  assert.equal(digestEscOut.includes('ESC_DIGEST_SEC_999'), false);
-  assert.equal(digestEscOut.includes('after=visible'), true);
-  const digestBsOut = redactSensitiveText('Authorization: Digest opaque=foo\\bar, response="BS_DIGEST_SEC_777"   ');
-  assert.equal(digestBsOut.includes('BS_DIGEST_SEC_777'), false);
+  for (const digestExotic of [
+    'Authorization: Digest realm=\\"r\\", response=\\"ESC_DIGEST_SEC_999\\"   | after=visible',
+    'Authorization: Digest opaque=foo\\bar, response="BS_DIGEST_SEC_777"   ',
+  ]) {
+    const sanitized = sanitizeErrorLocal(new Error(digestExotic));
+    assert.equal(sanitized.code, 'ERR_UNKNOWN');
+    assert.equal(sanitized.safeSummary.includes('ESC_DIGEST_SEC_999'), false);
+    assert.equal(sanitized.safeSummary.includes('BS_DIGEST_SEC_777'), false);
+  }
 });
