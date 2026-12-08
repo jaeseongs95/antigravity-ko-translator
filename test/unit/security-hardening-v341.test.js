@@ -73,7 +73,8 @@ test('createHostAwareFetch passes single-pass validated targetUrl string on fall
   assert.equal(seenSource[0].init.method, 'POST');
   assert.equal(seenSource[0].init.body, '{"q":"hi"}');
   assert.equal(seenSource[0].init.signal, ac.signal);
-  assert.deepEqual(seenSource[0].init.headers, { 'X-Client': 'ok' });
+  assert.equal(Object.getPrototypeOf(seenSource[0].init.headers), null);
+  assert.deepEqual({ ...seenSource[0].init.headers }, { 'X-Client': 'ok' });
 
   // Built dist/renderer.js check
   const distCode = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
@@ -136,7 +137,8 @@ test('createHostAwareFetch rejects CRLF, whitespace, NUL, and non-object headers
   };
   await hostFetch('https://translate.googleapis.com/translate_a/single?q=hi', { headers: makePrototypeHeaders() });
   assert.equal(capturedV3Calls.length, 1);
-  assert.deepEqual(capturedV3Calls[0].netInit.headers, { 'X-Client': 'ok' });
+  assert.equal(Object.getPrototypeOf(capturedV3Calls[0].netInit.headers), null);
+  assert.deepEqual({ ...capturedV3Calls[0].netInit.headers }, { 'X-Client': 'ok' });
   for (const forbidden of ['prototype', 'Prototype', 'constructor', '__proto__']) {
     assert.equal(Object.prototype.hasOwnProperty.call(capturedV3Calls[0].netInit.headers, forbidden), false);
   }
@@ -164,7 +166,8 @@ test('createHostAwareFetch rejects CRLF, whitespace, NUL, and non-object headers
 
   await remoteFetch('http://127.0.0.1:11434/api/tags', { headers: makePrototypeHeaders() });
   assert.equal(capturedFbCalls.length, 1);
-  assert.deepEqual(capturedFbCalls[0].init.headers, { 'X-Client': 'ok' });
+  assert.equal(Object.getPrototypeOf(capturedFbCalls[0].init.headers), null);
+  assert.deepEqual({ ...capturedFbCalls[0].init.headers }, { 'X-Client': 'ok' });
   for (const forbidden of ['prototype', 'Prototype', 'constructor', '__proto__']) {
     assert.equal(Object.prototype.hasOwnProperty.call(capturedFbCalls[0].init.headers, forbidden), false);
   }
@@ -309,9 +312,9 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
   for (const rel of checkedDocs) {
     const content = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
     assert.equal(
-      /(?:>=|older than|미만|minHostVersion.*?|Extenra\s+v)\s*`?v?(?:3\.3\.0|3\.7\.0|3\.8\.3|3\.9\.0|3\.9\.2|3\.9\.3|3\.9\.5|3\.10\.3|4\.0\.0)`?/i.test(content),
+      /(?:>=|older than|미만|minHostVersion.*?|Extenra\s+v)\s*`?v?(?:3\.3\.0|3\.7\.0|3\.8\.3|3\.9\.0|3\.9\.2|3\.9\.3|3\.9\.5|3\.10\.3|4\.0\.0|4\.1\.0)`?/i.test(content),
       false,
-      `stale pre-4.1.0 minimum host version found in ${rel}`
+      `stale pre-5.0.0 minimum host version found in ${rel}`
     );
   }
 

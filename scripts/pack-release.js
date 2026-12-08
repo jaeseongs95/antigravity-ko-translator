@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Deterministic Release Packager for `antigravity-ko-translator` (Extenra v4.1.0+ Trusted Auto-Update).
+ * Deterministic Release Packager for `antigravity-ko-translator` (Extenra v5.0.0+ Trusted Auto-Update).
  *
  * Produces all GitHub Release assets ready for Extenra strict trusted-asset verification:
  *   1. `antigravity-ko-translator-v<version>.tar.gz` — deterministic POSIX USTAR archive

@@ -208,49 +208,95 @@ test(
       }
     };
     const sbMap = new Map();
+    let legacyStatusbarRegisterCalls = 0;
     window.statusbarAddons = {
-      register(def) { sbMap.set(def.id, def); },
-      unregister(id) { sbMap.delete(id); }
+      register() { legacyStatusbarRegisterCalls += 1; },
+      unregister() {}
     };
     window.__mockAddonHost = {
-      pluginId: 'ko-thought-translator',
-      trustLevel: 'trusted',
-      hasSettingsBridge: true,
-      getSettings: () => currentSnap,
-      onSettingsChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
-      async saveSettings(nextData) {
-        saved.push(nextData);
-        currentSnap = { status: 'ok', revision: saved.length + 1, data: JSON.parse(JSON.stringify(nextData)) };
-        for (const cb of listeners) cb(currentSnap);
-        return { ok: true, reason: null, snapshot: currentSnap };
+      apiVersion: 3,
+      meta: {
+        pluginId: 'ko-thought-translator',
+        displayName: 'ko-thought-translator',
+        version: '5.0.0',
+        trustLevel: 'trusted',
+        sourceSchemaVersion: 3
       },
-      openModal(slotId, opts = {}) {
-        const dlg = document.createElement('dialog');
-        dlg.setAttribute('data-addon-host-modal-dialog', '1');
-        dlg.setAttribute('data-addon-host-slot', slotId);
-        // Simulate Tailwind Preflight + legacy host marginTop so the test verifies self-centering resilience
-        dlg.style.marginTop = 'max(env(titlebar-area-height, 36px), 36px)';
-        const host = document.createElement('div');
-        dlg.appendChild(host);
-        const sr = host.attachShadow({ mode: 'open' });
-        const bodyEl = document.createElement('div');
-        sr.appendChild(bodyEl);
-        document.body.appendChild(dlg);
-        dlg.showModal();
-        return {
-          id: 'e2e-modal',
-          element: dlg,
-          bodyEl,
-          close() {
-            if (dlg.open) dlg.close();
-            dlg.remove();
-            if (opts.onClose) opts.onClose();
-          }
-        };
+      env: {
+        surface: 'desktop',
+        hostVersion: '5.0.0',
+        capabilities: { hasSettingsBridge: true }
       },
-      injectStyle() {},
-      removeStyle() {},
-      onDispose() {}
+      settingsBridge: {
+        get: () => currentSnap,
+        onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); },
+        async save(nextData) {
+          saved.push(nextData);
+          currentSnap = { status: 'ok', revision: saved.length + 1, data: JSON.parse(JSON.stringify(nextData)) };
+          for (const cb of listeners) cb(currentSnap);
+          return { ok: true, reason: null, snapshot: currentSnap };
+        }
+      },
+      ui: {
+        registerStatusItem(spec) {
+          const entry = {
+            id: spec.id,
+            label: typeof spec.getLabel === 'function' ? spec.getLabel() : spec.label,
+            onClick: spec.onClick,
+            getLabel: spec.getLabel
+          };
+          sbMap.set(spec.id, entry);
+          return {
+            id: spec.id,
+            update(patch) {
+              if (patch && typeof patch.label === 'string') entry.label = patch.label;
+              else if (typeof entry.getLabel === 'function') entry.label = entry.getLabel();
+            },
+            dispose() {
+              sbMap.delete(spec.id);
+            }
+          };
+        },
+        registerSettingsPage() { return { dispose() {} }; },
+        registerCommand() { return { update() {}, dispose() {} }; },
+        openModal(opts = {}) {
+          const dlg = document.createElement('dialog');
+          dlg.setAttribute('data-addon-host-modal-dialog', '1');
+          dlg.setAttribute('data-addon-host-placement', (opts.placement && opts.placement.zone) || 'surface-center');
+          // Simulate Extenra v5.0.0 V3 overlay dialog centering beneath 36px titlebar
+          dlg.style.position = 'fixed';
+          dlg.style.inset = '36px 0 0 0';
+          dlg.style.margin = 'auto';
+          dlg.style.width = 'fit-content';
+          dlg.style.height = 'fit-content';
+          dlg.style.maxWidth = 'calc(100vw - 24px)';
+          dlg.style.maxHeight = 'calc(100vh - 56px)';
+          dlg.style.overflow = 'auto';
+          dlg.style.padding = '0';
+          dlg.style.border = 'none';
+          dlg.style.background = 'transparent';
+          const host = document.createElement('div');
+          dlg.appendChild(host);
+          const sr = host.attachShadow({ mode: 'open' });
+          const bodyEl = document.createElement('div');
+          sr.appendChild(bodyEl);
+          document.body.appendChild(dlg);
+          dlg.showModal();
+          return {
+            id: 'e2e-modal',
+            element: dlg,
+            bodyEl,
+            close() {
+              if (dlg.open) dlg.close();
+              dlg.remove();
+              if (opts.onClose) opts.onClose();
+            }
+          };
+        },
+        injectStyle() {},
+        removeStyle() {}
+      },
+      lifecycle: { onDispose() {} }
     };
   </script>
   <script src="/renderer-wrapped.js"></script>
@@ -259,20 +305,20 @@ test(
       const btn0 = sbMap.get('ko-translator');
       const initialLabel = btn0 ? btn0.label : null;
       btn0.onClick({ sessionId: 's1' });
-      const dlg = document.querySelector('dialog[data-addon-host-slot="ko-translator.quick-settings-modal"]');
+      const dlg = document.querySelector('dialog[data-addon-host-modal-dialog="1"]');
       const sr = dlg && dlg.firstElementChild && dlg.firstElementChild.shadowRoot;
       const cardEl = sr && sr.querySelector('[data-testid="ko-qs-card"]');
       const modalOpened = Boolean(cardEl);
       const switchCount = sr ? sr.querySelectorAll('input[role="switch"]').length : 0;
       const legacyCheckboxCount = sr ? sr.querySelectorAll('.ko-qs-checkbox').length : -1;
       const hasDuplicateEnabledSwitch = Boolean(sr && sr.querySelector('[data-testid="ko-qs-opt-enabled"]'));
-      const cardRect = cardEl ? cardEl.getBoundingClientRect() : null;
-      const modalCenterOffsetX = cardRect ? Math.abs((cardRect.left + cardRect.width / 2) - window.innerWidth / 2) : 9999;
-      const modalCenterOffsetY = cardRect
-        ? Math.abs((cardRect.top + cardRect.height / 2) - (36 + (window.innerHeight - 36) / 2))
+      const modalRect = dlg ? dlg.getBoundingClientRect() : null;
+      const modalCenterOffsetX = modalRect ? Math.abs((modalRect.left + modalRect.width / 2) - window.innerWidth / 2) : 9999;
+      const modalCenterOffsetY = modalRect
+        ? Math.abs((modalRect.top + modalRect.height / 2) - (36 + (window.innerHeight - 36) / 2))
         : 9999;
-      const modalLeft = cardRect ? Math.round(cardRect.left) : -1;
-      const modalTop = cardRect ? Math.round(cardRect.top) : -1;
+      const modalLeft = modalRect ? Math.round(modalRect.left) : -1;
+      const modalTop = modalRect ? Math.round(modalRect.top) : -1;
       sr.querySelector('[data-testid="ko-qs-engine-local-llm"]').click();
       sr.querySelector('[data-testid="ko-qs-llm-model"]').value = 'gemma3:12b';
       sr.querySelector('[data-testid="ko-qs-save"]').click();
@@ -287,6 +333,7 @@ test(
       const labelAfterShiftToggle = sbMap.get('ko-translator').label;
 
       document.getElementById('e2e-result').textContent = JSON.stringify({
+        legacyStatusbarRegisterCalls,
         initialLabel,
         modalOpened,
         switchCount,
@@ -325,6 +372,7 @@ test(
       const m = dumped.match(/<pre id="e2e-result">([\s\S]*?)<\/pre>/);
       assert.ok(m, 'Chromium output must contain #e2e-result');
       const result = JSON.parse(m[1].replace(/&quot;/g, '"'));
+      assert.equal(result.legacyStatusbarRegisterCalls, 0, 'v5.0.0 must ignore legacy window.statusbarAddons');
       assert.equal(result.initialLabel, '번역:구글');
       assert.equal(result.modalOpened, true);
       assert.equal(result.switchCount, 4, 'All 4 popup toggles must render as role="switch" slide switches');

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * AddonManifest.v3 / v2 Registry & Diagnostics Adapter (Zero `app.asar` Access).
+ * Pure `AddonManifest.v3` Registry & Diagnostics Adapter (Zero `app.asar` Access — Extenra v5.0.0+).
  *
  * Manages ONLY this plugin's declarative manifest in `<appDir>/addons.d/<pluginId>.json`
  * and reports read-only shared host loader presence (`addon-host-loader.js`).
@@ -326,7 +326,9 @@ function validateSettingsBridgeContract(manifest) {
 }
 
 /**
- * Validates an `AddonManifest.v3` or `AddonManifest.v2` object against security, confinement, and compatibility invariants.
+ * Validates an `AddonManifest.v3` object against Extenra v5.0.0+ security, confinement, and compatibility invariants.
+ *
+ * Rejects any manifest with `schemaVersion !== 3` (`ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION`).
  *
  * @param {Record<string, unknown>} manifest
  * @param {string | null} pluginsRootDir
@@ -341,10 +343,10 @@ function validateAddonManifestContract(
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     return { ok: false, reason: 'INVALID_MANIFEST_OBJECT' };
   }
-  if (manifest.schemaVersion !== 2 && manifest.schemaVersion !== 3) {
-    return { ok: false, reason: 'UNSUPPORTED_SCHEMA_VERSION' };
+  if (manifest.schemaVersion !== 3) {
+    return { ok: false, reason: 'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION' };
   }
-  if (manifest.schemaVersion === 3 && manifest.apiVersion !== undefined && manifest.apiVersion !== 3) {
+  if (manifest.apiVersion !== undefined && manifest.apiVersion !== 3) {
     return { ok: false, reason: 'ERR_INVALID_API_VERSION' };
   }
   if (
@@ -423,7 +425,7 @@ function validateAddonManifestContract(
     return { ok: false, reason: 'ERR_MISSING_ENTRY' };
   }
   if (capSet.has('mainHook') || entry.mainHookScript) {
-    return { ok: false, reason: 'ERR_MAIN_HOOK_FORBIDDEN_IN_V2_PLUGIN' };
+    return { ok: false, reason: 'ERR_MAIN_HOOK_FORBIDDEN_IN_V3_PLUGIN' };
   }
   if (capSet.has('renderer') && !entry.rendererScript) {
     return { ok: false, reason: 'ERR_MISSING_RENDERER_ENTRY' };
@@ -465,7 +467,7 @@ function validateAddonManifestContract(
     }
   }
 
-  if (manifest.schemaVersion === 3 && manifest.permissions !== undefined) {
+  if (manifest.permissions !== undefined) {
     const perms = manifest.permissions;
     if (!perms || typeof perms !== 'object' || Array.isArray(perms)) {
       return { ok: false, reason: 'ERR_INVALID_PERMISSIONS' };

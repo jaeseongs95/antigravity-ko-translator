@@ -737,10 +737,11 @@ test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/e
   const adaptedThrow = createHostCapabilityAdapter(v3ThrowOnChange.ctx);
   assert.equal(adaptedThrow.getSettings().status, 'ok');
 
-  // 4. V2 handle with hostProfileId === 'antigravity-remote-web' & v3 secrets with keys() and no getPersistenceMode
-  const v2Remote = createHostCapabilityAdapter({ hostProfileId: 'antigravity-remote-web' });
-  assert.equal(v2Remote.surface, 'remote-web');
-  assert.equal(createHostCapabilityAdapter(v2Remote), v2Remote);
+  // 4. Legacy V2 handle fails closed (null) in v5.0.0; Pure V3 remote-web surface & adapter idempotence
+  assert.equal(createHostCapabilityAdapter({ hostProfileId: 'antigravity-remote-web' }), null);
+  const v3Remote = createHostCapabilityAdapter(createPureV3Context({ env: { surface: 'remote-web' } }).ctx);
+  assert.equal(v3Remote.surface, 'remote-web');
+  assert.equal(createHostCapabilityAdapter(v3Remote), v3Remote);
 
   const v3SecretsKeys = createPureV3Context({
     env: { surface: 'desktop' },
@@ -1678,7 +1679,7 @@ test('quick-settings-ui: pure helpers, validation error, statusbar fallback/erro
   }
 });
 
-test('quick-settings-ui: V3 statusbar transitions, registerSettingsPage render/close, poll timer, and function disposers', () => {
+test('quick-settings-ui: Pure V3 statusbar transitions, registerSettingsPage render/close, zero polling timer, and function disposers', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const timers = createFakeTimers();
   win.setInterval = timers.setInterval;
@@ -1686,20 +1687,14 @@ test('quick-settings-ui: V3 statusbar transitions, registerSettingsPage render/c
 
   try {
     const doc = win.document;
-    let servicesHasThrows = false;
     let regCmdCleanupCount = 0;
-    const v3 = createPureV3Context({
-      services: {
-        has() {
-          if (servicesHasThrows) throw new Error('services.has boom');
-          return false;
-        },
-      },
-    });
-    // Return plain function cleanup from registerCommand to hit line 2340
+    const v3 = createPureV3Context({});
+    // Return plain function cleanup from registerCommand to hit plain-function disposer path,
+    // and omit v3 openModal so ui.openModal() exercises the fallback portal -> settingsPage transition
     v3.ctx.ui.registerCommand = () => () => {
       regCmdCleanupCount += 1;
     };
+    delete v3.ctx.ui.openModal;
 
     const translator = {
       getStatus: () => ({ enabled: true, provider: 'google-translate', cacheSize: 0 }),
@@ -1719,35 +1714,31 @@ test('quick-settings-ui: V3 statusbar transitions, registerSettingsPage render/c
       retranslateNow() {},
     };
 
-    // Wrap with v3 property (no hostCapability.secrets so lines 1223-1233 v3Ctx.secrets fallback is exercised!)
-    const v2WithV3 = { v3: v3.ctx };
-    const ui = createQuickSettingsUi({ win, doc, translator, hostCapability: v2WithV3 });
+    // Pass raw Pure V3 context directly (also exercises ctx.secrets direct fallback)
+    const ui = createQuickSettingsUi({ win, doc, translator, hostCapability: v3.ctx });
     ui.start();
 
-    // Initially v3 status item was registered because legacy statusbarAddons did not exist
+    // Pure V3 status item registered immediately
     assert.equal(v3.statusItems.length, 1);
 
-    // Now legacy statusbarAddons appears and services.has throws -> disposes v3 status item & uses legacy (lines 702, 763-767)
-    servicesHasThrows = true;
-    let legacyShouldThrow = true;
+    // Even if legacy window.statusbarAddons appears, v5.0.0 ignores it and preserves Pure V3 status item
+    let legacyCalls = 0;
     win.statusbarAddons = {
       register() {
-        if (legacyShouldThrow) throw new Error('legacy register fail');
+        legacyCalls += 1;
       },
       unregister() {},
     };
-    assert.equal(ui.syncStatusbarButton(), false);
-    assert.equal(v3.statusItems[0].disposed, true);
-
-    legacyShouldThrow = false;
     assert.equal(ui.syncStatusbarButton(), true);
+    assert.equal(legacyCalls, 0);
+    assert.equal(v3.statusItems[0].disposed, false);
 
-    // Exercise Tier-1 registerSettingsPage render & onClose (lines 2237-2256)
+    // Exercise Tier-1 registerSettingsPage render & onClose
     assert.equal(v3.settingsPages.length, 1);
     const pageDef = v3.settingsPages[0].def;
     const canvasRoot = doc.createElement('div');
     doc.body.appendChild(canvasRoot);
-    // Open a fallback modal first so render() closes the existing portal (lines 2238-2240)
+    // Open a fallback modal first so render() closes the existing portal
     const prevPortal = ui.openModal();
     assert.equal(ui.isModalOpen(), true);
     assert.equal(prevPortal.element.isConnected, true);
@@ -1777,17 +1768,15 @@ test('quick-settings-ui: V3 statusbar transitions, registerSettingsPage render/c
 
     ui.dispose();
     assert.equal(regCmdCleanupCount, 2);
+    assert.equal(v3.statusItems[0].disposed, true);
 
-    // Poll timer ticks up to 20 and stops cleanly when no statusbar is ever available
+    // v5.0.0 has ZERO legacy 500ms statusbar polling timer when hostCapability is absent
     delete win.statusbarAddons;
-    const uiPoll = createQuickSettingsUi({ win, doc, translator, hostCapability: null });
-    uiPoll.start();
-    assert.equal(timers.intervals.size, 1);
-    for (let i = 0; i < 22; i += 1) {
-      timers.runAllIntervals();
-    }
-    assert.equal(timers.intervals.size, 0);
-    uiPoll.dispose();
+    const uiStandalone = createQuickSettingsUi({ win, doc, translator, hostCapability: null });
+    uiStandalone.start();
+    assert.equal(timers.intervals.size, 0, 'v5.0.0 must never start legacy statusbar polling intervals');
+    assert.equal(uiStandalone.syncStatusbarButton(), false);
+    uiStandalone.dispose();
   } finally {
     closeWindowSafe(win);
   }

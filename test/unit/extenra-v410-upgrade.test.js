@@ -76,15 +76,15 @@ function resolveExtenraRoot() {
 // ============================================================================
 test('TC-V410-01: addon-manifest.v3.json declares settingsBridge.rejectSecrets: true and addon-registry rejects non-boolean values', () => {
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
-  assert.equal(manifest.version, '4.1.0');
-  assert.equal(manifest.compatibility.minHostVersion, '4.1.0');
+  assert.equal(manifest.version, '5.0.0');
+  assert.equal(manifest.compatibility.minHostVersion, '5.0.0');
   assert.equal(manifest.settingsBridge.rejectSecrets, true);
 
   for (const okVal of [true, false, undefined]) {
     const sb = { fileName: 'ko_translator_settings.json', maxBytes: 65536 };
     if (okVal !== undefined) sb.rejectSecrets = okVal;
     const res = validateAddonManifestContract({ ...manifest, settingsBridge: sb }, null, {
-      hostVersion: '4.1.0',
+      hostVersion: '5.0.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, true, `rejectSecrets=${String(okVal)} should be accepted`);
@@ -94,7 +94,7 @@ test('TC-V410-01: addon-manifest.v3.json declares settingsBridge.rejectSecrets: 
     const res = validateAddonManifestContract(
       { ...manifest, settingsBridge: { fileName: 'ko_translator_settings.json', maxBytes: 65536, rejectSecrets: badVal } },
       null,
-      { hostVersion: '4.1.0', checkFilesExist: false }
+      { hostVersion: '5.0.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `non-boolean rejectSecrets=${JSON.stringify(badVal)} must fail`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE_REJECT_SECRETS');
@@ -277,7 +277,7 @@ test('TC-V410-02: createSecurityFacade wires ctx.security.sanitizeError, exposes
     meta: { pluginId: 'ko-thought-translator', version: '4.1.0', trustLevel: 'trusted' },
     env: {
       surface: 'desktop',
-      hostVersion: '4.1.0',
+      hostVersion: '5.0.0',
       capabilities: { hasStructuredDiagnostics: true, hasNetHttps: true },
     },
     ui: {
@@ -566,7 +566,7 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
       meta: { pluginId: 'ko-thought-translator', version: '4.1.0', trustLevel: 'trusted' },
       env: {
         surface: 'remote-web',
-        hostVersion: '4.1.0',
+        hostVersion: '5.0.0',
         capabilities: { hasStructuredDiagnostics: true, hasSecrets: true },
         getRemoteBridgeState: () => ({ available: true, connected: false, baseUrl: null }),
         onRemoteBridgeChange: () => () => {},
@@ -812,10 +812,13 @@ test('TC-V410-06: pack-release rejects hardlinks (nlink > 1) and case-insensitiv
 // TC-V410-07: Real Extenra v4.1.0 SDK & ag-addon check End-to-End Parity
 // ============================================================================
 test(
-  'TC-V410-07: Real Extenra v4.1.0 SDK createTestHost verifies hasStructuredDiagnostics, ctx.security.sanitizeError, settingsBridge.rejectSecrets: true, and ag-addon check',
-  { skip: resolveExtenraRoot() ? false : 'Sibling extenra v4.1.0 repo not present locally' },
+  'TC-V410-07: Real Extenra v5.0.0 SDK createTestHost verifies hasStructuredDiagnostics, ctx.security.sanitizeError, settingsBridge.rejectSecrets: true, and ag-addon check',
+  { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra v5.0.0 repo not present locally' },
   async () => {
     const extenraRoot = resolveExtenraRoot();
+    if (!extenraRoot) {
+      assert.fail('Sibling extenra repository is required to run SDK parity tests in CI');
+    }
     const { createTestHost } = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
     const agAddonBin = path.join(extenraRoot, 'packages', 'sdk', 'bin', 'ag-addon.js');
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
@@ -830,7 +833,7 @@ test(
     // 2. Real Extenra v4.1.0 createTestHost Desktop parity
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '4.1.0',
+      hostVersion: '5.0.0',
       themeMode: 'dark',
       initialSettings: {
         'ko-thought-translator': {

@@ -33,7 +33,7 @@ const { STORAGE_KEYS } = require('../../src/adapters/antigravity/storage-port');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V400_SHA = '9d20f95bde39e03356ac9de1e0a9296a0f4aa191';
+const EXTENRA_V500_SHA = 'cf5ad056472f429139abf709a83a8021748298b4';
 
 function resolveExtenraRoot() {
   const candidates = [
@@ -202,13 +202,14 @@ test('ctx.lifecycle.addManagedListener delegates listeners across runtime & quic
     translator.start();
     ui.start();
 
-    // TriggerController (1 click) + ObserverScheduler (4 IME) + QuickSettingsUi (6 window/doc) = 11 managed listeners
+    // TriggerController (1 click) + ObserverScheduler (4 IME) + QuickSettingsUi (5 window/doc; legacy statusbar-addons-ready removed in v5.0.0) = 10 managed listeners
     const types = mock.managedRegistrations.map((r) => r.type);
     assert.ok(types.includes('click'), 'trigger-controller click listener must use addManagedListener');
     assert.ok(types.includes('compositionstart'), 'observer-scheduler IME listeners must use addManagedListener');
     assert.ok(types.includes('compositionend'), 'observer-scheduler IME listeners must use addManagedListener');
-    assert.ok(types.includes('statusbar-addons-ready'), 'quick-settings-ui listeners must use addManagedListener');
-    assert.equal(mock.managedRegistrations.length, 11);
+    assert.ok(types.includes('keydown'), 'quick-settings-ui listeners must use addManagedListener');
+    assert.equal(types.includes('statusbar-addons-ready'), false, 'v5.0.0 must not subscribe to legacy statusbar-addons-ready');
+    assert.equal(mock.managedRegistrations.length, 10);
 
     // Extenra v3.9.5 observeMutations options passed explicitly
     assert.equal(mock.observedCalls.length, 1);
@@ -393,10 +394,10 @@ test('ctx.lifecycle.signal aborts in-flight translations and disposes runtime on
   }
 });
 
-test('CI workflow pins sibling Extenra checkout to immutable v4.0.0 commit SHA', () => {
+test('CI workflow pins sibling Extenra checkout to immutable v5.0.0 commit SHA', () => {
   const yml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
-  assert.match(yml, new RegExp(`ref:\\s*${EXTENRA_V400_SHA}\\b`));
-  assert.match(yml, /Extenra v4\.0\.0/);
+  assert.match(yml, new RegExp(`ref:\\s*${EXTENRA_V500_SHA}\\b`));
+  assert.match(yml, /Extenra v5\.0\.0/);
 });
 
 test(
@@ -420,7 +421,7 @@ test(
     // 2. Boot real Extenra v3.9.5 test host & verify full framework integration
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '4.1.0',
+      hostVersion: '5.0.0',
       themeMode: 'dark',
       initialSettings: {
         'ko-thought-translator': {
@@ -465,7 +466,7 @@ test(
 
     assert.ok(mountedCtx);
     try {
-      assert.equal(mountedCtx.env.hostVersion, '4.1.0');
+      assert.equal(mountedCtx.env.hostVersion, '5.0.0');
 
       // Settings page registered with showLocaleSwitch: false
       const pages = host.getSettingsPages();

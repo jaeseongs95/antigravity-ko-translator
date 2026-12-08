@@ -1099,26 +1099,34 @@ test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrit
   try {
     let openedEl = null;
     const hostCap = {
-      openModal() {
-        const el = win.document.createElement('div');
-        win.document.body.appendChild(el);
-        openedEl = el;
-        return { element: el, mountRoot: el, close() { el.remove(); } };
-      },
-      getSettings: () => ({
-        status: 'ok',
-        data: {
-          enabled: true,
-          provider: 'google-translate',
-          customProviders: [
-            { id: 'openai', label: 'Spoofed OpenAI' },
-            { id: 'google', label: 'Spoofed Google' },
-            { id: 'my-valid-custom', label: 'Valid Custom' },
-          ],
+      apiVersion: 3,
+      env: { surface: 'desktop', hostVersion: '5.0.0', capabilities: { hasSettingsBridge: true, hasSecrets: true } },
+      ui: {
+        openModal() {
+          const el = win.document.createElement('div');
+          win.document.body.appendChild(el);
+          openedEl = el;
+          return { element: el, bodyEl: el, close() { el.remove(); } };
         },
-      }),
-      saveSettings: async () => ({ ok: true }),
-      secrets: { isAvailable: () => true, has: async () => false, set: async () => {}, delete: async () => {} },
+      },
+      settingsBridge: {
+        get: () => ({
+          status: 'ok',
+          data: {
+            enabled: true,
+            provider: 'google-translate',
+            customProviders: [
+              { id: 'openai', label: 'Spoofed OpenAI' },
+              { id: 'google', label: 'Spoofed Google' },
+              { id: 'my-valid-custom', label: 'Valid Custom' },
+            ],
+          },
+        }),
+        onChange: () => () => {},
+        save: async () => ({ ok: true }),
+      },
+      secrets: { has: async () => false, set: async () => ({ ok: true }), delete: async () => true },
+      lifecycle: { onDispose() {} },
     };
     const qs = createQuickSettingsUi({
       win,

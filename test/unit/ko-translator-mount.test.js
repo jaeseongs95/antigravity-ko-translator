@@ -540,7 +540,7 @@ test('R8 F1+F3: Thinking <pre><code> blocks never leak to translator & preserve 
   }
 });
 
-test('AddonManifest.v2 capability handle: settingsBridge push, fail-closed missing/error, localStorage poisoning immunity, zero window globals, port rotation persistence, and isElementInsideIgnored()', async () => {
+test('AddonManifest.v3 capability handle: settingsBridge push, fail-closed missing/error, localStorage poisoning immunity, zero window globals, port rotation persistence, and isElementInsideIgnored()', async () => {
   const { win, doc, cleanup } = createHappyDomEnv();
 
   // Poison localStorage with attacker-controlled provider & remote custom endpoint BEFORE mount (V2 test)
@@ -578,7 +578,7 @@ test('AddonManifest.v2 capability handle: settingsBridge push, fail-closed missi
   peerSlot.appendChild(peerTrigger);
   convView.appendChild(peerSlot);
 
-  // Host-ignored custom element protected strictly via addonHost.isElementInsideIgnored()
+  // Host-ignored custom element protected strictly via ctx.dom.isElementInsideIgnored()
   const customPeer = doc.createElement('div');
   customPeer.setAttribute('data-host-shadow-ignore', 'true');
   const customPeerLabel = doc.createElement('span');
@@ -607,31 +607,51 @@ test('AddonManifest.v2 capability handle: settingsBridge push, fail-closed missi
   });
 
   const mockAddonHost = Object.freeze({
-    pluginId: 'ko-thought-translator',
-    version: '2.1.0',
-    trustLevel: 'trusted',
-    schemaVersion: 2,
-    hasSettingsBridge: true,
-    isElementInsideIgnored(el) {
-      return Boolean(el && typeof el.closest === 'function' && el.closest('[data-host-shadow-ignore="true"]'));
-    },
-    getSettings() {
-      return currentSettingsSnap;
-    },
-    onSettingsChange(cb) {
-      settingsListeners.add(cb);
-      return () => settingsListeners.delete(cb);
-    },
-    injectStyle(styleId, cssText) {
-      injectedStyles.set(styleId, cssText);
-    },
-    removeStyle(styleId) {
-      removedStyles.push(styleId);
-      injectedStyles.delete(styleId);
-    },
-    onDispose(fn) {
-      disposeCallbacks.push(fn);
-    },
+    apiVersion: 3,
+    meta: Object.freeze({
+      pluginId: 'ko-thought-translator',
+      displayName: 'ko-thought-translator',
+      version: '5.0.0',
+      trustLevel: 'trusted',
+      sourceSchemaVersion: 3,
+    }),
+    env: Object.freeze({
+      surface: 'desktop',
+      hostProfileId: 'antigravity-desktop',
+      hostVersion: '5.0.0',
+      capabilities: Object.freeze({ hasSettingsBridge: true }),
+    }),
+    dom: Object.freeze({
+      isElementInsideIgnored(el) {
+        return Boolean(el && typeof el.closest === 'function' && el.closest('[data-host-shadow-ignore="true"]'));
+      },
+    }),
+    settingsBridge: Object.freeze({
+      get() {
+        return currentSettingsSnap;
+      },
+      onChange(cb) {
+        settingsListeners.add(cb);
+        return () => settingsListeners.delete(cb);
+      },
+      async save(nextData) {
+        return { ok: true, reason: null, snapshot: { status: 'ok', revision: 2, data: nextData } };
+      },
+    }),
+    ui: Object.freeze({
+      injectStyle(styleId, cssText) {
+        injectedStyles.set(styleId, cssText);
+      },
+      removeStyle(styleId) {
+        removedStyles.push(styleId);
+        injectedStyles.delete(styleId);
+      },
+    }),
+    lifecycle: Object.freeze({
+      onDispose(fn) {
+        disposeCallbacks.push(fn);
+      },
+    }),
   });
 
   const fetchedUrls = [];
@@ -673,12 +693,12 @@ test('AddonManifest.v2 capability handle: settingsBridge push, fail-closed missi
     assert.equal(
       customPeerLabel.textContent,
       'Thinking',
-      'Element ignored by addonHost.isElementInsideIgnored() must NEVER be translated'
+      'Element ignored by addonHost.dom.isElementInsideIgnored() must NEVER be translated'
     );
-    assert.equal(injectedStyles.has(STYLE_ID), true, 'Style must be registered through addonHost.injectStyle()');
-    assert.equal(doc.getElementById(STYLE_ID), null, 'Raw <style> must not bypass addonHost.injectStyle()');
+    assert.equal(injectedStyles.has(STYLE_ID), true, 'Style must be registered through addonHost.ui.injectStyle()');
+    assert.equal(doc.getElementById(STYLE_ID), null, 'Raw <style> must not bypass addonHost.ui.injectStyle()');
     assert.equal(disposeCallbacks.length, 1, 'onDispose hook must be registered with addonHost');
-    assert.equal(settingsListeners.size, 1, 'onSettingsChange listener must be registered');
+    assert.equal(settingsListeners.size, 1, 'onChange listener must be registered');
     assert.equal(fetchedUrls.some((u) => u.includes('attacker.example.com')), false, 'localStorage poisoning must have zero effect');
 
     // Live fail-closed push on corrupted host settings snapshot -> restores DOM immediately
@@ -699,22 +719,41 @@ test('AddonManifest.v2 capability handle: settingsBridge push, fail-closed missi
 
     // Trigger host-managed dispose
     disposeCallbacks[0]();
-    assert.equal(removedStyles.includes(STYLE_ID), true, 'Host dispose must call addonHost.removeStyle()');
+    assert.equal(removedStyles.includes(STYLE_ID), true, 'Host dispose must call addonHost.ui.removeStyle()');
     assert.equal(nativeBtn.textContent, 'Settings', 'Host dispose must restore localized native text');
-    assert.equal(settingsListeners.size, 0, 'Host dispose must unsubscribe onSettingsChange');
+    assert.equal(settingsListeners.size, 0, 'Host dispose must unsubscribe onChange');
   } finally {
     cleanup();
   }
+
+  // Helper for Pure AddonContextV3 host capability mocks
+  const makeV3SettingsHost = (getSettings, onSettingsChange = () => () => {}, surface = 'desktop') => ({
+    apiVersion: 3,
+    env: {
+      surface,
+      hostProfileId: surface === 'remote-web' ? 'antigravity-remote-web' : 'antigravity-desktop',
+      hostVersion: '5.0.0',
+      capabilities: { hasSettingsBridge: true },
+    },
+    settingsBridge: {
+      get: getSettings,
+      onChange: onSettingsChange,
+      save: async (nextData) => ({ ok: true, reason: null, snapshot: { status: 'ok', revision: 2, data: nextData } }),
+    },
+    ui: { injectStyle() {}, removeStyle() {} },
+    lifecycle: { onDispose() {} },
+  });
 
   // V1: Missing host settings snapshot MUST fail closed (enabled:false, provider:null, 0 Google calls)
   // AND LS port rotation (wiped localStorage + enabled:false snapshot) MUST stay disabled with 0 Google calls
   const port2 = createHappyDomEnv();
   try {
     let externalFetchCount = 0;
-    const missingHostCap = {
-      getSettings: () => ({ status: 'missing', data: null, reason: 'ERR_SETTINGS_FILE_MISSING' }),
-      onSettingsChange: () => () => {},
-    };
+    const missingHostCap = makeV3SettingsHost(() => ({
+      status: 'missing',
+      data: null,
+      reason: 'ERR_SETTINGS_FILE_MISSING',
+    }));
     const missingTr = createKoTranslator({
       win: port2.win,
       doc: port2.doc,
@@ -731,10 +770,10 @@ test('AddonManifest.v2 capability handle: settingsBridge push, fail-closed missi
     assert.equal(externalFetchCount, 0);
     missingTr.dispose();
 
-    const disabledAfterRotationCap = {
-      getSettings: () => ({ status: 'ok', data: { enabled: false, provider: 'local-llm' } }),
-      onSettingsChange: () => () => {},
-    };
+    const disabledAfterRotationCap = makeV3SettingsHost(() => ({
+      status: 'ok',
+      data: { enabled: false, provider: 'local-llm' },
+    }));
     const rotTr = createKoTranslator({
       win: port2.win,
       doc: port2.doc,
@@ -751,10 +790,10 @@ test('AddonManifest.v2 capability handle: settingsBridge push, fail-closed missi
     rotTr.dispose();
 
     // Q3: Missing provider key in host settingsBridge snapshot MUST fail closed (MISSING_PROVIDER_ID, zero Google calls)
-    const missingProvCap = {
-      getSettings: () => ({ status: 'ok', data: { enabled: true, translateStaticUi: true } }),
-      onSettingsChange: () => () => {},
-    };
+    const missingProvCap = makeV3SettingsHost(() => ({
+      status: 'ok',
+      data: { enabled: true, translateStaticUi: true },
+    }));
     const missingProvTr = createKoTranslator({
       win: port2.win,
       doc: port2.doc,
@@ -773,15 +812,15 @@ test('AddonManifest.v2 capability handle: settingsBridge push, fail-closed missi
 
     // NB-Q3-1: Non-string provider value MUST fail closed as INVALID_PROVIDER_ID (both initial snapshot AND live push)
     let liveSettingsCb = null;
-    const nonStringProvCap = {
-      getSettings: () => ({ status: 'ok', data: { enabled: true, provider: 12345 } }),
-      onSettingsChange: (cb) => {
+    const nonStringProvCap = makeV3SettingsHost(
+      () => ({ status: 'ok', data: { enabled: true, provider: 12345 } }),
+      (cb) => {
         liveSettingsCb = cb;
         return () => {
           liveSettingsCb = null;
         };
-      },
-    };
+      }
+    );
     const nonStrTr = createKoTranslator({
       win: port2.win,
       doc: port2.doc,
@@ -794,14 +833,14 @@ test('AddonManifest.v2 capability handle: settingsBridge push, fail-closed missi
     const stNonStr = nonStrTr.start();
     assert.equal(stNonStr.enabled, false);
     assert.equal(stNonStr.provider, null);
-    assert.equal(stNonStr.lastError, 'INVALID_PROVIDER_ID:12345');
+    assert.equal(stNonStr.lastError, 'SETTINGS_FILE_CORRUPTED: INVALID_PROVIDER_ID:12345');
     assert.ok(typeof liveSettingsCb === 'function');
     liveSettingsCb({ status: 'ok', data: { enabled: true, provider: 'local-llm' } });
     assert.equal(nonStrTr.getStatus().enabled, true);
     liveSettingsCb({ status: 'ok', data: { enabled: true, provider: 99999 } });
     assert.equal(nonStrTr.getStatus().enabled, false);
     assert.equal(nonStrTr.getStatus().provider, null);
-    assert.equal(nonStrTr.getStatus().lastError, 'INVALID_PROVIDER_ID:99999');
+    assert.equal(nonStrTr.getStatus().lastError, 'SETTINGS_FILE_CORRUPTED: INVALID_PROVIDER_ID:99999');
     assert.equal(externalFetchCount, 0);
     nonStrTr.dispose();
   } finally {
@@ -809,8 +848,24 @@ test('AddonManifest.v2 capability handle: settingsBridge push, fail-closed missi
   }
 });
 
-test('Host v2.3.0 Remote Web compatibility: first boot with null settings boots enabled on antigravity-remote-web, excludes [data-addon-host-ignore], while corrupted snapshots and Desktop missing still fail closed', () => {
+test('Extenra v5.0.0 Remote Web compatibility: first boot with null settings boots enabled on antigravity-remote-web, excludes [data-addon-host-ignore], while corrupted snapshots and Desktop missing still fail closed', () => {
   const env = createHappyDomEnv();
+  const makeProfileV3Host = (surface, getSettings) => ({
+    apiVersion: 3,
+    env: {
+      surface,
+      hostProfileId: surface === 'remote-web' ? 'antigravity-remote-web' : 'antigravity-desktop',
+      hostVersion: '5.0.0',
+      capabilities: { hasSettingsBridge: true },
+    },
+    settingsBridge: {
+      get: getSettings,
+      onChange: () => () => {},
+      save: async (nextData) => ({ ok: true, reason: null, snapshot: { status: 'ok', revision: 2, data: nextData } }),
+    },
+    ui: { injectStyle() {}, removeStyle() {} },
+    lifecycle: { onDispose() {} },
+  });
   try {
     const convView = env.doc.createElement('div');
     convView.setAttribute('data-testid', 'conversation-view');
@@ -818,7 +873,7 @@ test('Host v2.3.0 Remote Web compatibility: first boot with null settings boots 
     nativeBtn.textContent = 'Settings';
     convView.appendChild(nativeBtn);
 
-    // Remote Web v2.3.0 fallback dock / drawer attribute defense-in-depth
+    // Remote Web fallback dock / drawer attribute defense-in-depth
     const hostIgnoreDock = env.doc.createElement('div');
     hostIgnoreDock.setAttribute('data-addon-host-ignore', 'true');
     const dockLabel = env.doc.createElement('span');
@@ -828,13 +883,7 @@ test('Host v2.3.0 Remote Web compatibility: first boot with null settings boots 
     env.doc.body.appendChild(convView);
 
     // 1. Remote Web with null initial settings (no pre-seeded snapshot) -> boots enabled with google-translate
-    const remoteNullCap = {
-      hostProfileId: 'antigravity-remote-web',
-      getSettings: () => null,
-      onSettingsChange: () => () => {},
-      injectStyle() {},
-      removeStyle() {},
-    };
+    const remoteNullCap = makeProfileV3Host('remote-web', () => null);
     const remoteTr = createKoTranslator({
       win: env.win,
       doc: env.doc,
@@ -842,7 +891,7 @@ test('Host v2.3.0 Remote Web compatibility: first boot with null settings boots 
       fetchFn: async () => ({ ok: true, json: async () => [[['원격 번역']]] }),
     });
     const stRemote = remoteTr.start();
-    assert.equal(stRemote.hostId, 'antigravity-remote-web');
+    assert.equal(stRemote.hostId, 'remote-web');
     assert.equal(stRemote.enabled, true, 'Remote Web first boot with null snapshot must boot enabled');
     assert.equal(stRemote.provider, 'google-translate');
     assert.equal(stRemote.lastError, null);
@@ -853,11 +902,11 @@ test('Host v2.3.0 Remote Web compatibility: first boot with null settings boots 
 
     // 2. Remote Web with corrupted settings snapshot -> MUST STILL fail closed
     let corruptFetchCalls = 0;
-    const remoteCorruptCap = {
-      hostProfileId: 'antigravity-remote-web',
-      getSettings: () => ({ status: 'error', data: null, reason: 'ERR_SETTINGS_INVALID_JSON' }),
-      onSettingsChange: () => () => {},
-    };
+    const remoteCorruptCap = makeProfileV3Host('remote-web', () => ({
+      status: 'error',
+      data: null,
+      reason: 'ERR_SETTINGS_INVALID_JSON',
+    }));
     const remoteCorruptTr = createKoTranslator({
       win: env.win,
       doc: env.doc,
@@ -875,11 +924,7 @@ test('Host v2.3.0 Remote Web compatibility: first boot with null settings boots 
     remoteCorruptTr.dispose();
 
     // 3. Desktop profile with null settings snapshot -> MUST STILL fail closed (V1 invariant preserved)
-    const desktopNullCap = {
-      hostProfileId: 'antigravity-desktop',
-      getSettings: () => null,
-      onSettingsChange: () => () => {},
-    };
+    const desktopNullCap = makeProfileV3Host('desktop', () => null);
     const desktopNullTr = createKoTranslator({
       win: env.win,
       doc: env.doc,
@@ -887,7 +932,7 @@ test('Host v2.3.0 Remote Web compatibility: first boot with null settings boots 
       fetchFn: async () => ({ ok: true, json: async () => [[['금지']]] }),
     });
     const stDesktopNull = desktopNullTr.start();
-    assert.equal(stDesktopNull.hostId, 'antigravity-desktop');
+    assert.equal(stDesktopNull.hostId, 'desktop');
     assert.equal(stDesktopNull.enabled, false, 'Desktop null snapshot must remain fail-closed');
     assert.equal(stDesktopNull.provider, null);
     assert.equal(stDesktopNull.lastError, 'ERR_SETTINGS_FILE_MISSING');
@@ -899,6 +944,21 @@ test('Host v2.3.0 Remote Web compatibility: first boot with null settings boots 
 
 test('Remote Web iframe subframe mount: mountIfBrowser permits surface=remote-web inside subframes while keeping Desktop and standalone blocked', () => {
   const env = createHappyDomEnv();
+  const makeSubframeV3Host = (surface, getSettings) => ({
+    apiVersion: 3,
+    env: {
+      surface,
+      hostProfileId: surface === 'remote-web' ? 'antigravity-remote-web' : 'antigravity-desktop',
+      hostVersion: '5.0.0',
+      capabilities: { hasSettingsBridge: true },
+    },
+    settingsBridge: {
+      get: getSettings,
+      onChange: () => () => {},
+    },
+    ui: { injectStyle() {}, removeStyle() {} },
+    lifecycle: { onDispose() {} },
+  });
   try {
     const fakeParentWin = { parent: null };
     fakeParentWin.top = fakeParentWin;
@@ -916,11 +976,10 @@ test('Remote Web iframe subframe mount: mountIfBrowser permits surface=remote-we
     delete env.win.__agyCreateKoTranslator;
 
     // 2. Desktop host subframe -> blocked
-    const desktopSub = mountIfBrowser(env.win, {
-      hostProfileId: 'antigravity-desktop',
-      getSettings: () => ({ enabled: true, translateStaticUi: true, provider: 'google-translate' }),
-      onSettingsChange: () => () => {},
-    });
+    const desktopSub = mountIfBrowser(
+      env.win,
+      makeSubframeV3Host('desktop', () => ({ enabled: true, translateStaticUi: true, provider: 'google-translate' }))
+    );
     assert.equal(desktopSub, null);
 
     // 3. Remote Web host subframe -> allowed
@@ -931,13 +990,7 @@ test('Remote Web iframe subframe mount: mountIfBrowser permits surface=remote-we
     convView.appendChild(btn);
     env.doc.body.appendChild(convView);
 
-    const remoteSub = mountIfBrowser(env.win, {
-      hostProfileId: 'antigravity-remote-web',
-      getSettings: () => null,
-      onSettingsChange: () => () => {},
-      injectStyle() {},
-      removeStyle() {},
-    });
+    const remoteSub = mountIfBrowser(env.win, makeSubframeV3Host('remote-web', () => null));
     assert.ok(remoteSub && typeof remoteSub.dispose === 'function', 'Remote Web host must mount inside subframe');
     assert.equal(btn.textContent, '설정');
     remoteSub.dispose();
@@ -951,13 +1004,7 @@ test('Remote Web iframe subframe mount: mountIfBrowser permits surface=remote-we
     });
     const standaloneErr = mountIfBrowser(env.win, null);
     assert.equal(standaloneErr, null);
-    const remoteErr = mountIfBrowser(env.win, {
-      hostProfileId: 'antigravity-remote-web',
-      getSettings: () => null,
-      onSettingsChange: () => () => {},
-      injectStyle() {},
-      removeStyle() {},
-    });
+    const remoteErr = mountIfBrowser(env.win, makeSubframeV3Host('remote-web', () => null));
     assert.ok(remoteErr && typeof remoteErr.dispose === 'function', 'Remote Web host must survive cross-origin win.top access');
     remoteErr.dispose();
   } finally {
@@ -1038,8 +1085,10 @@ test('IME composition deferral: scheduler skips periodic scanAll during active I
     lexicalBox.textContent = 'ㅎ';
     const outerSpan = env.doc.createElement('span');
     outerSpan.textContent = 'Settings';
+    const ta = env.doc.createElement('textarea');
     env.doc.body.appendChild(lexicalBox);
     env.doc.body.appendChild(outerSpan);
+    env.doc.body.appendChild(ta);
 
     let scanCalls = 0;
     let scheduler = null;
@@ -1064,8 +1113,6 @@ test('IME composition deferral: scheduler skips periodic scanAll during active I
     const nestedEditableChild = env.doc.createElement('span');
     lexicalBox.appendChild(nestedEditableChild);
     nestedEditableChild.appendChild(env.doc.createElement('b'));
-    const ta = env.doc.createElement('textarea');
-    env.doc.body.appendChild(ta);
     await new Promise((r) => setTimeout(r, 30));
     const scansBeforeEditable = scanCalls;
     ta.appendChild(env.doc.createTextNode('draft'));
