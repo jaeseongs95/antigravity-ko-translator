@@ -1,19 +1,19 @@
 'use strict';
 
 /**
- * Antigravity Statusbar Item & Quick Settings Modal / Settings Page (v3.0.0).
+ * Antigravity Statusbar Item & Quick Settings Modal / Settings Page (v5.0.0 — Pure `AddonContextV3`).
  *
- * - Primary path (`AddonContextV3`):
+ * - Primary host path (`AddonContextV3` on Extenra v5.0.0+):
  *   - Tier-1 `ctx.ui.registerStatusItem` (delegates to `host.statusbar` when installed,
- *     with automatic host fallback bar on Remote Web / standalone Desktop; avoids duplicate
- *     floating bars when legacy v2 `window.statusbarAddons` is mounted without `host.statusbar`).
+ *     with automatic host fallback bar on Remote Web / standalone Desktop).
  *   - Tier-1 `ctx.ui.registerSettingsPage` (Desktop Settings + Remote Web Drawer unified).
  *   - Tier-1 `ctx.ui.registerCommand` (`open-quick-settings`, `toggle-engine`).
  *   - Tier-2/3 `ctx.ui.openModal` (host Top-Layer `<dialog>`, `PlacementEngine`, attribution badge,
  *     Escape LIFO, focus restoration, mobile bottom-sheet responsive).
- * - Backward compatibility: preserves v2 `addonHost` (`openModal`, `registerSettingsTab`,
- *   `registerAction`, `window.statusbarAddons`) and standalone fallback portal.
- * - Redesigned UX (v3.0.0):
+ * - Standalone fallback: retains an isolated Top-Layer `<dialog>` fallback portal when mounted
+ *   without a host context; legacy v1/v2 host APIs (`window.statusbarAddons`, `registerSettingsTab`,
+ *   `registerAction`, legacy `openModal`) are removed in v5.0.0.
+ * - Redesigned UX:
  *   - Merges duplicate "한국어 번역 사용" + "영문 고정 UI 한글화" into 1 clear slide ON/OFF switch
  *     (`영문 UI 한글화`), with `enabled` derived cleanly from active localization / thinking-hide state.
  *   - Converts all toggles (`영문 UI 한글화`, `Thinking(추론 과정) 한국어 번역`, `Thinking 블록 표시`,
@@ -1496,7 +1496,6 @@ function createQuickSettingsUi({
   }
 
   const v3Ctx = extractV3Context(hostCapability);
-  const isPureV3 = Boolean(hostCapability && hostCapability.isPureV3 && v3Ctx);
 
   const effectiveFetch =
     typeof fetchFn === 'function'
@@ -1534,30 +1533,6 @@ function createQuickSettingsUi({
     }
     try {
       (targetWin.clearTimeout || clearTimeout)(id);
-    } catch (_err) {}
-  }
-
-  function managedSetInterval(fn, intervalMs) {
-    if (hostLifecycle && typeof hostLifecycle.setInterval === 'function') {
-      return hostLifecycle.setInterval(() => {
-        if (typeof fn === 'function') fn();
-      }, intervalMs);
-    }
-    return (targetWin.setInterval || setInterval)(() => {
-      if (typeof fn === 'function') fn();
-    }, intervalMs);
-  }
-
-  function managedClearInterval(id) {
-    if (id === null || id === undefined) return;
-    if (hostLifecycle && typeof hostLifecycle.clearInterval === 'function') {
-      try {
-        hostLifecycle.clearInterval(id);
-        return;
-      } catch (_err) {}
-    }
-    try {
-      (targetWin.clearInterval || clearInterval)(id);
     } catch (_err) {}
   }
 
@@ -1651,11 +1626,8 @@ function createQuickSettingsUi({
 
   let started = false;
   let disposed = false;
-  let statusbarRegistered = false;
   let v3StatusItemHandle = null;
   let v3ToggleCommandHandle = null;
-  let pollTimer = null;
-  let pollTicks = 0;
   let shiftKeyDown = false;
   let lastPointerShift = false;
   let saveInProgress = false;
@@ -1698,32 +1670,6 @@ function createQuickSettingsUi({
     });
   }
 
-  function clearPollTimer() {
-    if (pollTimer !== null) {
-      managedClearInterval(pollTimer);
-      pollTimer = null;
-    }
-  }
-
-  function hasV3StatusbarService() {
-    if (!v3Ctx || !v3Ctx.services || typeof v3Ctx.services.has !== 'function') return false;
-    try {
-      return Boolean(v3Ctx.services.has('host.statusbar'));
-    } catch (_err) {
-      return false;
-    }
-  }
-
-  function unregisterLegacyStatusbar() {
-    if (!statusbarRegistered) return;
-    if (targetWin.statusbarAddons && typeof targetWin.statusbarAddons.unregister === 'function') {
-      try {
-        targetWin.statusbarAddons.unregister(STATUSBAR_ADDON_ID);
-      } catch (_err) {}
-    }
-    statusbarRegistered = false;
-  }
-
   function handleStatusClick(evOrCtx, maybeEv) {
     if (disposed) return;
     const shiftPressed = Boolean(
@@ -1739,55 +1685,30 @@ function createQuickSettingsUi({
 
   function syncStatusbarButton() {
     if (disposed) return false;
+    if (!v3Ctx || !v3Ctx.ui || typeof v3Ctx.ui.registerStatusItem !== 'function') {
+      return false;
+    }
     const meta = computeStatusbarMeta(translator.getStatus());
-    const legacyApi = targetWin.statusbarAddons;
-    const hasLegacyApi = Boolean(legacyApi && typeof legacyApi.register === 'function');
-    const canUseV3StatusItem = Boolean(v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.registerStatusItem === 'function');
-    const preferV3StatusItem = Boolean(canUseV3StatusItem && (hasV3StatusbarService() || !hasLegacyApi));
-
-    if (preferV3StatusItem) {
-      unregisterLegacyStatusbar();
-      try {
-        if (v3StatusItemHandle && typeof v3StatusItemHandle.update === 'function') {
-          v3StatusItemHandle.update({
-            label: meta.label,
-            getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
-            tooltip: meta.title,
-            priority: meta.order,
-          });
-        } else {
-          v3StatusItemHandle = v3Ctx.ui.registerStatusItem({
-            id: STATUSBAR_ADDON_ID,
-            label: meta.label,
-            getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
-            surfaces: ['desktop', 'remote-web'],
-            tooltip: meta.title,
-            align: 'right',
-            priority: meta.order,
-            onClick: (ev) => handleStatusClick(ev),
-          });
-        }
-        clearPollTimer();
-        return true;
-      } catch (_err) {}
-    }
-
-    if (!hasLegacyApi) return false;
-    if (v3StatusItemHandle && typeof v3StatusItemHandle.dispose === 'function') {
-      try {
-        v3StatusItemHandle.dispose();
-      } catch (_err) {}
-      v3StatusItemHandle = null;
-    }
     try {
-      legacyApi.register({
-        ...meta,
-        onClick(ctx, ev) {
-          handleStatusClick(ctx, ev);
-        },
-      });
-      statusbarRegistered = true;
-      clearPollTimer();
+      if (v3StatusItemHandle && typeof v3StatusItemHandle.update === 'function') {
+        v3StatusItemHandle.update({
+          label: meta.label,
+          getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
+          tooltip: meta.title,
+          priority: meta.order,
+        });
+      } else {
+        v3StatusItemHandle = v3Ctx.ui.registerStatusItem({
+          id: STATUSBAR_ADDON_ID,
+          label: meta.label,
+          getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
+          surfaces: ['desktop', 'remote-web'],
+          tooltip: meta.title,
+          align: 'right',
+          priority: meta.order,
+          onClick: (evOrCtx, maybeEv) => handleStatusClick(evOrCtx, maybeEv),
+        });
+      }
       return true;
     } catch (_err) {
       return false;
@@ -2347,7 +2268,7 @@ function createQuickSettingsUi({
 
     body.appendChild(llmBox);
 
-    // External Cloud API Config Box (Extenra v3.3.0 ctx.secrets + net.fetch secretHeaders)
+    // External Cloud API Config Box (Extenra v5.0.0 ctx.secrets + net.fetch secretHeaders)
     cloudBox.className = 'ko-qs-cloud-box';
     cloudBox.setAttribute('data-testid', 'ko-qs-cloud-section');
     const cloudCfg = { ...DEFAULT_CLOUD_API_CONFIG, ...(cfg.cloudApiConfig || {}) };
@@ -2569,7 +2490,7 @@ function createQuickSettingsUi({
     const apiKeyStatusPill = targetDoc.createElement('span');
     apiKeyStatusPill.className = 'ko-qs-secret-pill';
     apiKeyStatusPill.setAttribute('data-testid', 'ko-qs-cloud-key-status');
-    apiKeyStatusPill.textContent = secretsFacade.available ? '확인 중...' : 'Extenra v4.1.0+ 필요';
+    apiKeyStatusPill.textContent = secretsFacade.available ? '확인 중...' : 'Extenra v5.0.0+ 필요';
     apiKeyMeta.appendChild(apiKeyLbl);
     apiKeyMeta.appendChild(apiKeyStatusPill);
 
@@ -2603,7 +2524,7 @@ function createQuickSettingsUi({
     cloudTestResultEl.setAttribute('data-testid', 'ko-qs-cloud-test-result');
     cloudTestResultEl.textContent = secretsFacade.available
       ? 'API 키는 호스트 암호화 금고에 저장되며 번역 요청 시 호스트가 헤더를 주입합니다.'
-      : '외부 API 키 저장을 위해 Extenra v4.1.0 이상 호스트가 필요합니다.';
+      : '외부 API 키 저장을 위해 Extenra v5.0.0 이상 호스트가 필요합니다.';
     const cloudTestBtn = targetDoc.createElement('button');
     cloudTestBtn.type = 'button';
     cloudTestBtn.className = 'ko-qs-btn';
@@ -2627,7 +2548,7 @@ function createQuickSettingsUi({
       const seq = ++modelFetchSeq;
       if (!secretsFacade.available) {
         if (!silent) {
-          cloudTestResultEl.textContent = 'Extenra v4.1.0 이상 호스트의 시크릿 저장소가 필요합니다.';
+          cloudTestResultEl.textContent = 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.';
           cloudTestResultEl.setAttribute('data-kind', 'err');
         }
         return false;
@@ -2710,7 +2631,7 @@ function createQuickSettingsUi({
     async function refreshCloudKeyStatus({ autoLoadModels = true } = {}) {
       const seq = ++keyStatusSeq;
       if (!secretsFacade.available) {
-        apiKeyStatusPill.textContent = 'Extenra v4.1.0+ 필요';
+        apiKeyStatusPill.textContent = 'Extenra v5.0.0+ 필요';
         apiKeyStatusPill.setAttribute('data-state', 'warn');
         apiKeyDelBtn.disabled = true;
         return false;
@@ -3171,7 +3092,7 @@ function createQuickSettingsUi({
 
     async function handleTestCloudConnection() {
       if (!secretsFacade.available) {
-        cloudTestResultEl.textContent = 'Extenra v4.1.0 이상 호스트의 시크릿 저장소가 필요합니다.';
+        cloudTestResultEl.textContent = 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.';
         cloudTestResultEl.setAttribute('data-kind', 'err');
         return;
       }
@@ -3516,7 +3437,7 @@ function createQuickSettingsUi({
       activeModalHandles = null;
     };
 
-    const useV3Overlay = Boolean(isPureV3 && v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.openModal === 'function');
+    const useV3Overlay = Boolean(v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.openModal === 'function');
     let portal;
     if (useV3Overlay) {
       portal = v3Ctx.ui.openModal({
@@ -3524,8 +3445,6 @@ function createQuickSettingsUi({
         placement: { zone: 'surface-center', width: 516 },
         onClose: onPortalClosed,
       });
-    } else if (hostCapability && typeof hostCapability.openModal === 'function') {
-      portal = hostCapability.openModal(QUICK_SETTINGS_MODAL_SLOT_ID, { shadow: true, onClose: onPortalClosed });
     } else {
       portal = createFallbackPortal(onPortalClosed);
     }
@@ -3633,14 +3552,6 @@ function createQuickSettingsUi({
       },
       true
     );
-    addTrackedListener(
-      targetWin,
-      'statusbar-addons-ready',
-      () => {
-        syncStatusbarButton();
-      },
-      false
-    );
 
     if (typeof translator.subscribeStatus === 'function') {
       unsubStatus = translator.subscribeStatus((st) => {
@@ -3658,7 +3569,7 @@ function createQuickSettingsUi({
       });
     }
 
-    // Tier-1 Unified Settings Page (v3) or Legacy Settings Tab (v2)
+    // Tier-1 Unified Settings Page (`AddonContextV3`)
     if (v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.registerSettingsPage === 'function') {
       try {
         const pageReg = v3Ctx.ui.registerSettingsPage({
@@ -3691,17 +3602,9 @@ function createQuickSettingsUi({
         });
         if (pageReg) hostRegistrations.push(pageReg);
       } catch (_err) {}
-    } else if (hostCapability && typeof hostCapability.registerSettingsTab === 'function') {
-      try {
-        const reg = hostCapability.registerSettingsTab(QUICK_SETTINGS_TAB_ID, {
-          label: '한국어 번역 설정',
-          onSelect: () => openModal(),
-        });
-        if (reg) hostRegistrations.push(reg);
-      } catch (_err) {}
     }
 
-    // Tier-1 Commands (v3) or Legacy Actions (v2)
+    // Tier-1 Commands (`AddonContextV3`)
     if (v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.registerCommand === 'function') {
       try {
         const openReg = v3Ctx.ui.registerCommand(HOST_ACTION_IDS.openQuickSettings, {
@@ -3722,27 +3625,9 @@ function createQuickSettingsUi({
           hostRegistrations.push(toggleReg);
         }
       } catch (_err) {}
-    } else if (hostCapability && typeof hostCapability.registerAction === 'function') {
-      try {
-        const openReg = hostCapability.registerAction(HOST_ACTION_IDS.openQuickSettings, {
-          label: '한국어 번역 설정 열기',
-          run: () => openModal(),
-        });
-        if (openReg) hostRegistrations.push(openReg);
-      } catch (_err) {}
-      try {
-        const toggleReg = hostCapability.registerAction(HOST_ACTION_IDS.toggleEngine, {
-          label: '번역 엔진 전환 (구글 ↔ 로컬 LLM)',
-          run: () => toggleEngineQuick(),
-        });
-        if (toggleReg) hostRegistrations.push(toggleReg);
-      } catch (_err) {}
     }
 
-    const hasServiceSubscription = Boolean(
-      v3Ctx && v3Ctx.services && typeof v3Ctx.services.onDidChange === 'function'
-    );
-    if (hasServiceSubscription) {
+    if (v3Ctx && v3Ctx.services && typeof v3Ctx.services.onDidChange === 'function') {
       try {
         const unsubService = v3Ctx.services.onDidChange('host.statusbar', () => {
           if (!disposed) {
@@ -3755,25 +3640,13 @@ function createQuickSettingsUi({
       } catch (_err) {}
     }
 
-    if (!syncStatusbarButton() && !hasServiceSubscription) {
-      pollTicks = 0;
-      pollTimer = managedSetInterval(() => {
-        pollTicks += 1;
-        if (disposed || syncStatusbarButton() || pollTicks >= 20) {
-          clearPollTimer();
-        }
-      }, 500);
-      if (pollTimer && typeof pollTimer.unref === 'function') {
-        pollTimer.unref();
-      }
-    }
+    syncStatusbarButton();
   }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
     started = false;
-    clearPollTimer();
     closeModal();
     cleanupActiveCard();
     v3ToggleCommandHandle = null;
@@ -3807,7 +3680,6 @@ function createQuickSettingsUi({
         fn();
       } catch (_err) {}
     }
-    unregisterLegacyStatusbar();
   }
 
   return {

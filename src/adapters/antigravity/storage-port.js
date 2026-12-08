@@ -1,13 +1,13 @@
 'use strict';
 
 /**
- * Isolated Renderer Storage Port (Cache-Only Boundary — Extenra v3.5.0 Durable Storage + Local Fallback).
+ * Isolated Renderer Storage Port (Cache-Only Boundary — Extenra v5.0.0 Durable Storage + Standalone Fallback).
  *
- * Security Invariant (V1 / V2):
+ * Security Invariant:
  * - Ephemeral translation text cache (`STORAGE_KEYS.cache`) is stored exclusively via:
  *   1. Extenra durable host-backed `ctx.storage` (when `getPersistenceMode() !== 'local-storage'`)
  *      backed by an in-memory map + asynchronous quota-guarded sync (reserving >= 16 KB for settings), OR
- *   2. `window.localStorage` fallback in standalone / legacy v2 / `local-storage` modes.
+ *   2. `window.localStorage` fallback in standalone / `local-storage` modes.
  * - Security-sensitive settings (`enabled`, `provider`, `llmConfig`, `customProviders`,
  *   toggles) MUST NEVER be read from or written to `window.localStorage`.
  */
@@ -26,16 +26,17 @@ const SETTINGS_RESERVE_BYTES = 16384;
 const DEFAULT_STORAGE_MAX_BYTES = 65536;
 const MIN_CACHE_BUDGET_BYTES = 64;
 const CACHE_BUCKET_ENVELOPE_OVERHEAD_BYTES = 64;
-const SHARED_TEXT_ENCODER = typeof TextEncoder === 'function' ? new TextEncoder() : null;
+let sharedTextEncoder = null;
 
 function utf8ByteLength(str) {
   const s = String(str || '');
-  if (SHARED_TEXT_ENCODER) {
-    try {
-      return SHARED_TEXT_ENCODER.encode(s).length;
-    } catch (_err) {}
+  if (!sharedTextEncoder && typeof TextEncoder === 'function') {
+    sharedTextEncoder = new TextEncoder();
   }
-  return s.length;
+  if (sharedTextEncoder) {
+    return sharedTextEncoder.encode(s).length;
+  }
+  return typeof Buffer !== 'undefined' && typeof Buffer.byteLength === 'function' ? Buffer.byteLength(s, 'utf8') : s.length;
 }
 
 function measureJsonEncodedValueBytes(str) {

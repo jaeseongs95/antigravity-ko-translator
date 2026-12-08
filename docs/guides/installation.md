@@ -5,9 +5,9 @@
 이 가이드는 **Antigravity 한국어 추론·UI 번역기**를 Antigravity 데스크톱 앱에 설치하는 절차, 원격 웹 공개 HTTPS Userscript 설치 절차, 사용자 정의 Userscript 패키지 빌드 절차를 다룹니다.
 
 ## 사전 요구사항
-- **데스크톱**: Node.js `>= 24.0.0`, Extenra `>= 4.1.0`, `~/.gemini/config/plugins/` 및 `~/.gemini/antigravity/` 쓰기 권한.
+- **데스크톱**: Node.js `>= 24.0.0`, Extenra `>= 5.0.0`, `~/.gemini/config/plugins/` 및 `~/.gemini/antigravity/` 쓰기 권한.
 - **원격 웹 (Userscript)**: Tampermonkey, Violentmonkey 또는 Userscripts(Safari)가 설치된 브라우저.
-- **사용자 정의 Userscript 빌드**: Node.js `>= 24.0.0` 및 인접 경로의 [Extenra](https://github.com/jaeseongs95/extenra) `>= 4.1.0` 저장소.
+- **사용자 정의 Userscript 빌드**: Node.js `>= 24.0.0` 및 인접 경로의 [Extenra](https://github.com/jaeseongs95/extenra) `>= 5.0.0` 저장소.
 
 ## 절차 1: 데스크톱 네이티브 앱 (Extenra 호스트)
 
@@ -96,7 +96,7 @@ addon-host --profile remote-web --doctor
 | 증상 / 오류 코드 | 원인 | 해결 방법 |
 | --- | --- | --- |
 | `ERR_UNSUPPORTED_NODE_VERSION` | 실행 중인 Node.js 런타임이 `24.0.0` 미만임 | Node.js `v24 LTS` 이상으로 업그레이드한 뒤 명령 재실행 |
-| `ERR_HOST_VERSION_TOO_OLD` | 설치된 Extenra 호스트가 `4.1.0` 미만임 | `addon-host --upgrade`로 Extenra를 업그레이드한 뒤 `--register` 재실행 |
+| `ERR_HOST_VERSION_TOO_OLD` | 설치된 Extenra 호스트가 `5.0.0` 미만임 | `addon-host --upgrade`로 Extenra를 업그레이드한 뒤 `--register` 재실행 |
 | `unapprovedTrustedAddons`에 `ko-thought-translator` 표시 | 이전 신뢰 승인 이후 `dist/renderer.js`가 변경됨 | 복사본 해시 일치 확인 후 `addon-host trust approve ko-thought-translator` 실행 |
 | `ERR_ENTRY_ESCAPES_PLUGIN_DIR` | 매니페스트 진입점이 플러그인 디렉터리 밖을 가리키거나 심볼릭 링크를 사용함 | 심볼릭 링크 없이 실제 파일을 `~/.gemini/config/plugins/ko-thought-translator/`에 복사 |
 | `ERR_EXTENRA_BIN_NOT_FOUND` | Userscript 빌드 시 인접 `extenra` 저장소를 찾지 못함 | `--extenra-bin /path/to/extenra/bin/addon-host.js` 플래그 지정 |

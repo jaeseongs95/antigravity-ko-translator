@@ -685,9 +685,16 @@ test('Extenra v3.5.0 quick-settings-ui: services.onDidChange replaces polling, l
     fetchFn: hangingFetch,
   });
 
-  // Expose legacy statusbar API so initially preferV3StatusItem is false until host.statusbar service arrives
-  win.statusbarAddons = { register() {}, unregister() {} };
+  // Expose legacy window.statusbarAddons to verify v5.0.0 ignores it and uses Pure V3 registerStatusItem + services.onDidChange
+  let legacyRegisterCalls = 0;
+  win.statusbarAddons = {
+    register() {
+      legacyRegisterCalls += 1;
+    },
+    unregister() {},
+  };
   ui.start();
+  assert.equal(legacyRegisterCalls, 0, 'v5.0.0 must never register against legacy window.statusbarAddons');
   assert.equal(pollSetIntervalCalls, 0, 'services.onDidChange must eliminate 500ms statusbar polling');
   assert.ok(serviceListeners.has('host.statusbar'));
 
@@ -862,28 +869,31 @@ test('Extenra v3.5.0 error & fallback resilience: canFetch throws, compareAndSet
   assert.equal(adaptedThrowing.queryAnchor('conversation-view'), null);
   assert.equal(adaptedThrowing.lifecycle.isVisible(), true);
 
-  // 2. V2 compat wrapper with `.v3` bridge forwards v3.5.0 ports
-  const v2Compat = createHostCapabilityAdapter({
-    hostProfileId: 'antigravity-desktop',
-    v3: {
-      apiVersion: 3,
-      env: { surface: 'desktop', hostVersion: '3.5.0', capabilities: {} },
-      ui: { injectStyle() {}, removeStyle() {} },
-      lifecycle: { onDispose() {}, isVisible: true },
-      dom: {
-        getNoTranslateSelector: () => '[data-v3-nt]',
-        queryAnchor: (k) => (k === 'conversation-view' ? { tag: 'conv' } : null),
-        observeMutations: () => ({ takeRecords: () => [], pauseWhile: (fn) => fn(), disconnect() {} }),
-      },
-      storage: { getPersistenceMode: () => 'host-file', get: async () => undefined, set: async () => true },
+  // 2. Pure V3 forwards v3.5.0+ ports while legacy V2 wrapper fails closed (returns null) in v5.0.0
+  const v3PortCtx = {
+    apiVersion: 3,
+    env: { surface: 'desktop', hostVersion: '5.0.0', capabilities: {} },
+    ui: { injectStyle() {}, removeStyle() {} },
+    lifecycle: { onDispose() {}, isVisible: true },
+    dom: {
+      getNoTranslateSelector: () => '[data-v3-nt]',
+      queryAnchor: (k) => (k === 'conversation-view' ? { tag: 'conv' } : null),
+      observeMutations: () => ({ takeRecords: () => [], pauseWhile: (fn) => fn(), disconnect() {} }),
     },
-  });
-  assert.equal(v2Compat.isPureV3, false);
-  assert.equal(v2Compat.hostVersion, '3.5.0');
-  assert.equal(v2Compat.getNoTranslateSelector(), '[data-v3-nt]');
-  assert.deepEqual(v2Compat.queryAnchor('conversation-view'), { tag: 'conv' });
-  assert.ok(v2Compat.observeMutations(null, () => {}, {}));
-  assert.ok(v2Compat.hostStorage);
+    storage: { getPersistenceMode: () => 'host-file', get: async () => undefined, set: async () => true },
+  };
+  assert.equal(
+    createHostCapabilityAdapter({ hostProfileId: 'antigravity-desktop', v3: v3PortCtx }),
+    null,
+    'v5.0.0 must reject legacy V2 wrapper handles fail-closed'
+  );
+  const pureV3Ports = createHostCapabilityAdapter(v3PortCtx);
+  assert.equal(pureV3Ports.isPureV3, true);
+  assert.equal(pureV3Ports.hostVersion, '5.0.0');
+  assert.equal(pureV3Ports.getNoTranslateSelector(), '[data-v3-nt]');
+  assert.deepEqual(pureV3Ports.queryAnchor('conversation-view'), { tag: 'conv' });
+  assert.ok(pureV3Ports.observeMutations(null, () => {}, {}));
+  assert.ok(pureV3Ports.hostStorage);
 
   // 3. compareAndSet non-conflict error fails fast without retry; onDidChange deletion updates baseline
   let storageListener = null;

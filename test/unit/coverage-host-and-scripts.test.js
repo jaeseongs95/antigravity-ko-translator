@@ -251,7 +251,11 @@ test('host/addon-registry: validateAddonManifestContract rejects invalid schema,
 
   assert.equal(
     validateAddonManifestContract(makeValidManifest({ schemaVersion: 1 }), null).reason,
-    'UNSUPPORTED_SCHEMA_VERSION'
+    'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION'
+  );
+  assert.equal(
+    validateAddonManifestContract(makeValidManifest({ schemaVersion: 2 }), null).reason,
+    'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION'
   );
   assert.equal(
     validateAddonManifestContract(makeValidManifest({ schemaVersion: 3, apiVersion: 2 }), null).reason,
@@ -817,29 +821,29 @@ test('host/config-store: isPluginEnabled, readTranslatorSettings, saveTranslator
 // 4. host/cli.js
 // ============================================================================
 
-test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v2 schema, compatible host, and invalid args', async () => {
+test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v3 schema, compatible host, and invalid args', async () => {
   await withTempDirAsync('ko-cov-cli-', async (tmpDir) => {
     const layout = createTempHostLayout(tmpDir);
 
-    // Corrupted settings + v2 manifest registered -> buildStatusReport catches settings error and reports v2
+    // Corrupted settings + manifest registered -> buildStatusReport catches settings error and always reports AddonManifest.v3
     fs.writeFileSync(layout.SETTINGS_PATH, '{ corrupted', 'utf8');
     fs.writeFileSync(
       layout.MANIFEST_PATH,
-      JSON.stringify(makeValidManifest({ schemaVersion: 2, apiVersion: undefined }), null, 2),
+      JSON.stringify(makeValidManifest(), null, 2),
       'utf8'
     );
-    const v2Report = buildStatusReport(layout, null);
-    assert.equal(v2Report.manifestSchema, 'AddonManifest.v2');
-    assert.equal(v2Report.settingsCorrupted, true);
-    assert.match(v2Report.settingsError, /SETTINGS_FILE_CORRUPTED/);
+    const corruptedReport = buildStatusReport(layout, null);
+    assert.equal(corruptedReport.manifestSchema, 'AddonManifest.v3');
+    assert.equal(corruptedReport.settingsCorrupted, true);
+    assert.match(corruptedReport.settingsError, /SETTINGS_FILE_CORRUPTED/);
 
     // buildStatusReport with pathOverrides = null using isolated HOME
     withIsolatedHomeEnv(layout.HOME_DIR, () => {
       const envReport = buildStatusReport(null, null);
-      assert.equal(envReport.manifestSchema, 'AddonManifest.v2');
+      assert.equal(envReport.manifestSchema, 'AddonManifest.v3');
     });
 
-    // Clean corrupted settings & v2 manifest before CLI tests
+    // Clean corrupted settings & manifest before CLI tests
     fs.unlinkSync(layout.SETTINGS_PATH);
     fs.unlinkSync(layout.MANIFEST_PATH);
 
@@ -854,7 +858,7 @@ test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v
     // runCli --install with compatible host loader installed AND manifest without minHostVersion (fallback to MIN_REQUIRED_HOST_VERSION)
     fs.writeFileSync(
       layout.LOADER_SCRIPT_PATH,
-      'const HOST_CFG = { "hostVersion": "4.1.0" };\n',
+      'const HOST_CFG = { "hostVersion": "5.0.0" };\n',
       'utf8'
     );
     const noMinVerManifest = makeValidManifest({

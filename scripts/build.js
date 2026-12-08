@@ -34,7 +34,7 @@ function getPluginVersion() {
   if (!cachedPluginVersion) {
     cachedPluginVersion =
       JSON.parse(readRegularFileNoSymlink(path.join(REPO_ROOT, 'package.json'), { label: 'packageJson' }).toString('utf8'))
-        .version || '4.1.0';
+        .version || '5.0.0';
   }
   return cachedPluginVersion;
 }

@@ -4,7 +4,7 @@
  * Explicit, Zero-Daemon Addon CLI for `ko-thought-translator` (AddonManifest.v3).
  *
  * Zero `app.asar` mutation: `app.asar` install/rollback belongs solely to
- * Extenra (`>= v4.1.0`). This CLI manages ONLY this plugin's
+ * Extenra (`>= v5.0.0`). This CLI manages ONLY this plugin's
  * manifest registration in `<appDir>/addons.d/ko-thought-translator.json` and isolated settings.
  *
  * Commands:
@@ -39,13 +39,13 @@ const {
 let cachedPkgVersion = null;
 function getPkgVersion() {
   if (!cachedPkgVersion) {
-    cachedPkgVersion = require('../package.json').version || '4.1.0';
+    cachedPkgVersion = require('../package.json').version || '5.0.0';
   }
   return cachedPkgVersion;
 }
-const MIN_REQUIRED_HOST_VERSION = '4.1.0';
+const MIN_REQUIRED_HOST_VERSION = '5.0.0';
 const HOST_INSTALL_HINT =
-  'Install/upgrade Extenra (>= v4.1.0) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
+  'Install/upgrade Extenra (>= v5.0.0) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
 const TRUST_APPROVE_HINT =
   'Run `addon-host trust approve ko-thought-translator` after installing/updating real copied files in `~/.gemini/config/plugins/ko-thought-translator/`.';
 
@@ -60,7 +60,7 @@ function evaluateHostCompatibility(loaderScriptPath, minVersion = MIN_REQUIRED_H
 /**
  * @typedef {object} HostStatusReport
  * @property {string} version
- * @property {'AddonManifest.v2' | 'AddonManifest.v3'} manifestSchema
+ * @property {'AddonManifest.v3'} manifestSchema
  * @property {string} patchMarker
  * @property {boolean} pluginEnabled
  * @property {boolean} manifestRegistered
@@ -114,7 +114,7 @@ function buildStatusReport(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROF
   }
   return {
     version: getPkgVersion(),
-    manifestSchema: manifest && manifest.schemaVersion === 2 ? 'AddonManifest.v2' : 'AddonManifest.v3',
+    manifestSchema: 'AddonManifest.v3',
     patchMarker: activeProfile.patchMarker,
     pluginEnabled: isPluginEnabled(p.CONFIG_JSON_PATH, activeProfile.pluginId),
     manifestRegistered: Boolean(manifestValidation.ok),

@@ -58,14 +58,14 @@ test('host/addon-registry rejects Extenra v3.9.0 reserved settingsBridge filenam
     const res = validateAddonManifestContract(
       { ...base, settingsBridge: { fileName, maxBytes: 16384 } },
       null,
-      { hostVersion: '4.1.0', checkFilesExist: false }
+      { hostVersion: '5.0.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `must reject reserved settingsBridge fileName: ${fileName}`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE');
   }
 });
 
-test('host-capability-adapter exposes Extenra v3.9.0 ports facade safely across unavailable, partial, throwing, and V2-wrapped contexts', async () => {
+test('host-capability-adapter exposes Extenra ports facade safely across unavailable, partial, throwing, and Pure V3 contexts (legacy V2 wrapper rejected)', async () => {
   // 1. Unavailable on older host without ctx.net.resolvePort
   const noPorts = createHostCapabilityAdapter(makeMinimalV3Ctx());
   assert.equal(noPorts.ports.available, false);
@@ -106,37 +106,40 @@ test('host-capability-adapter exposes Extenra v3.9.0 ports facade safely across 
   assert.equal((await throwing.ports.releasePort('local-llm')).reason, 'ERR_PORT_RELEASE_FAILED');
   assert.equal((await throwing.ports.listPorts()).reason, 'ERR_PORT_LIST_FAILED');
 
-  // 4. V2 wrapper with nested .v3 forwards whitelisted options and trims targets
+  // 4. Pure V3 forwards whitelisted options and trims targets; legacy V2 wrapper fails closed in v5.0.0
   const calls = [];
-  const v2Wrapped = createHostCapabilityAdapter({
-    hostProfileId: 'antigravity-desktop',
-    v3: makeMinimalV3Ctx({
-      net: {
-        resolvePort: async (target) => {
-          calls.push(['resolve', target]);
-          return { ok: true, target, host: '127.0.0.1', port: 49200, reason: null };
-        },
-        allocatePort: async (target, opts) => {
-          calls.push(['allocate', target, opts]);
-          return { ok: true, target, host: '127.0.0.1', port: 49201, reason: null };
-        },
-        releasePort: async (target) => {
-          calls.push(['release', target]);
-          return { ok: true, target, released: true, reason: null };
-        },
-        listPorts: async () => {
-          calls.push(['list']);
-          return { ok: true, ports: [{ ok: true, target: 'local-llm', port: 49201, reason: null }], reason: null };
-        },
+  const portsV3Ctx = makeMinimalV3Ctx({
+    net: {
+      resolvePort: async (target) => {
+        calls.push(['resolve', target]);
+        return { ok: true, target, host: '127.0.0.1', port: 49200, reason: null };
       },
-    }),
+      allocatePort: async (target, opts) => {
+        calls.push(['allocate', target, opts]);
+        return { ok: true, target, host: '127.0.0.1', port: 49201, reason: null };
+      },
+      releasePort: async (target) => {
+        calls.push(['release', target]);
+        return { ok: true, target, released: true, reason: null };
+      },
+      listPorts: async () => {
+        calls.push(['list']);
+        return { ok: true, ports: [{ ok: true, target: 'local-llm', port: 49201, reason: null }], reason: null };
+      },
+    },
   });
-  assert.equal(v2Wrapped.ports.available, true);
-  assert.equal((await v2Wrapped.ports.resolvePort(' local-llm ')).port, 49200);
-  assert.equal((await v2Wrapped.ports.allocatePort('local-llm', { forceRotate: 1, extraUnsafe: true })).port, 49201);
-  assert.equal((await v2Wrapped.ports.releasePort('local-llm')).released, true);
-  assert.equal((await v2Wrapped.ports.listPorts()).ports.length, 1);
+  const pureV3Ports = createHostCapabilityAdapter(portsV3Ctx);
+  assert.equal(pureV3Ports.ports.available, true);
+  assert.equal((await pureV3Ports.ports.resolvePort(' local-llm ')).port, 49200);
+  assert.equal((await pureV3Ports.ports.allocatePort('local-llm', { forceRotate: 1, extraUnsafe: true })).port, 49201);
+  assert.equal((await pureV3Ports.ports.releasePort('local-llm')).released, true);
+  assert.equal((await pureV3Ports.ports.listPorts()).ports.length, 1);
   assert.deepEqual(calls[1], ['allocate', 'local-llm', { forceRotate: true }]);
+  assert.equal(
+    createHostCapabilityAdapter({ hostProfileId: 'antigravity-desktop', v3: portsV3Ctx }),
+    null,
+    'v5.0.0 must reject legacy V2 wrapper handles fail-closed'
+  );
 });
 
 test('workbench-ui dictionary localizes conversation history loading indicator strings', () => {
@@ -155,22 +158,22 @@ test(
     const { isInsideSelectorList, matchesDomSelector } = require(EXTENRA_IGNORE_GUARD_PATH);
     const { ANTIGRAVITY_HOST_PROFILE } = require(EXTENRA_PROFILE_PATH);
 
-    // 1. Live manifest passes Extenra v4.1.0 manifest validator with hostVersion 4.1.0 and rejects 4.0.0
+    // 1. Live manifest passes Extenra v5.0.0 manifest validator with hostVersion 5.0.0 and rejects 4.1.0
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
     const tooOldRes = validateAddonManifest(manifest, {
-      hostVersion: '4.0.0',
-      hostProfileId: 'antigravity-desktop',
-      checkFilesExist: false,
-    });
-    assert.equal(tooOldRes.ok, false, 'Extenra v4.0.0 must fail minHostVersion 4.1.0 check');
-    assert.equal(tooOldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
-
-    const valRes = validateAddonManifest(manifest, {
       hostVersion: '4.1.0',
       hostProfileId: 'antigravity-desktop',
       checkFilesExist: false,
     });
-    assert.equal(valRes.ok, true, `Extenra v4.1.0 manifest validation failed: ${JSON.stringify(valRes)}`);
+    assert.equal(tooOldRes.ok, false, 'Extenra v4.1.0 must fail minHostVersion 5.0.0 check');
+    assert.equal(tooOldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
+
+    const valRes = validateAddonManifest(manifest, {
+      hostVersion: '5.0.0',
+      hostProfileId: 'antigravity-desktop',
+      checkFilesExist: false,
+    });
+    assert.equal(valRes.ok, true, `Extenra v5.0.0 manifest validation failed: ${JSON.stringify(valRes)}`);
 
     // 1a. Extenra v3.9.3 conversation-view exclusion guard (suffix selector $= and ancestor isolation)
     const convSelectors = ANTIGRAVITY_HOST_PROFILE.uiAnchors && ANTIGRAVITY_HOST_PROFILE.uiAnchors['conversation-view'];
@@ -239,7 +242,7 @@ test(
 
     const desktopHost = createTestHost({
       surface: 'desktop',
-      hostVersion: '4.1.0',
+      hostVersion: '5.0.0',
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49321 },
       },
@@ -276,7 +279,7 @@ test(
 
     const remoteHost = createTestHost({
       surface: 'remote-web',
-      hostVersion: '4.1.0',
+      hostVersion: '5.0.0',
       remoteBridgeConnected: true,
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49322 },

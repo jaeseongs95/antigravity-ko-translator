@@ -113,7 +113,7 @@ function isForbiddenIpv6Addr(addr) {
   }
   // Unconditionally block all non-unicast IPv6 ranges (loopback, link-local, ULA, multicast,
   // Teredo 2001::/32, deprecated 6to4 2002::/16, IPv4-mapped ::ffff:0:0/96, NAT64 64:ff9b::/96, etc.)
-  // aligned with Extenra v4.1.0 net-policy.js.
+  // aligned with Extenra v5.0.0 net-policy.js.
   if (addr.range() !== 'unicast') {
     return true;
   }

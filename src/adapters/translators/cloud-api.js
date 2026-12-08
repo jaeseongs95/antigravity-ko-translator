@@ -3,7 +3,7 @@
 /**
  * External Cloud LLM Translation Adapter (OpenAI · Anthropic Claude · Google Gemini · OpenAI-Compatible)
  *
- * Security Invariants (v3.1.0 — Extenra v3.3.0 `ctx.secrets` + `net.fetch secretHeaders`):
+ * Security Invariants (Extenra v5.0.0 `ctx.secrets` + `net.fetch secretHeaders` + Zero-Raw-Echo):
  * - Strictly HTTPS non-loopback endpoints ONLY (blocks HTTP, loopback, RFC1918, link-local, IMDS, userinfo, secret queries).
  * - NEVER accepts or stores plaintext API keys inside config objects or `localStorage`.
  * - Passes ONLY declarative `secretHeaders` descriptors (`{ HeaderName: { secretKey, prefix? } }`) to `fetchFn`,
@@ -460,9 +460,9 @@ const CLOUD_API_KOREAN_ERROR_MESSAGES = Object.freeze({
   ERR_CLOUD_API_SECRET_QUERY_FORBIDDEN: '외부 API 주소에 비밀 쿼리 파라미터를 넣을 수 없습니다.',
   ERR_CLOUD_API_HTTPS_REQUIRED: '외부 API 주소는 공개 HTTPS 엔드포인트만 허용됩니다.',
   ERR_SECRET_NOT_FOUND: 'API 키가 등록되지 않았습니다. 설정에서 API 키를 입력하고 저장해 주세요.',
-  ERR_SECRETS_NOT_DECLARED: 'Extenra v4.1.0 이상 호스트의 시크릿 저장소가 필요합니다.',
-  ERR_SECRETS_NET_BRIDGE_REQUIRED: 'Extenra v4.1.0 이상 호스트의 시크릿 저장소가 필요합니다.',
-  ERR_SECRETS_UNAVAILABLE: 'Extenra v4.1.0 이상 호스트의 시크릿 저장소가 필요합니다.',
+  ERR_SECRETS_NOT_DECLARED: 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.',
+  ERR_SECRETS_NET_BRIDGE_REQUIRED: 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.',
+  ERR_SECRETS_UNAVAILABLE: 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.',
   ERR_CLOUD_API_PRESET_HOST_MISMATCH:
     '선택한 API 프리셋의 공식 HTTPS 도메인과 입력된 주소가 일치하지 않습니다. 기본 주소를 사용하거나 OpenAI 호환 프리셋을 선택해 주세요.',
   ERR_SECRET_HOST_MISMATCH:

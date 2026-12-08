@@ -4,12 +4,12 @@
  * Shared canonical secret policy validators, Fail-Closed Allowlist error sanitizer,
  * and lightweight linear-time fallback redactor (Core Layer — zero DOM or vendor dependencies).
  *
- * v4.1.0 architecture (Extenra v4.1.0 `ctx.security.sanitizeError` + Zero-Raw-Echo):
+ * v5.0.0 architecture (Extenra v5.0.0 `ctx.security.sanitizeError` + Zero-Raw-Echo):
  * - Structural & policy validators (100% preserved): 9 canonical plaintext secret field names,
  *   forbidden secret HTTP header names, cycle/DAG-safe prototype-pollution key detection,
  *   and percent-encoded / composite URL secret query/fragment/matrix parameter detection.
  * - Fail-Closed Allowlist error sanitizer (`sanitizeErrorLocal`): zero raw text echo fallback
- *   symmetric with Extenra v4.1.0 `ctx.security.sanitizeError` (`reason === code`).
+ *   symmetric with Extenra v5.0.0 `ctx.security.sanitizeError` (`reason === code`).
  * - Lightweight O(N) best-effort fallback redactor (`redactSensitiveText` / `redactQuotedSecretFields`):
  *   sentinel-idempotent (`REDACTED`, `[REDACTED]`, `••••••••`) for diagnostics & standalone mode.
  */
@@ -515,7 +515,7 @@ function findForbiddenSecretKeyDeep(value, depth = 0, seen = new WeakMap()) {
 }
 
 // ============================================================================
-// Fail-Closed Allowlist Error Sanitizer (Extenra v4.1.0 symmetric fallback)
+// Fail-Closed Allowlist Error Sanitizer (Extenra v5.0.0 symmetric fallback)
 // ============================================================================
 
 /**
@@ -693,7 +693,7 @@ function extractTargetDiagnosticState(err) {
 }
 
 /**
- * Local Fail-Closed Allowlist error sanitizer symmetric with Extenra v4.1.0 `ctx.security.sanitizeError(err, opts?)`.
+ * Local Fail-Closed Allowlist error sanitizer symmetric with Extenra v5.0.0 `ctx.security.sanitizeError(err, opts?)`.
  * Never echoes raw error messages, credentials, URLs, or local paths.
  *
  * @param {unknown} err

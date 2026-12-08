@@ -345,20 +345,13 @@ test('I-0110 & I-0117: native V3 settingsBridge saveSettings enforces strict val
     win.happyDOM.close();
   }
 
-  // 6. V2 compat (!pureV3) handle saveSettings also enforces strict validation, and nativeSettingsBridge without onChange does not throw (F-4 + Low notes)
-  const v2Saves = [];
+  // 6. Legacy V2 (!pureV3) handles fail closed (null) in v5.0.0, and nativeSettingsBridge without onChange does not throw
   const v2Adapted = createHostCapabilityAdapter({
     hasSettingsBridge: true,
     getSettings: () => ({ status: 'ok', data: { enabled: true, provider: 'google-translate' } }),
-    saveSettings: async (data) => {
-      v2Saves.push(data);
-      return { ok: true };
-    },
+    saveSettings: async () => ({ ok: true }),
   });
-  assert.equal((await v2Adapted.saveSettings({ apiKey: 'plain-v2' })).reason, 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS');
-  assert.equal(v2Saves.length, 0);
-  assert.equal((await v2Adapted.saveSettings({ enabled: false })).ok, true);
-  assert.equal(v2Saves.length, 1);
+  assert.equal(v2Adapted, null, 'v5.0.0 must reject legacy V2 capability handles fail-closed');
 
   const noOnChangeMock = createMockNativeV3BridgeHost();
   delete noOnChangeMock.v3Ctx.settingsBridge.onChange;

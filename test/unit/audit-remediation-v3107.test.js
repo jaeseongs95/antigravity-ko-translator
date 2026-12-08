@@ -830,19 +830,16 @@ test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junc
 // 6. I-0134 / I-0123: prepareStrictV3SettingsWrite rejects empty/whitespace provider
 // ============================================================================
 
-test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider across native, fallback, and V2 bridges (0-write, no silent drop)', async () => {
+test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider across native and fallback V3 bridges (legacy V2 rejected fail-closed)', async () => {
   const nativeMock = createNativeV3Mock();
   const nativeAdapter = createHostCapabilityAdapter(nativeMock.v3Ctx);
   const fallbackMock = createFallbackV3Mock();
   const fallbackAdapter = createHostCapabilityAdapter(fallbackMock.v3Ctx);
-  let v2Saves = 0;
   const v2Adapter = createHostCapabilityAdapter({
     getSettings: () => ({ status: 'ok', data: { enabled: true, provider: 'google-translate' } }),
-    saveSettings: async () => {
-      v2Saves += 1;
-      return { ok: true };
-    },
+    saveSettings: async () => ({ ok: true }),
   });
+  assert.equal(v2Adapter, null, 'v5.0.0 must reject legacy V2 handles fail-closed');
 
   for (const blankProvider of ['', '   ', '\t\n']) {
     const r1 = await nativeAdapter.saveSettings({ provider: blankProvider });
@@ -852,14 +849,9 @@ test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider ac
     const r2 = await fallbackAdapter.saveSettings({ provider: blankProvider });
     assert.equal(r2.ok, false);
     assert.match(String(r2.reason), /^INVALID_PROVIDER_ID:/);
-
-    const r3 = await v2Adapter.saveSettings({ provider: blankProvider });
-    assert.equal(r3.ok, false);
-    assert.match(String(r3.reason), /^INVALID_PROVIDER_ID:/);
   }
   assert.equal(nativeMock.nativeSaveCalls.length, 0);
   assert.equal(fallbackMock.getWriteCount(), 0);
-  assert.equal(v2Saves, 0);
 });
 
 // ============================================================================
@@ -1266,27 +1258,41 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
     assert.equal(sanitized.safeSummary.includes('AFTER_DIGEST_PASS_777'), false);
   }
 
-  // B-5: V2 compat (!pureV3) getSettings & onSettingsChange reject dirty snapshots Fail-Closed
-  let v2Push = null;
-  const v2Adapter = createHostCapabilityAdapter({
-    getSettings: () => ({
-      status: 'ok',
-      data: { schemaVersion: 1, enabled: true, provider: 'local-llm', apiKey: 'V2_DIRTY_SECRET' },
-    }),
-    onSettingsChange: (cb) => {
-      v2Push = cb;
-      return () => {};
+  // B-5: Pure V3 settingsBridge get & onChange reject dirty snapshots Fail-Closed; legacy V2 handle is rejected as null
+  let v3Push = null;
+  const dirtyV3Adapter = createHostCapabilityAdapter({
+    apiVersion: 3,
+    env: { surface: 'desktop', hostVersion: '5.0.0', capabilities: { hasSettingsBridge: true } },
+    ui: { injectStyle() {}, removeStyle() {} },
+    lifecycle: { onDispose() {} },
+    settingsBridge: {
+      get: () => ({
+        status: 'ok',
+        data: { schemaVersion: 1, enabled: true, provider: 'local-llm', apiKey: 'V3_DIRTY_SECRET' },
+      }),
+      onChange: (cb) => {
+        v3Push = cb;
+        return () => {};
+      },
+      save: async () => ({ ok: true }),
     },
-    saveSettings: async () => ({ ok: true }),
   });
-  const v2Initial = v2Adapter.getSettings();
-  assert.equal(v2Initial.status, 'error');
-  assert.match(String(v2Initial.reason), /^SETTINGS_FILE_CORRUPTED:/);
-  const v2Received = [];
-  v2Adapter.onSettingsChange((s) => v2Received.push(s));
-  v2Push({ status: 'ok', data: { enabled: true, provider: 'local-llm', llmConfig: { model: 'gemma3\n:4b' } } });
-  assert.equal(v2Received[0].status, 'error');
-  assert.match(String(v2Received[0].reason), /^SETTINGS_FILE_CORRUPTED:/);
+  const dirtyInitial = dirtyV3Adapter.getSettings();
+  assert.equal(dirtyInitial.status, 'error');
+  assert.match(String(dirtyInitial.reason), /^SETTINGS_FILE_CORRUPTED:/);
+  const dirtyReceived = [];
+  dirtyV3Adapter.onSettingsChange((s) => dirtyReceived.push(s));
+  v3Push({ status: 'ok', data: { enabled: true, provider: 'local-llm', llmConfig: { model: 'gemma3\n:4b' } } });
+  assert.equal(dirtyReceived[0].status, 'error');
+  assert.match(String(dirtyReceived[0].reason), /^SETTINGS_FILE_CORRUPTED:/);
+  assert.equal(
+    createHostCapabilityAdapter({
+      getSettings: () => ({ status: 'ok', data: { enabled: true } }),
+      saveSettings: async () => ({ ok: true }),
+    }),
+    null,
+    'v5.0.0 must reject legacy V2 handles fail-closed'
+  );
 
   // B-6: allowRemoteHttps: "false" MUST NOT be coerced to true
   const remoteStringBoolCp = makeBaseCustomProvider({

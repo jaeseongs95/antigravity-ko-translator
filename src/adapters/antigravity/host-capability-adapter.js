@@ -1,14 +1,15 @@
 'use strict';
 
 /**
- * Antigravity Host Capability Adapter (AddonContextV3 Primary + V2 Compat — AddonManifest.v3).
+ * Antigravity Host Capability Adapter (Pure `AddonContextV3` — Extenra v5.0.0+ / AddonManifest.v3).
  *
- * Isolates all `AddonContextV3` vs. legacy v2 `addonHost` differences behind a clean
- * capability facade so vendor-neutral `src/runtime/bootstrap.js` and `quick-settings-ui.js`
- * work identically across:
- * - Antigravity Desktop (Extenra v3.3.0+ `AddonContextV3` & v2 compat)
+ * Isolates Extenra `AddonContextV3` capability facades behind a normalized adapter so
+ * vendor-neutral `src/runtime/bootstrap.js` and `quick-settings-ui.js` work identically across:
+ * - Antigravity Desktop (Extenra v5.0.0+ `AddonContextV3`)
  * - Antigravity Remote Web (`AddonContextV3` via Userscript / extension / SDK test host)
- * - Standalone tests without a host capability handle
+ * - Standalone tests without a host capability handle (`null`)
+ *
+ * Legacy v1/v2 host capability handles are rejected fail-closed (`null`).
  */
 
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../translators/default-providers');
@@ -497,7 +498,7 @@ function isTrivialCleanTopLevelSnapshot(data) {
   return true;
 }
 
-function validateStrictHostSettingsSnapshot(rawSnap, { allowInvalidProviderPassThrough = false } = {}) {
+function validateStrictHostSettingsSnapshot(rawSnap) {
   if (!rawSnap || typeof rawSnap !== 'object' || rawSnap.status !== 'ok') {
     return rawSnap;
   }
@@ -510,21 +511,7 @@ function validateStrictHostSettingsSnapshot(rawSnap, { allowInvalidProviderPassT
       reason: 'SETTINGS_FILE_CORRUPTED: ERR_SETTINGS_MUST_BE_OBJECT',
     });
   }
-  let prepared = prepareStrictV3SettingsWrite(rawSnap.data, buildDefaultSettings(), { mergeWithBase: false });
-  if (
-    !prepared.ok &&
-    allowInvalidProviderPassThrough &&
-    typeof prepared.reason === 'string' &&
-    prepared.reason.startsWith('INVALID_PROVIDER_ID:')
-  ) {
-    const withoutProvider = { ...rawSnap.data };
-    delete withoutProvider.provider;
-    const restCheck = prepareStrictV3SettingsWrite(withoutProvider, buildDefaultSettings(), { mergeWithBase: false });
-    if (restCheck.ok) {
-      return rawSnap;
-    }
-    prepared = restCheck;
-  }
+  const prepared = prepareStrictV3SettingsWrite(rawSnap.data, buildDefaultSettings(), { mergeWithBase: false });
   if (!prepared.ok || !prepared.data) {
     return Object.freeze({
       status: 'error',
@@ -834,7 +821,7 @@ function sanitizeRequestHeaders(rawHeaders) {
   if (typeof rawHeaders !== 'object' || Array.isArray(rawHeaders)) {
     throw new Error('ERR_INVALID_NET_HEADER');
   }
-  const cleanHeaders = {};
+  const cleanHeaders = Object.create(null);
   for (const k of Object.keys(rawHeaders)) {
     if (FORBIDDEN_KEYS.has(k.toLowerCase())) continue;
     if (!HEADER_NAME_RE.test(k)) {
@@ -1685,7 +1672,8 @@ function createDomCapabilityMethods(v3Ctx) {
 }
 
 /**
- * Adapts a raw Extenra `AddonContextV3` or legacy capability handle into the plugin's normalized host capability facade.
+ * Adapts a raw Extenra v5.0.0+ `AddonContextV3` handle into the plugin's normalized host capability facade.
+ * Non-v3 / legacy v2 handles fail closed by returning `null`.
  *
  * @param {Record<string, unknown> | null} rawHostCapability
  * @returns {Record<string, unknown> | null}
@@ -1697,9 +1685,11 @@ function createHostCapabilityAdapter(rawHostCapability) {
   if (rawHostCapability.__isHostCapabilityAdapter === true) {
     return rawHostCapability;
   }
+  if (!isAddonContextV3(rawHostCapability)) {
+    return null;
+  }
 
-  const v3Ctx = extractV3Context(rawHostCapability);
-  const pureV3 = isAddonContextV3(rawHostCapability);
+  const v3Ctx = rawHostCapability;
   const secretsFacade = createSecretsFacade(v3Ctx);
   const lifecycleFacade = createLifecycleFacade(v3Ctx);
   const updatesFacade = createUpdatesFacade(v3Ctx);
@@ -1712,25 +1702,17 @@ function createHostCapabilityAdapter(rawHostCapability) {
   const externalNavFacade = createExternalNavFacade(v3Ctx);
   const clipboardFacade = createClipboardFacade(v3Ctx);
   const getLayoutMode = () => readHostLayoutMode(v3Ctx);
-  const hasHostSafeStyle = Boolean(v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.createStyleElementSafe === 'function');
+  const hasHostSafeStyle = Boolean(v3Ctx.ui && typeof v3Ctx.ui.createStyleElementSafe === 'function');
   const createStyleElementSafe = (cssText) => createStyleElementSafeFromV3(v3Ctx, cssText);
   const domMethods = createDomCapabilityMethods(v3Ctx);
   const hasStructuredDiagnostics = Boolean(
-    v3Ctx && v3Ctx.env && v3Ctx.env.capabilities && v3Ctx.env.capabilities.hasStructuredDiagnostics === true
+    v3Ctx.env && v3Ctx.env.capabilities && v3Ctx.env.capabilities.hasStructuredDiagnostics === true
   );
   const hostVersion =
-    v3Ctx && v3Ctx.env && typeof v3Ctx.env.hostVersion === 'string'
-      ? v3Ctx.env.hostVersion
-      : typeof rawHostCapability.hostVersion === 'string'
-        ? rawHostCapability.hostVersion
-        : null;
-  const hostStorage = v3Ctx && v3Ctx.storage && typeof v3Ctx.storage === 'object' ? v3Ctx.storage : null;
+    v3Ctx.env && typeof v3Ctx.env.hostVersion === 'string' ? v3Ctx.env.hostVersion : null;
+  const hostStorage = v3Ctx.storage && typeof v3Ctx.storage === 'object' ? v3Ctx.storage : null;
   const surface =
-    v3Ctx && v3Ctx.env && typeof v3Ctx.env.surface === 'string'
-      ? v3Ctx.env.surface
-      : rawHostCapability.hostProfileId === 'antigravity-remote-web'
-        ? 'remote-web'
-        : 'desktop';
+    v3Ctx.env && typeof v3Ctx.env.surface === 'string' ? v3Ctx.env.surface : 'desktop';
 
   function wrapStrictHostSave(getSettingsFn, saveFn) {
     return async function strictSaveSettings(nextData) {
@@ -1749,110 +1731,18 @@ function createHostCapabilityAdapter(rawHostCapability) {
     };
   }
 
-  if (!pureV3) {
-    // V2 handle (or v2CompatAdapter with optional `.v3` bridge, or unit test mock)
-    const wrappedV2GetSettings =
-      typeof rawHostCapability.getSettings === 'function'
-        ? () =>
-            validateStrictHostSettingsSnapshot(rawHostCapability.getSettings(), {
-              allowInvalidProviderPassThrough: true,
-            })
-        : rawHostCapability.getSettings;
-    const wrappedV2OnSettingsChange =
-      typeof rawHostCapability.onSettingsChange === 'function'
-        ? (cb) => {
-            if (typeof cb !== 'function') return () => {};
-            return rawHostCapability.onSettingsChange((snap) => {
-              cb(
-                validateStrictHostSettingsSnapshot(snap, {
-                  allowInvalidProviderPassThrough: true,
-                })
-              );
-            });
-          }
-        : rawHostCapability.onSettingsChange;
-    const wrappedV2SaveSettings =
-      typeof rawHostCapability.saveSettings === 'function'
-        ? wrapStrictHostSave(
-            typeof rawHostCapability.getSettings === 'function' ? () => rawHostCapability.getSettings() : null,
-            (payload) => rawHostCapability.saveSettings(payload)
-          )
-        : rawHostCapability.saveSettings;
-    return Object.freeze({
-      ...rawHostCapability,
-      ...(typeof rawHostCapability.getSettings === 'function' ? { getSettings: wrappedV2GetSettings } : {}),
-      ...(typeof rawHostCapability.onSettingsChange === 'function'
-        ? { onSettingsChange: wrappedV2OnSettingsChange }
-        : {}),
-      ...(typeof rawHostCapability.saveSettings === 'function' ? { saveSettings: wrappedV2SaveSettings } : {}),
-      __isHostCapabilityAdapter: true,
-      v3: v3Ctx,
-      surface,
-      hostVersion,
-      hasStructuredDiagnostics:
-        typeof rawHostCapability.hasStructuredDiagnostics === 'boolean'
-          ? rawHostCapability.hasStructuredDiagnostics
-          : hasStructuredDiagnostics,
-      isV3: Boolean(v3Ctx),
-      isPureV3: false,
-      secrets: rawHostCapability.secrets || secretsFacade,
-      lifecycle: rawHostCapability.lifecycle || lifecycleFacade,
-      updates: rawHostCapability.updates || updatesFacade,
-      ports: rawHostCapability.ports || portsFacade,
-      theme: rawHostCapability.theme || themeFacade,
-      files: rawHostCapability.files || filesFacade,
-      uiFeedback: rawHostCapability.uiFeedback || uiFeedbackFacade,
-      security:
-        rawHostCapability.security &&
-        typeof rawHostCapability.security.available === 'boolean' &&
-        typeof rawHostCapability.security.sanitizeError === 'function'
-          ? rawHostCapability.security
-          : securityFacade,
-      remoteBridge: rawHostCapability.remoteBridge || remoteBridgeFacade,
-      externalNav: rawHostCapability.externalNav || externalNavFacade,
-      clipboard: rawHostCapability.clipboard || clipboardFacade,
-      getLayoutMode:
-        typeof rawHostCapability.getLayoutMode === 'function' ? rawHostCapability.getLayoutMode : getLayoutMode,
-      hasHostSafeStyle:
-        typeof rawHostCapability.hasHostSafeStyle === 'boolean'
-          ? rawHostCapability.hasHostSafeStyle
-          : Boolean(typeof rawHostCapability.createStyleElementSafe === 'function' || hasHostSafeStyle),
-      createStyleElementSafe:
-        typeof rawHostCapability.createStyleElementSafe === 'function'
-          ? rawHostCapability.createStyleElementSafe
-          : createStyleElementSafe,
-      hostStorage: rawHostCapability.hostStorage || hostStorage,
-      getNoTranslateSelector:
-        typeof rawHostCapability.getNoTranslateSelector === 'function'
-          ? rawHostCapability.getNoTranslateSelector
-          : domMethods.getNoTranslateSelector,
-      observeMutations:
-        typeof rawHostCapability.observeMutations === 'function'
-          ? rawHostCapability.observeMutations
-          : domMethods.observeMutations,
-      queryAnchor:
-        typeof rawHostCapability.queryAnchor === 'function'
-          ? rawHostCapability.queryAnchor
-          : domMethods.queryAnchor,
-      isElementInsideIgnored:
-        typeof rawHostCapability.isElementInsideIgnored === 'function'
-          ? rawHostCapability.isElementInsideIgnored
-          : domMethods.isElementInsideIgnored,
-    });
-  }
-
-  // Pure AddonContextV3 (`schemaVersion: 3`)
+  // Pure AddonContextV3 (`schemaVersion: 3`, Extenra v5.0.0+)
   const nativeSettingsBridge =
-    rawHostCapability.settingsBridge &&
-    typeof rawHostCapability.settingsBridge.get === 'function' &&
-    typeof rawHostCapability.settingsBridge.save === 'function'
-      ? rawHostCapability.settingsBridge
+    v3Ctx.settingsBridge &&
+    typeof v3Ctx.settingsBridge.get === 'function' &&
+    typeof v3Ctx.settingsBridge.save === 'function'
+      ? v3Ctx.settingsBridge
       : null;
 
-  const fallbackStorageBridge = nativeSettingsBridge ? null : createV3StorageSettingsBridge(rawHostCapability);
-  if (fallbackStorageBridge && typeof rawHostCapability.lifecycle.onDispose === 'function') {
+  const fallbackStorageBridge = nativeSettingsBridge ? null : createV3StorageSettingsBridge(v3Ctx);
+  if (fallbackStorageBridge && typeof v3Ctx.lifecycle.onDispose === 'function') {
     try {
-      rawHostCapability.lifecycle.onDispose(() => fallbackStorageBridge.dispose());
+      v3Ctx.lifecycle.onDispose(() => fallbackStorageBridge.dispose());
     } catch (_err) {}
   }
 
@@ -1861,13 +1751,13 @@ function createHostCapabilityAdapter(rawHostCapability) {
     apiVersion: 3,
     isV3: true,
     isPureV3: true,
-    v3: rawHostCapability,
+    v3: v3Ctx,
     surface,
     hostVersion,
     hasStructuredDiagnostics,
-    pluginId: (rawHostCapability.meta && rawHostCapability.meta.pluginId) || 'ko-thought-translator',
-    displayName: (rawHostCapability.meta && rawHostCapability.meta.displayName) || 'ko-thought-translator',
-    version: (rawHostCapability.meta && rawHostCapability.meta.version) || '4.1.0',
+    pluginId: (v3Ctx.meta && v3Ctx.meta.pluginId) || 'ko-thought-translator',
+    displayName: (v3Ctx.meta && v3Ctx.meta.displayName) || 'ko-thought-translator',
+    version: (v3Ctx.meta && v3Ctx.meta.version) || '5.0.0',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,
