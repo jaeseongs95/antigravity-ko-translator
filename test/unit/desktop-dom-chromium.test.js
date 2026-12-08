@@ -264,10 +264,11 @@ test(
           dlg.setAttribute('data-addon-host-modal-dialog', '1');
           dlg.setAttribute('data-addon-host-placement', (opts.placement && opts.placement.zone) || 'surface-center');
           // Simulate Extenra v5.0.0 V3 overlay dialog centering beneath 36px titlebar
+          const modalWidth = opts.placement && Number.isFinite(opts.placement.width) ? opts.placement.width : 516;
           dlg.style.position = 'fixed';
           dlg.style.inset = '36px 0 0 0';
           dlg.style.margin = 'auto';
-          dlg.style.width = 'fit-content';
+          dlg.style.width = 'min(' + modalWidth + 'px, calc(100vw - 24px))';
           dlg.style.height = 'fit-content';
           dlg.style.maxWidth = 'calc(100vw - 24px)';
           dlg.style.maxHeight = 'calc(100vh - 56px)';
