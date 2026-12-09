@@ -649,7 +649,7 @@ test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases 
 
     const initialStatus = runtime.getStatus();
     assert.deepEqual(initialStatus.availableProviders.slice().sort(), ['cloud-api', 'google-translate', 'local-llm']);
-    assert.match(String(initialStatus.lastError || ''), /conflicts with built-in provider/);
+    assert.equal(initialStatus.lastError, 'ERR_UNKNOWN');
 
     // Declarative removal of the rejected alias specs must NOT remove built-in google-translate or cloud-api
     runtime.updateSettings({ customProviders: [] });
@@ -734,7 +734,7 @@ test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases 
       },
       fetchFn: mockFetch,
     });
-    assert.match(String(defenseRuntime.getStatus().lastError || ''), /conflicts with built-in provider/);
+    assert.equal(defenseRuntime.getStatus().lastError, 'ERR_UNKNOWN');
     assert.throws(() => defenseRuntime.registerCustomProvider({ id: 'openai', ...evilSpecBase }), /conflicts with built-in provider/);
     defenseRuntime.updateSettings({ customProviders: [] });
     assert.equal(defenseRuntime.getStatus().availableProviders.includes('google-translate'), true);

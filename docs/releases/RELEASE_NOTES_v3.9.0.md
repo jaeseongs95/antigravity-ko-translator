@@ -12,7 +12,7 @@
 - **경로 정규화 검증 정합성 강화**: 릴리즈 패키징 로컬 경로 검증에 Extenra `v3.9.2` 기준의 Win32 정규화 네트워크 공유 경로 차단을 동기화했습니다.
 
 ### 변경 사항
-- **Extenra `v3.9.2` 호스트 호환성 기준 정렬**: `addon-manifest.v3.json` 및 `host/cli.js`의 최소 호스트 버전을 `3.9.2`로 상향하고 `README`, `SECURITY`, `SKILL.md`, `docs/` 전반을 `3.9.x` / `Extenra 3.9.2 이상` 기준으로 동기화했습니다.
+- **Extenra `v3.9.2` 호스트 호환성 기준 정렬**: `addon-manifest.v3.json` 및 호스트 관리 CLI의 최소 호스트 버전을 `3.9.2`로 상향하고 `README`, `SECURITY`, `SKILL.md`, `docs/` 전반을 `3.9.x` / `Extenra 3.9.2 이상` 기준으로 동기화했습니다.
 - **CI 호스트 SDK 핀 갱신**: `.github/workflows/ci.yml`의 형제 `jaeseongs95/extenra` 체크아웃 커밋을 Extenra `v3.9.2` (`d9be4c85181cdb2ca4bc0aa72efd04e6835b6098`)로 고정했습니다.
 
 ### 테스트

@@ -192,7 +192,7 @@ test('I-0110 & I-0117: native V3 settingsBridge saveSettings enforces strict val
   assert.equal((await adapted.saveSettings(JSON.parse('{"__proto__":{"x":1}}'))).reason, 'ERR_UNSAFE_JSON_PROTO_KEY');
   assert.equal((await adapted.saveSettings({ schemaVersion: 2 })).reason, 'UNSUPPORTED_SETTINGS_SCHEMA_VERSION');
   assert.match((await adapted.saveSettings({ enabled: 'yes' })).reason, /^INVALID_BOOLEAN_SETTING:/);
-  assert.match((await adapted.saveSettings({ provider: 'bad!!' })).reason, /^INVALID_PROVIDER_ID:/);
+  assert.equal((await adapted.saveSettings({ provider: 'bad!!' })).reason, 'INVALID_PROVIDER_ID');
   assert.equal((await adapted.saveSettings({ llmConfig: { model: 'gemma3\n:4b' } })).reason, 'INVALID_LLM_MODEL');
   assert.equal((await adapted.saveSettings({ llmConfig: { baseUrl: 'http://127.0.0.1:11434\n' } })).reason, 'INVALID_LLM_BASE_URL');
   assert.equal((await adapted.saveSettings({ llmConfig: { baseUrl: 'http://127.0.0.1:11434/?password=plain' } })).reason, 'FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL');

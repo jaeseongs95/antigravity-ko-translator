@@ -202,7 +202,7 @@ test('quick-settings-ui update helpers format all error codes and summary states
   assert.match(formatUpdateErrorMessage('ERR_UPDATE_DOWNGRADE_BLOCKED'), /다운그레이드/);
   assert.match(formatUpdateErrorMessage('ERR_ALREADY_UP_TO_DATE'), /최신 버전/);
   assert.match(formatUpdateErrorMessage('ERR_PLUGIN_UPDATE_BUSY'), /진행 중/);
-  assert.match(formatUpdateErrorMessage('ERR_CUSTOM_CODE'), /ERR_CUSTOM_CODE/);
+  assert.match(formatUpdateErrorMessage('ERR_CUSTOM_CODE'), /ERR_PLUGIN_UPDATE_FAILED/);
   assert.match(formatUpdateErrorMessage(null), /ERR_PLUGIN_UPDATE_FAILED/);
 
   const pending = summarizePluginUpdateInfo({ pendingTrustApproval: true, latestVersion: '3.5.0' }, '3.4.0');

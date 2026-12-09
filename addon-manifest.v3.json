@@ -33,7 +33,7 @@
       "commands": true,
       "statusItems": true,
       "settingsPages": true,
-      "canvas": true
+      "canvas": false
     },
     "storage": {
       "maxBytes": 65536,

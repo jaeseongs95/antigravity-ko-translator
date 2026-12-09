@@ -168,8 +168,7 @@ function createUserscriptFetch({
             if (settled) return;
             settled = true;
             cleanup();
-            const detail = err && typeof err.error === 'string' ? err.error : 'GM_XHR_NETWORK_ERROR';
-            reject(new Error(detail));
+            reject(new Error('GM_XHR_NETWORK_ERROR'));
           },
           ontimeout() {
             if (settled) return;

@@ -1,5 +1,7 @@
 'use strict';
 
+const { hasOwn } = require('./enums');
+
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -15,7 +17,7 @@ function normalizeProviderId(rawId, aliasMap = null) {
   const trimmed = rawId.trim().toLowerCase();
   if (!trimmed || FORBIDDEN_KEYS.has(trimmed)) return null;
   const mapped =
-    aliasMap && typeof aliasMap === 'object' && Object.hasOwn(aliasMap, trimmed)
+    aliasMap && typeof aliasMap === 'object' && hasOwn(aliasMap, trimmed)
       ? String(aliasMap[trimmed]).trim().toLowerCase()
       : trimmed;
   if (!mapped || FORBIDDEN_KEYS.has(mapped) || !PROVIDER_ID_PATTERN.test(mapped)) {
@@ -125,7 +127,7 @@ function createProviderRegistry({ aliasMap = null } = {}) {
 
   function unregisterProvider(rawId) {
     const normId = normalizeId(rawId);
-    if (!normId || protectedIds.has(normId) || !Object.hasOwn(providers, normId)) {
+    if (!normId || protectedIds.has(normId) || !hasOwn(providers, normId)) {
       return false;
     }
     delete providers[normId];
@@ -135,7 +137,7 @@ function createProviderRegistry({ aliasMap = null } = {}) {
 
   function getProvider(rawId) {
     const normId = normalizeId(rawId);
-    if (!normId || !Object.hasOwn(providers, normId)) {
+    if (!normId || !hasOwn(providers, normId)) {
       return null;
     }
     return providers[normId];

@@ -1,11 +1,11 @@
 # v3.10.0 (2026-12-02)
 
-Extenra `v3.9.3` (`AddonContextV3`)의 핵심 호스트 API 9종(`ctx.theme`, `ctx.files`, `ctx.ui.showToast`/`confirm`/`openHostBridgeDialog`/`createStyleElementSafe`, `ctx.security.redactText`, `ctx.env` 원격 브리지·`openExternal`·`layoutMode`, `ctx.clipboard.writeText`)을 런타임과 빠른 설정 UI 전반에 실질적으로 채택하고, 한국어 번역 프로젝트 문서 표준에 맞춰 전체 문서를 한글 단독 Diátaxis 구조로 개편한 기능 릴리즈입니다.
+Extenra `v3.9.3` (`AddonContextV3`)의 핵심 호스트 API 9종(`ctx.theme`, `ctx.files`, `ctx.ui.showToast`/`confirm`/`openHostBridgeDialog`/`createStyleElementSafe`, `ctx.security.redactText`, `ctx.env` 원격 브리지·외부 링크 열기 기능·`layoutMode`, `ctx.clipboard.writeText`)을 런타임과 빠른 설정 UI 전반에 실질적으로 채택하고, 한국어 번역 프로젝트 문서 표준에 맞춰 전체 문서를 한글 단독 Diátaxis 구조로 개편한 기능 릴리즈입니다.
 
 ## 핵심 변경사항
 - **실시간 호스트 테마 및 반응형 레이아웃 (`ctx.theme`, `ctx.env.layoutMode`, `createStyleElementSafe`)**: Antigravity 라이트·다크 전환과 디자인 토큰 변경 시 Thinking 오버레이와 빠른 설정 모달이 즉시 동기화되며, 모바일·컴팩트 레이아웃 최적화 및 Trusted Types/CSP 안전 스타일 생성을 적용했습니다.
 - **앱 내 설정 백업·복원 및 진단 복사 (`ctx.files`, `ctx.clipboard.writeText`)**: 빠른 설정 모달에서 설정 JSON을 내보내고(`ko-translator-settings-backup.json`, API 키 자동 제외) 엄격한 스키마·보안 검증을 거쳐 가져올 수 있으며, 마스킹된 진단 상태 요약을 원클릭으로 복사할 수 있습니다.
-- **원격 호스트 브리지 상태 바 및 릴리즈 링크 (`getRemoteBridgeState`/`onRemoteBridgeChange`, `openHostBridgeDialog`, `openExternal`)**: 원격 웹 환경에서 호스트 브리지 연결 상태를 실시간 표시하고 미연결 시 1클릭 연결 창을 열며, 업데이트 바에서 새 버전의 GitHub 릴리즈 노트를 안전하게 열 수 있습니다.
+- **원격 호스트 브리지 상태 바 및 릴리즈 링크 (`getRemoteBridgeState`/`onRemoteBridgeChange`, `openHostBridgeDialog`, 외부 링크 열기 기능)**: 원격 웹 환경에서 호스트 브리지 연결 상태를 실시간 표시하고 미연결 시 1클릭 연결 창을 열며, 업데이트 바에서 새 버전의 GitHub 릴리즈 노트를 안전하게 열 수 있습니다.
 - **네이티브 알림·확인 UI 및 이중 시크릿 마스킹 (`showToast`/`confirm`, `ctx.security.redactText`)**: 엔진 전환·저장·백업·복원 결과를 토스트로 알리고 파괴적 작업 전 확인 다이얼로그를 표시하며, 모든 오류·상태 표시 경로에 내장 마스킹과 Extenra 공용 레댁터를 이중 적용했습니다.
 
 ## 업그레이드 안내 및 호환성 변경
@@ -20,9 +20,9 @@ Extenra `v3.9.3` (`AddonContextV3`)의 핵심 호스트 API 9종(`ctx.theme`, `c
 - **CSP/Trusted Types 안전 스타일 생성**: 빠른 설정 모달의 `<style>` 주입에 `ctx.ui.createStyleElementSafe`를 우선 사용합니다.
 
 ### 신규 기능
-- **`ctx.theme` · `ctx.env.layoutMode` 연동**: `bootstrap.js` 오버레이 CSS와 `quick-settings-ui.js` 라이트/다크·모바일 반응형 스타일 및 호스트 토큰 CSS를 실시간 동기화합니다.
+- **`ctx.theme` · `ctx.env.layoutMode` 연동**: 런타임 초기화 계층 오버레이 CSS와 빠른 설정 UI 라이트/다크·모바일 반응형 스타일 및 호스트 토큰 CSS를 실시간 동기화합니다.
 - **`ctx.files` 설정 내보내기·가져오기 및 `ctx.clipboard.writeText` 진단 복사**: API 키를 제외한 순수 설정 JSON 백업·복원 및 마스킹된 진단 요약 복사를 지원합니다.
-- **원격 호스트 브리지 상태 바 & `openExternal` 릴리즈 보기**: 원격 웹에서 호스트 브리지 실시간 상태 확인·1클릭 연결과 업데이트 바의 GitHub 릴리즈 페이지 바로 열기를 추가했습니다.
+- **원격 호스트 브리지 상태 바 & 외부 링크 열기 기능 릴리즈 보기**: 원격 웹에서 호스트 브리지 실시간 상태 확인·1클릭 연결과 업데이트 바의 GitHub 릴리즈 페이지 바로 열기를 추가했습니다.
 - **`ctx.ui.showToast` / `ctx.ui.confirm` 연동**: 엔진 빠른 전환·저장·캐시 초기화·백업·진단 복사 결과 토스트와 파괴적 작업 확인 다이얼로그를 추가했습니다.
 
 ### 개선 및 변경

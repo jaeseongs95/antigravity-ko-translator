@@ -677,7 +677,7 @@ test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/e
   setErrorObj = new Error('DISK_IO_FAIL');
   const fail1 = await adapted.saveSettings({ enabled: false });
   assert.equal(fail1.ok, false);
-  assert.equal(fail1.reason, 'DISK_IO_FAIL');
+  assert.equal(fail1.reason, 'ERR_SETTINGS_WRITE_FAILED');
 
   setErrorObj = {};
   const fail2 = await adapted.saveSettings({ enabled: false });
@@ -1282,7 +1282,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
     assert.match((await bridgeRt.saveSettings({ provider: 'bad!!' })).reason, /INVALID_PROVIDER_ID/);
 
     saveMode = 'throw-msg';
-    assert.equal((await bridgeRt.saveSettings({ provider: 'google-translate' })).reason, 'WRITE_DENIED');
+    assert.equal((await bridgeRt.saveSettings({ provider: 'google-translate' })).reason, 'ERR_SETTINGS_SAVE_FAILED');
     saveMode = 'throw-empty';
     assert.equal((await bridgeRt.saveSettings({ provider: 'google-translate' })).reason, 'ERR_SETTINGS_SAVE_FAILED');
     saveMode = 'not-ok';
@@ -1401,7 +1401,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
       standaloneRt.subscribeStatus(() => { throw new Error('status listener boom'); });
 
       assert.ok(standaloneRt.getStatus().availableProviders.includes('decl-ok'));
-      assert.match(standaloneRt.getStatus().lastError || '', /custom-provider\(decl-bad\)/);
+      assert.equal(standaloneRt.getStatus().lastError, 'ERR_UNKNOWN');
 
       standaloneRt.start();
 
@@ -1457,7 +1457,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
       // Trigger scanAll error path (lines 478-480), then recover scanError with clean scanAll
       scanShouldThrow = true;
       standaloneRt.scanAll();
-      assert.equal(standaloneRt.getStatus().lastError, 'trigger scan boom');
+      assert.equal(standaloneRt.getStatus().lastError, 'ERR_UNKNOWN');
       scanShouldThrow = false;
       standaloneRt.scanAll();
       assert.equal(standaloneRt.getStatus().lastError, null);
@@ -1484,7 +1484,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
       triggerTranslateError = true;
       standaloneRt.scanAll();
       await flushMicrotasks(8);
-      assert.match(standaloneRt.getStatus().lastError || '', /always-fail: provider network down/);
+      assert.equal(standaloneRt.getStatus().lastError, 'ERR_UNKNOWN');
 
       // Trigger scheduler onError callback via DOM mutation causing fastPass error (lines 504-505)
       fastPassShouldThrow = true;
@@ -1492,7 +1492,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
       mutNode.textContent = 'Trigger mutation';
       doc.body.appendChild(mutNode);
       await flushMicrotasks(12);
-      assert.equal(standaloneRt.getStatus().lastError, 'fastpass boom');
+      assert.equal(standaloneRt.getStatus().lastError, 'ERR_UNKNOWN');
       fastPassShouldThrow = false;
       mutNode.remove();
     } finally {
@@ -1658,7 +1658,7 @@ test('quick-settings-ui: pure helpers, validation error, statusbar fallback/erro
       ['ERR_SETTINGS_WRITE_FAILED', /저장하지 못했습니다/],
       ['ERR_SETTINGS_BRIDGE_NOT_BOUND', /신뢰된 설정 브리지/],
       ['ERR_SETTINGS_FILE_TOO_LARGE', /허용 한도를 초과/],
-      ['ERR_UNKNOWN_XYZ', /저장 실패 \(ERR_UNKNOWN_XYZ\)/],
+      ['ERR_UNKNOWN_XYZ', /저장 실패 \(ERR_SETTINGS_SAVE_FAILED\)/],
     ]) {
       saveResult = { ok: false, reason };
       await ui.toggleEngineQuick();
@@ -1927,7 +1927,7 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
     setKeyRes = { ok: false, reason: 'ERR_VAULT_LOCKED' };
     refreshBtn.click();
     await flushMicrotasks(8);
-    assert.match(cloudResult.textContent, /ERR_VAULT_LOCKED/);
+    assert.match(cloudResult.textContent, /ERR_SECRETS_SAVE_FAILED/);
     apiKeyInput.value = '';
     setKeyRes = { ok: true };
 
@@ -1948,7 +1948,7 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
     setKeyRes = { ok: false, reason: 'ERR_KEY_FAIL' };
     cloudTestBtn.click();
     await flushMicrotasks(8);
-    assert.match(cloudResult.textContent, /ERR_KEY_FAIL/);
+    assert.match(cloudResult.textContent, /ERR_SECRETS_SAVE_FAILED/);
     apiKeyInput.value = '';
     setKeyRes = { ok: true };
 
@@ -2044,7 +2044,7 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
     setKeyRes = { ok: false, reason: 'ERR_SECRET_REJECTED' };
     saveBtn.click();
     await flushMicrotasks(6);
-    assert.match(feedback.textContent, /ERR_SECRET_REJECTED/);
+    assert.match(feedback.textContent, /ERR_SECRETS_SAVE_FAILED/);
 
     // Toggle secretsFacade.available = false to exercise unavailable guards inside click/save handlers
     secretsAvailable = false;

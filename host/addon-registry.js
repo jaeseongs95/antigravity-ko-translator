@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { resolveHostPaths } = require('./paths');
-const { ANTIGRAVITY_HOST_PROFILE } = require('./profiles/antigravity');
+const { parseStrictSemver } = require('./node-version-guard');
 const {
   inspectSafeSettingsPath,
   acquireExclusiveLock,
@@ -68,13 +68,10 @@ const SEMVER_RE =
 function parseSemver(ver) {
   if (typeof ver !== 'string') return null;
   const trimmed = ver.trim();
-  const m = trimmed.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/);
-  if (!m) return null;
-  const prerelease = m[4] ? m[4].split('.') : null;
-  if (prerelease && prerelease.some((id) => /^\d+$/.test(id) && id.length > 1 && id.startsWith('0'))) {
-    return null;
-  }
-  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), prerelease };
+  if (!trimmed || trimmed.startsWith('v') || trimmed.startsWith('V')) return null;
+  const parsed = parseStrictSemver(trimmed);
+  if (!parsed) return null;
+  return { major: parsed.major, minor: parsed.minor, patch: parsed.patch, prerelease: parsed.prerelease };
 }
 
 /**
@@ -584,8 +581,14 @@ function readInstalledAddonHostVersion(loaderScriptPath) {
  * @param {import('./profiles/antigravity').AntigravityHostProfile} [profile=ANTIGRAVITY_HOST_PROFILE]
  * @returns {{ ok: boolean, reason?: string, manifestPath?: string, manifest: Record<string, unknown>, manifestValidation?: ManifestValidationResult }}
  */
-function registerAddonManifest(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROFILE) {
-  const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
+function resolveActiveHostProfile(profile) {
+  if (profile && typeof profile === 'object') return profile;
+  const { ANTIGRAVITY_HOST_PROFILE } = require('./profiles/antigravity');
+  return ANTIGRAVITY_HOST_PROFILE;
+}
+
+function registerAddonManifest(pathOverrides = null, profile = null) {
+  const activeProfile = resolveActiveHostProfile(profile);
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
   const manifest = loadSourceAddonManifest(p.SOURCE_MANIFEST_PATH);
 
@@ -623,8 +626,8 @@ function registerAddonManifest(pathOverrides = null, profile = ANTIGRAVITY_HOST_
  * @param {import('./profiles/antigravity').AntigravityHostProfile} [profile=ANTIGRAVITY_HOST_PROFILE]
  * @returns {boolean}
  */
-function unregisterAddonManifest(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROFILE) {
-  const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
+function unregisterAddonManifest(pathOverrides = null, profile = null) {
+  const activeProfile = resolveActiveHostProfile(profile);
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
   if (!isDirectChildOfDir(p.ADDONS_DIR, p.MANIFEST_PATH)) {
     throw new Error('ERR_INVALID_MANIFEST_PATH');

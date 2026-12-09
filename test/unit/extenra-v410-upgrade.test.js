@@ -179,9 +179,9 @@ test('TC-V410-02: createSecurityFacade wires ctx.security.sanitizeError, exposes
     security: {
       sanitizeError(err, opts) {
         hostCalls.push({ err, opts });
-        if (err && err.code === 'ERR_HOST_DIAG') {
+        if (err && err.code === 'ERR_NET_TIMEOUT') {
           return Object.freeze({
-            code: 'ERR_HOST_DIAG',
+            code: 'ERR_NET_TIMEOUT',
             reason: 'ERR_DIFFERENT_REASON',
             category: 'permission',
             httpStatus: 403,
@@ -203,9 +203,9 @@ test('TC-V410-02: createSecurityFacade wires ctx.security.sanitizeError, exposes
   });
   assert.equal(hostOnlySanitize.available, true);
   assert.equal(hostOnlySanitize.hasSanitizeError, true);
-  const hostRes = hostOnlySanitize.sanitizeError({ code: 'ERR_HOST_DIAG' });
-  assert.equal(hostRes.code, 'ERR_HOST_DIAG');
-  assert.equal(hostRes.reason, 'ERR_HOST_DIAG');
+  const hostRes = hostOnlySanitize.sanitizeError({ code: 'ERR_NET_TIMEOUT' });
+  assert.equal(hostRes.code, 'ERR_NET_TIMEOUT');
+  assert.equal(hostRes.reason, 'ERR_NET_TIMEOUT');
   assert.equal(hostRes.httpStatus, 403);
   assert.equal(hostCalls.length, 1);
 

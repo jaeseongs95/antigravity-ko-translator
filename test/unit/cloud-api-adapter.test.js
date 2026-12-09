@@ -86,7 +86,7 @@ test('cloud-api builds protocol-accurate requests and parses responses for OpenA
   const outOpenAi = await openaiAdapter.translate('Check ⟦C0⟧ file.');
   assert.equal(outOpenAi, '⟦C0⟧ 파일을 확인합니다.');
   assert.equal(seen[0].url, 'https://api.openai.com/v1/chat/completions');
-  assert.deepEqual(seen[0].init.secretHeaders, {
+  assert.deepEqual(JSON.parse(JSON.stringify(seen[0].init.secretHeaders)), {
     Authorization: { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' },
   });
   assert.equal(seen[0].init.headers.Authorization, undefined);
@@ -108,7 +108,7 @@ test('cloud-api builds protocol-accurate requests and parses responses for OpenA
   assert.equal(outAnthropic, '⟦C0⟧ 테스트를 실행합니다.');
   assert.equal(seen[1].url, 'https://api.anthropic.com/v1/messages');
   assert.equal(seen[1].init.headers['anthropic-version'], '2023-06-01');
-  assert.deepEqual(seen[1].init.secretHeaders, {
+  assert.deepEqual(JSON.parse(JSON.stringify(seen[1].init.secretHeaders)), {
     'x-api-key': { secretKey: 'cloud_api_key_anthropic' },
   });
 
@@ -134,7 +134,7 @@ test('cloud-api builds protocol-accurate requests and parses responses for OpenA
     seen[2].url,
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
   );
-  assert.deepEqual(seen[2].init.secretHeaders, {
+  assert.deepEqual(JSON.parse(JSON.stringify(seen[2].init.secretHeaders)), {
     'x-goog-api-key': { secretKey: 'cloud_api_key_gemini' },
   });
 
@@ -148,7 +148,7 @@ test('cloud-api builds protocol-accurate requests and parses responses for OpenA
     'Hello'
   );
   assert.equal(compatReq.url, 'https://openrouter.ai/api/v1/chat/completions');
-  assert.deepEqual(compatReq.secretHeaders, {
+  assert.deepEqual(JSON.parse(JSON.stringify(compatReq.secretHeaders)), {
     Authorization: { secretKey: 'cloud_api_key_openai_compat', prefix: 'Bearer ' },
   });
   assert.equal(
@@ -342,7 +342,7 @@ test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secret
     assert.equal(card.querySelector('[data-testid="ko-qs-cloud-test-result"]').getAttribute('data-kind'), 'ok');
     assert.equal(netCalls.length, 1);
     assert.equal(netCalls[0].url, 'https://api.anthropic.com/v1/messages');
-    assert.deepEqual(netCalls[0].init.secretHeaders, {
+    assert.deepEqual(JSON.parse(JSON.stringify(netCalls[0].init.secretHeaders)), {
       'x-api-key': { secretKey: 'cloud_api_key_anthropic' },
     });
 
@@ -516,7 +516,7 @@ test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini
     fetchFn: async (url, init) => {
       assert.equal(url, 'https://api.openai.com/v1/models');
       assert.equal(init.method, 'GET');
-      assert.deepEqual(init.secretHeaders, {
+      assert.deepEqual(JSON.parse(JSON.stringify(init.secretHeaders)), {
         Authorization: { secretKey: 'cloud_api_key_openai', prefix: 'Bearer ' },
       });
       return {
@@ -555,7 +555,7 @@ test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini
       assert.equal(url, 'https://api.anthropic.com/v1/models?limit=100&lifecycle[]=active');
       assert.equal(/[?&]lifecycle=/.test(url), false, 'Anthropic /v1/models must use lifecycle[] array param, never bare lifecycle=');
       assert.equal(init.headers['anthropic-version'], '2023-06-01');
-      assert.deepEqual(init.secretHeaders, {
+      assert.deepEqual(JSON.parse(JSON.stringify(init.secretHeaders)), {
         'x-api-key': { secretKey: 'cloud_api_key_anthropic' },
       });
       return {
@@ -583,7 +583,7 @@ test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini
     config: { preset: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', model: '' },
     fetchFn: async (url, init) => {
       assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100');
-      assert.deepEqual(init.secretHeaders, {
+      assert.deepEqual(JSON.parse(JSON.stringify(init.secretHeaders)), {
         'x-goog-api-key': { secretKey: 'cloud_api_key_gemini' },
       });
       return {

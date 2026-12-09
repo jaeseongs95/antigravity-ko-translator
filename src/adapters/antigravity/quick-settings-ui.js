@@ -1,5 +1,7 @@
 'use strict';
 
+const { hasOwn } = require('../../core/enums');
+
 /**
  * Antigravity Statusbar Item & Quick Settings Modal / Settings Page (v5.0.0 — Pure `AddonContextV3`).
  *
@@ -794,7 +796,7 @@ const SAVE_ERROR_MESSAGES = Object.freeze({
 
 function formatErrorMessage(reasonOrRes, securityFacade = null) {
   const code = sanitizeUiErrorCode(reasonOrRes, 'ERR_SETTINGS_SAVE_FAILED', securityFacade);
-  if (Object.hasOwn(SAVE_ERROR_MESSAGES, code)) {
+  if (hasOwn(SAVE_ERROR_MESSAGES, code)) {
     return SAVE_ERROR_MESSAGES[code];
   }
   return `저장 실패 (${code})`;
@@ -837,7 +839,7 @@ const HOST_APPROVAL_UPDATE_REASONS = new Set([
 
 function formatUpdateErrorMessage(reasonOrRes, securityFacade = null) {
   const code = sanitizeUiErrorCode(reasonOrRes, 'ERR_PLUGIN_UPDATE_FAILED', securityFacade);
-  if (Object.hasOwn(UPDATE_ERROR_MESSAGES, code)) {
+  if (hasOwn(UPDATE_ERROR_MESSAGES, code)) {
     return UPDATE_ERROR_MESSAGES[code];
   }
   return `업데이트 실패 (${code})`;
@@ -871,7 +873,7 @@ const IMPORT_ERROR_MESSAGES = Object.freeze({
 
 function formatImportErrorMessage(reasonOrRes, securityFacade = null) {
   const code = sanitizeUiErrorCode(reasonOrRes, 'ERR_SETTINGS_IMPORT_FAILED', securityFacade);
-  if (Object.hasOwn(IMPORT_ERROR_MESSAGES, code)) {
+  if (hasOwn(IMPORT_ERROR_MESSAGES, code)) {
     return IMPORT_ERROR_MESSAGES[code];
   }
   return `설정 가져오기 실패 (${code})`;
@@ -914,7 +916,7 @@ const UI_INPUT_AND_PROBE_ERROR_MESSAGES = Object.freeze({
  */
 function formatUiInputOrProbeError(err, securityFacade = null, { fallbackCode = 'ERR_UNKNOWN', prefix = '' } = {}) {
   const code = sanitizeUiErrorCode(err, fallbackCode, securityFacade);
-  if (Object.hasOwn(UI_INPUT_AND_PROBE_ERROR_MESSAGES, code)) {
+  if (hasOwn(UI_INPUT_AND_PROBE_ERROR_MESSAGES, code)) {
     const mapped = UI_INPUT_AND_PROBE_ERROR_MESSAGES[code];
     return prefix ? `${prefix}: ${mapped}` : mapped;
   }
@@ -1055,7 +1057,7 @@ function buildRedactedDiagnosticsText(status, hostCapability, layoutMode, redact
     showThinking: Boolean(safeStatus.showThinking),
     translateStaticUi: Boolean(safeStatus.translateStaticUi),
     cacheSize: Number(safeStatus.cacheSize) || 0,
-    lastError: safeStatus.lastError ? redactFn(safeStatus.lastError) : null,
+    lastError: safeStatus.lastError ? sanitizeErrorLocal(safeStatus.lastError, { fallbackCode: 'ERR_UNKNOWN' }).code : null,
   };
   return redactFn(JSON.stringify(payload, null, 2));
 }
@@ -1635,6 +1637,7 @@ function createQuickSettingsUi({
   let unsubStatus = null;
 
   let activePortal = null;
+  let modalOpenerEl = null;
   let activeModalHandles = null;
   let activeCardCleanups = [];
   const cleanupListeners = [];
@@ -1757,10 +1760,28 @@ function createQuickSettingsUi({
     dlg.setAttribute('data-addon-host-modal-dialog', '1');
     dlg.setAttribute('data-addon-host-owner', 'ko-thought-translator');
     dlg.setAttribute('data-addon-host-slot', QUICK_SETTINGS_MODAL_SLOT_ID);
+    const dialogTitleId = 'ko-qs-modal-title';
     dlg.setAttribute('role', 'dialog');
     dlg.setAttribute('aria-modal', 'true');
+    dlg.setAttribute('aria-labelledby', dialogTitleId);
     dlg.setAttribute('translate', 'no');
     dlg.setAttribute('data-addon-host-no-translate', 'true');
+
+    const srTitle = targetDoc.createElement('span');
+    srTitle.id = dialogTitleId;
+    srTitle.textContent = '한국어 번역 설정';
+    if (srTitle.style) {
+      srTitle.style.position = 'absolute';
+      srTitle.style.width = '1px';
+      srTitle.style.height = '1px';
+      srTitle.style.padding = '0';
+      srTitle.style.margin = '-1px';
+      srTitle.style.overflow = 'hidden';
+      srTitle.style.clip = 'rect(0, 0, 0, 0)';
+      srTitle.style.whiteSpace = 'nowrap';
+      srTitle.style.border = '0';
+    }
+    dlg.appendChild(srTitle);
 
     let bodyEl = dlg;
     const shadowHost = targetDoc.createElement('div');
@@ -1859,6 +1880,16 @@ function createQuickSettingsUi({
     }
   }
 
+  function restoreModalOpenerFocus() {
+    const opener = modalOpenerEl;
+    modalOpenerEl = null;
+    if (opener && opener.isConnected !== false && typeof opener.focus === 'function') {
+      try {
+        opener.focus();
+      } catch (_err) {}
+    }
+  }
+
   function closeModal() {
     cleanupActiveCard();
     if (!activePortal) return false;
@@ -1868,6 +1899,7 @@ function createQuickSettingsUi({
     try {
       p.close();
     } catch (_err) {}
+    restoreModalOpenerFocus();
     return true;
   }
 
@@ -2095,7 +2127,7 @@ function createQuickSettingsUi({
       if (
         normCpId &&
         !BUILTIN_PROVIDER_IDS.includes(normCpId) &&
-        !Object.hasOwn(PROVIDER_ALIAS_MAP, normCpId)
+        !hasOwn(PROVIDER_ALIAS_MAP, normCpId)
       ) {
         engineOptions.push({ id: normCpId, name: cp.label || normCpId, desc: '사용자 지정 HTTP 번역기' });
       }
@@ -2107,10 +2139,29 @@ function createQuickSettingsUi({
 
     function syncSelectedEngineUi() {
       for (const [id, btn] of engineButtons.entries()) {
-        btn.setAttribute('aria-checked', id === selectedProvider ? 'true' : 'false');
+        const isSelected = id === selectedProvider;
+        btn.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+        btn.tabIndex = isSelected ? 0 : -1;
       }
       llmBox.hidden = selectedProvider !== 'local-llm';
       cloudBox.hidden = selectedProvider !== 'cloud-api';
+    }
+
+    function selectEngineByIndex(idx) {
+      if (!engineOptions.length) return;
+      const wrapped = ((idx % engineOptions.length) + engineOptions.length) % engineOptions.length;
+      const nextOpt = engineOptions[wrapped];
+      selectedProvider = nextOpt.id;
+      syncSelectedEngineUi();
+      const nextBtn = engineButtons.get(nextOpt.id);
+      if (nextBtn && typeof nextBtn.focus === 'function') {
+        try {
+          nextBtn.focus();
+        } catch (_err) {}
+      }
+      if (nextOpt.id === 'cloud-api') {
+        void refreshCloudKeyStatus({ autoLoadModels: true });
+      }
     }
 
     for (const opt of engineOptions) {
@@ -2127,11 +2178,24 @@ function createQuickSettingsUi({
       descSpan.textContent = opt.desc;
       btn.appendChild(nameSpan);
       btn.appendChild(descSpan);
+      const optIdx = engineButtons.size;
       btn.addEventListener('click', () => {
         selectedProvider = opt.id;
         syncSelectedEngineUi();
         if (opt.id === 'cloud-api') {
           void refreshCloudKeyStatus({ autoLoadModels: true });
+        }
+      });
+      btn.addEventListener('keydown', (ev) => {
+        if (!ev) return;
+        let nextIdx = -1;
+        if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') nextIdx = optIdx + 1;
+        else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') nextIdx = optIdx - 1;
+        else if (ev.key === 'Home') nextIdx = 0;
+        else if (ev.key === 'End') nextIdx = engineOptions.length - 1;
+        if (nextIdx >= -1 && (ev.key === 'ArrowRight' || ev.key === 'ArrowDown' || ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' || ev.key === 'Home' || ev.key === 'End')) {
+          if (typeof ev.preventDefault === 'function') ev.preventDefault();
+          selectEngineByIndex(nextIdx);
         }
       });
       engineButtons.set(opt.id, btn);
@@ -2163,7 +2227,9 @@ function createQuickSettingsUi({
     formatField.className = 'ko-qs-field';
     const formatLbl = targetDoc.createElement('label');
     formatLbl.textContent = 'API 형식';
+    formatLbl.htmlFor = 'ko-qs-llm-format-input';
     const formatSelect = targetDoc.createElement('select');
+    formatSelect.id = 'ko-qs-llm-format-input';
     formatSelect.className = 'ko-qs-select';
     formatSelect.setAttribute('data-testid', 'ko-qs-llm-format');
     for (const [val, text] of [
@@ -2183,7 +2249,9 @@ function createQuickSettingsUi({
     modelField.className = 'ko-qs-field';
     const modelLbl = targetDoc.createElement('label');
     modelLbl.textContent = '모델명';
+    modelLbl.htmlFor = 'ko-qs-llm-model-input';
     const modelInput = targetDoc.createElement('input');
+    modelInput.id = 'ko-qs-llm-model-input';
     modelInput.type = 'text';
     modelInput.className = 'ko-qs-input';
     modelInput.setAttribute('data-testid', 'ko-qs-llm-model');
@@ -2203,7 +2271,9 @@ function createQuickSettingsUi({
     urlField.className = 'ko-qs-field';
     const urlLbl = targetDoc.createElement('label');
     urlLbl.textContent = '서버 주소 (기본: 127.0.0.1)';
+    urlLbl.htmlFor = 'ko-qs-llm-url-input';
     const urlInput = targetDoc.createElement('input');
+    urlInput.id = 'ko-qs-llm-url-input';
     urlInput.type = 'text';
     urlInput.className = 'ko-qs-input';
     urlInput.setAttribute('data-testid', 'ko-qs-llm-url');
@@ -2216,7 +2286,9 @@ function createQuickSettingsUi({
     timeoutField.className = 'ko-qs-field';
     const timeoutLbl = targetDoc.createElement('label');
     timeoutLbl.textContent = '타임아웃 (ms)';
+    timeoutLbl.htmlFor = 'ko-qs-llm-timeout-input';
     const timeoutInput = targetDoc.createElement('input');
+    timeoutInput.id = 'ko-qs-llm-timeout-input';
     timeoutInput.type = 'number';
     timeoutInput.min = '1000';
     timeoutInput.max = '120000';
@@ -2247,6 +2319,8 @@ function createQuickSettingsUi({
       'ko-qs-llm-remote',
       Boolean(llmCfg.allowRemoteHttps)
     );
+    remoteChk.id = 'ko-qs-llm-remote-input';
+    remoteRow.htmlFor = 'ko-qs-llm-remote-input';
     remoteRow.appendChild(remoteTxtWrap);
     remoteRow.appendChild(remoteSwitchWrap);
     llmBox.appendChild(remoteRow);
@@ -2311,7 +2385,9 @@ function createQuickSettingsUi({
     presetField.className = 'ko-qs-field';
     const presetLbl = targetDoc.createElement('label');
     presetLbl.textContent = 'API 제공자';
+    presetLbl.htmlFor = 'ko-qs-cloud-preset-input';
     const presetSelect = targetDoc.createElement('select');
+    presetSelect.id = 'ko-qs-cloud-preset-input';
     presetSelect.className = 'ko-qs-select';
     presetSelect.setAttribute('data-testid', 'ko-qs-cloud-preset');
     for (const key of Object.keys(CLOUD_API_PRESETS)) {
@@ -2330,11 +2406,13 @@ function createQuickSettingsUi({
     cloudModelField.className = 'ko-qs-field';
     const cloudModelLbl = targetDoc.createElement('label');
     cloudModelLbl.textContent = '모델';
+    cloudModelLbl.htmlFor = 'ko-qs-cloud-model-select-input';
     const cloudModelRow = targetDoc.createElement('div');
     cloudModelRow.className = 'ko-qs-model-row';
     const cloudModelSelect = targetDoc.createElement('select');
     cloudModelSelect.className = 'ko-qs-select';
     cloudModelSelect.setAttribute('aria-label', '외부 API 모델 선택');
+    cloudModelSelect.id = 'ko-qs-cloud-model-select-input';
     cloudModelSelect.setAttribute('data-testid', 'ko-qs-cloud-model-select');
     const cloudModelRefreshBtn = targetDoc.createElement('button');
     cloudModelRefreshBtn.type = 'button';
@@ -2349,6 +2427,8 @@ function createQuickSettingsUi({
     const cloudModelInput = targetDoc.createElement('input');
     cloudModelInput.type = 'text';
     cloudModelInput.className = 'ko-qs-input ko-qs-model-custom';
+    cloudModelInput.id = 'ko-qs-cloud-model-input';
+    cloudModelInput.setAttribute('aria-label', '외부 API 모델 ID 직접 입력');
     cloudModelInput.setAttribute('data-testid', 'ko-qs-cloud-model');
     cloudModelInput.value = String(cloudCfg.model || '').trim();
     cloudModelInput.placeholder = '모델 ID 직접 입력 (예: API [불러오기] 결과)';
@@ -2444,7 +2524,9 @@ function createQuickSettingsUi({
     cloudUrlField.className = 'ko-qs-field';
     const cloudUrlLbl = targetDoc.createElement('label');
     cloudUrlLbl.textContent = 'HTTPS API 주소';
+    cloudUrlLbl.htmlFor = 'ko-qs-cloud-url-input';
     const cloudUrlInput = targetDoc.createElement('input');
+    cloudUrlInput.id = 'ko-qs-cloud-url-input';
     cloudUrlInput.type = 'url';
     cloudUrlInput.className = 'ko-qs-input';
     cloudUrlInput.setAttribute('data-testid', 'ko-qs-cloud-url');
@@ -2466,7 +2548,9 @@ function createQuickSettingsUi({
     cloudTimeoutField.className = 'ko-qs-field';
     const cloudTimeoutLbl = targetDoc.createElement('label');
     cloudTimeoutLbl.textContent = '타임아웃 (ms)';
+    cloudTimeoutLbl.htmlFor = 'ko-qs-cloud-timeout-input';
     const cloudTimeoutInput = targetDoc.createElement('input');
+    cloudTimeoutInput.id = 'ko-qs-cloud-timeout-input';
     cloudTimeoutInput.type = 'number';
     cloudTimeoutInput.min = '1000';
     cloudTimeoutInput.max = '120000';
@@ -2487,6 +2571,7 @@ function createQuickSettingsUi({
     apiKeyMeta.className = 'ko-qs-secret-meta';
     const apiKeyLbl = targetDoc.createElement('label');
     apiKeyLbl.textContent = 'API 키 (설정 JSON에 저장되지 않음)';
+    apiKeyLbl.htmlFor = 'ko-qs-cloud-apikey-input';
     const apiKeyStatusPill = targetDoc.createElement('span');
     apiKeyStatusPill.className = 'ko-qs-secret-pill';
     apiKeyStatusPill.setAttribute('data-testid', 'ko-qs-cloud-key-status');
@@ -2500,6 +2585,7 @@ function createQuickSettingsUi({
     apiKeyInput.type = 'password';
     apiKeyInput.autocomplete = 'off';
     apiKeyInput.className = 'ko-qs-input';
+    apiKeyInput.id = 'ko-qs-cloud-apikey-input';
     apiKeyInput.setAttribute('data-testid', 'ko-qs-cloud-apikey');
     apiKeyInput.placeholder = `${initPreset.keyPlaceholder} (새 키 입력 시에만 갱신)`;
     apiKeyInput.disabled = !secretsFacade.available;
@@ -2929,7 +3015,10 @@ function createQuickSettingsUi({
           saved: false,
           ok: false,
           reason: secCode,
-          diagnostic: res && typeof res === 'object' && res.diagnostic ? res.diagnostic : null,
+          diagnostic:
+            res && typeof res === 'object' && res.diagnostic && typeof res.diagnostic === 'object' && isAllowedDiagnosticCode(res.diagnostic.code)
+              ? res.diagnostic
+              : null,
         };
       }
       apiKeyInput.value = '';
@@ -3431,10 +3520,13 @@ function createQuickSettingsUi({
       return activePortal;
     }
 
+    modalOpenerEl = targetDoc && targetDoc.activeElement ? targetDoc.activeElement : null;
+
     const onPortalClosed = () => {
       cleanupActiveCard();
       activePortal = null;
       activeModalHandles = null;
+      restoreModalOpenerFocus();
     };
 
     const useV3Overlay = Boolean(v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.openModal === 'function');

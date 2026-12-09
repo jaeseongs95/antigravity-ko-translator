@@ -1,5 +1,7 @@
 'use strict';
 
+const { hasOwn } = require('../../core/enums');
+
 /**
  * Pure DOM Trigger Controller for Antigravity Thinking & Tool Collapsible Buttons.
  *
@@ -24,7 +26,7 @@ function extractTriggerSpanRawText(origSpan) {
 function isElementInLatestTurn(btn, doc, NodeCtor, latestCtx = null) {
   if (!btn || !doc) return false;
   const latestTurnEl =
-    latestCtx && Object.hasOwn(latestCtx, 'latestTurnEl')
+    latestCtx && hasOwn(latestCtx, 'latestTurnEl')
       ? latestCtx.latestTurnEl
       : typeof doc.querySelector === 'function'
         ? doc.querySelector('[data-turn-content="latest"]')

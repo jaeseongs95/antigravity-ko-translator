@@ -1,7 +1,6 @@
 'use strict';
 
 const PLACEHOLDER_TOKEN_REGEX = /(?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】)/gi;
-const INLINE_BACKTICK_CODE_REGEX = /(`+)([^\n]*?)\1/g;
 const QUOTED_KO_AND_URL_REGEX =
   /"(?=[^"\n]{0,139}[가-힣])[^"\n]{1,140}"|“(?=[^”\n]{0,139}[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]{0,79}[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+/g;
 const FILE_EXT_PATH_REGEX =
@@ -24,6 +23,76 @@ const LEAKED_T_TOKEN_RE = /(?:⟦|\[|【)\s*T\d+\s*(?:⟧|\]|】)/i;
 const SRC_CODE_TOKEN_NUM_RE = /⟦C(\d+)⟧/g;
 const TRANS_CODE_TOKEN_NUM_RE = /(?:⟦|\[|【)\s*C(\d+)\s*(?:⟧|\]|】)/gi;
 const EN_WORD_SCAN_RE = /[A-Za-z]{2,}/g;
+
+function collectBacktickRuns(line) {
+  const n = line.length;
+  const runs = [];
+  let i = 0;
+  while (i < n) {
+    if (line.charCodeAt(i) === 96) {
+      const start = i;
+      while (i < n && line.charCodeAt(i) === 96) {
+        i += 1;
+      }
+      runs.push({ start, end: i, len: i - start, nextSame: -1 });
+    } else {
+      i += 1;
+    }
+  }
+  return runs;
+}
+
+function replaceInlineBacktickCodeSpansInLine(line, replaceFn) {
+  if (!line || line.indexOf('`') === -1) return line;
+  const runs = collectBacktickRuns(line);
+  if (runs.length < 2) return line;
+
+  const nextByLen = new Map();
+  for (let r = runs.length - 1; r >= 0; r -= 1) {
+    const run = runs[r];
+    const nextIdx = nextByLen.get(run.len);
+    if (nextIdx !== undefined) {
+      run.nextSame = nextIdx;
+    }
+    nextByLen.set(run.len, r);
+  }
+
+  let out = '';
+  let cursor = 0;
+  let r = 0;
+  while (r < runs.length) {
+    const openRun = runs[r];
+    if (openRun.nextSame !== -1) {
+      const closeRun = runs[openRun.nextSame];
+      out += line.slice(cursor, openRun.start);
+      out += replaceFn(line.slice(openRun.start, closeRun.end));
+      cursor = closeRun.end;
+      r = openRun.nextSame + 1;
+    } else {
+      r += 1;
+    }
+  }
+  return cursor === 0 ? line : out + line.slice(cursor);
+}
+
+/**
+ * Replaces single-line inline backtick code spans in strict O(N) linear time without regex backtracking.
+ *
+ * @param {string} text
+ * @param {(match: string) => string} replaceFn
+ * @returns {string}
+ */
+function replaceInlineBacktickCodeSpans(text, replaceFn) {
+  const raw = String(text || '');
+  if (!raw || raw.indexOf('`') === -1) return raw;
+  if (raw.indexOf('\n') === -1) {
+    return replaceInlineBacktickCodeSpansInLine(raw, replaceFn);
+  }
+  return raw
+    .split('\n')
+    .map((line) => replaceInlineBacktickCodeSpansInLine(line, replaceFn))
+    .join('\n');
+}
 
 /**
  * Selects the grammatically correct Korean postposition particle based on final consonant index (`jong`: `0` = none, `8` = rieul, `1..27` = consonant, or `null`/`undefined`).
@@ -159,7 +228,7 @@ function isAlreadyKoreanOrNonEnglish(text) {
     stripped = stripped.replace(PLACEHOLDER_TOKEN_REGEX, ' ');
   }
   if (stripped.includes('`')) {
-    stripped = stripped.replace(INLINE_BACKTICK_CODE_REGEX, ' ');
+    stripped = replaceInlineBacktickCodeSpans(stripped, () => ' ');
   }
   if (
     stripped.includes('"') ||
@@ -240,7 +309,7 @@ function isInvalidCachedOrTranslatedText(translated, sourceText) {
  */
 function protectIdentifiersInThoughtText(text) {
   const savedTokens = [];
-  const stepOne = String(text || '').replace(INLINE_BACKTICK_CODE_REGEX, (match) => {
+  const stepOne = replaceInlineBacktickCodeSpans(String(text || ''), (match) => {
     const idx = savedTokens.length;
     savedTokens.push(match);
     return `⟦T${idx}⟧`;
@@ -290,7 +359,7 @@ function normalizeMarkdownSegmentToTokenizedText(seg) {
   if (!s) return '';
   s = s.replace(/^#{1,6}\s+/, '');
   let codeIdx = 0;
-  s = s.replace(INLINE_BACKTICK_CODE_REGEX, () => `⟦C${codeIdx++}⟧`);
+  s = replaceInlineBacktickCodeSpans(s, () => `⟦C${codeIdx++}⟧`);
   s = s.replace(/\*\*([^*]+)\*\*/g, '$1');
   s = s.replace(/__([^_]+)__/g, '$1');
   return s.trim();
@@ -321,6 +390,7 @@ function extractTokenizedSegmentsFromMarkdown(rawThinking) {
 }
 
 module.exports = {
+  replaceInlineBacktickCodeSpans,
   selectKoreanParticleByJongseong,
   resolveEnglishWordJongseong,
   resolveLastHangulJongseong,

@@ -509,12 +509,12 @@ test('settings-backup validates exported payloads and fails closed on prototype 
   assert.match(formatImportErrorMessage('FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG'), /API 키/);
   assert.match(formatImportErrorMessage('FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL'), /비밀 쿼리/);
   assert.match(formatImportErrorMessage('ERR_CLOUD_API_HTTPS_REQUIRED'), /HTTPS/);
-  assert.match(formatImportErrorMessage('ERR_CLOUD_API_HOST_MISMATCH'), /공식 호스트/);
+  assert.match(formatImportErrorMessage('ERR_CLOUD_API_PRESET_HOST_MISMATCH'), /공식 호스트/);
   assert.match(formatImportErrorMessage('TOO_MANY_CUSTOM_PROVIDERS'), /16개/);
   assert.match(formatImportErrorMessage('DUPLICATE_CUSTOM_PROVIDER_ID:x'), /중복/);
   assert.match(formatImportErrorMessage('INVALID_BOOLEAN_SETTING:enabled'), /불리언/);
   assert.match(formatImportErrorMessage('INVALID_PROVIDER_ID:bad'), /프로바이더/);
-  assert.match(formatImportErrorMessage('ERR_OTHER_IMPORT'), /ERR_OTHER_IMPORT/);
+  assert.match(formatImportErrorMessage('ERR_OTHER_IMPORT'), /ERR_SETTINGS_IMPORT_FAILED/);
   assert.match(formatImportErrorMessage('OTHER_ERR'), /ERR_SETTINGS_IMPORT_FAILED/);
 });
 

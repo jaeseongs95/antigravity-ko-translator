@@ -1,5 +1,7 @@
 'use strict';
 
+const { hasOwn } = require('../../core/enums');
+
 const {
   isInvalidCachedOrTranslatedText,
   restoreIdentifiersInThoughtText,
@@ -185,7 +187,7 @@ function parseBatchTranslationResponse(rawText, expectedCount) {
 
   const list = Array.isArray(parsed)
     ? parsed
-    : Object.hasOwn(parsed, 'translations') && Array.isArray(parsed.translations)
+    : hasOwn(parsed, 'translations') && Array.isArray(parsed.translations)
       ? parsed.translations
       : null;
 

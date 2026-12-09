@@ -1,5 +1,7 @@
 'use strict';
 
+const { hasOwn } = require('../core/enums');
+
 /**
  * Vendor-Neutral Pure Read-Only DOM Overlay Runtime Bootstrap (AddonManifest.v3).
  *
@@ -19,6 +21,8 @@ const { createDisposableRegistry } = require('../core/disposable-registry');
 const { createProviderRegistry } = require('../core/provider-registry');
 const { createTranslationService } = require('../core/translation-service');
 const {
+  isAllowedDiagnosticCode,
+  sanitizeErrorLocal,
   redactSensitiveText,
   isPlainRecordObject,
   hasDangerousProtoKey,
@@ -46,7 +50,7 @@ function canonicalizeProviderId(rawId, aliasMap = {}) {
   const trimmed = rawId.trim().toLowerCase();
   if (!trimmed || trimmed === '__proto__' || trimmed === 'constructor' || trimmed === 'prototype') return null;
   const mapped =
-    aliasMap && Object.hasOwn(aliasMap, trimmed)
+    aliasMap && hasOwn(aliasMap, trimmed)
       ? aliasMap[trimmed]
       : trimmed;
   return /^[a-z0-9][a-z0-9._:-]{0,63}$/.test(mapped) ? mapped : null;
@@ -314,7 +318,7 @@ function createTranslatorRuntime({
         : missingBridgeProvider
           ? 'MISSING_PROVIDER_ID'
           : invalidInitialProvider
-            ? `INVALID_PROVIDER_ID:${String(rawInitialProvider)}`
+            ? 'INVALID_PROVIDER_ID'
             : null;
 
   const disposables = createDisposableRegistry();
@@ -387,7 +391,7 @@ function createTranslatorRuntime({
   function assertCustomProviderIdAllowed(rawId) {
     const normId = providerRegistry.normalizeId(rawId);
     const rawTrimmed = typeof rawId === 'string' ? rawId.trim().toLowerCase() : '';
-    const isAliasedKey = Boolean(rawTrimmed && Object.hasOwn(aliasMap, rawTrimmed));
+    const isAliasedKey = Boolean(rawTrimmed && hasOwn(aliasMap, rawTrimmed));
     if (!normId || builtinProviderIds.has(normId) || isAliasedKey) {
       throw new RangeError(`Custom provider id "${String(rawId)}" conflicts with built-in provider`);
     }
@@ -581,7 +585,15 @@ function createTranslatorRuntime({
 
   function redactRuntimeError(raw) {
     if (!raw) return null;
-    return redactSensitiveText(String(raw), hostSecurityRedactor);
+    if (hostCapability && hostCapability.security && typeof hostCapability.security.sanitizeError === 'function') {
+      try {
+        const diag = hostCapability.security.sanitizeError(raw, { fallbackCode: 'ERR_UNKNOWN' });
+        if (diag && typeof diag.code === 'string' && isAllowedDiagnosticCode(diag.code)) {
+          return diag.code;
+        }
+      } catch (_err) {}
+    }
+    return sanitizeErrorLocal(raw, { fallbackCode: 'ERR_UNKNOWN' }).code;
   }
 
   function ensureStyleElement(forceRefresh = false) {
@@ -736,7 +748,7 @@ function createTranslatorRuntime({
       return;
     }
     if (typeof data.provider !== 'string') {
-      applyFailClosed(`INVALID_PROVIDER_ID:${String(data.provider)}`, { corrupted: true });
+      applyFailClosed('INVALID_PROVIDER_ID', { corrupted: true });
       return;
     }
     const rawProv = data.provider.trim();
@@ -745,7 +757,7 @@ function createTranslatorRuntime({
       return;
     }
     if (!canonicalizeProviderId(rawProv, aliasMap)) {
-      applyFailClosed(`INVALID_PROVIDER_ID:${rawProv}`, { corrupted: true });
+      applyFailClosed('INVALID_PROVIDER_ID', { corrupted: true });
       return;
     }
     failClosedFlag = false;
@@ -913,7 +925,7 @@ function createTranslatorRuntime({
           translationService.syncDesiredProviderFromExternal(candidate);
         }
       } else {
-        applyFailClosed(`INVALID_PROVIDER_ID:${next.provider}`, { corrupted: true });
+        applyFailClosed('INVALID_PROVIDER_ID', { corrupted: true });
         return getStatus();
       }
     }
@@ -1047,6 +1059,7 @@ function createTranslatorRuntime({
       return 'INVALID_CUSTOM_PROVIDER_SPEC';
     }
     if (findForbiddenSecretHeaderKey(item.headers)) return 'FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS';
+    if (findForbiddenSecretKeyDeep(item)) return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER';
     const rawEp = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
     if (typeof rawEp === 'string' && hasForbiddenSecretUrlParam(rawEp)) {
       return 'FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS';
@@ -1072,7 +1085,7 @@ function createTranslatorRuntime({
   ) {
     if (rawCfg === undefined) return null;
     if (!rawCfg || typeof rawCfg !== 'object' || Array.isArray(rawCfg)) return invalidCode;
-    if (findForbiddenSecretKey(rawCfg)) return secretFieldCode;
+    if (findForbiddenSecretKeyDeep(rawCfg)) return secretFieldCode;
     if (checkAllowRemoteHttps && rawCfg.allowRemoteHttps !== undefined && typeof rawCfg.allowRemoteHttps !== 'boolean') {
       return 'INVALID_ALLOW_REMOTE_HTTPS';
     }
@@ -1105,7 +1118,10 @@ function createTranslatorRuntime({
       'ERR_CLOUD_API_SECRET_QUERY_FORBIDDEN'
     );
     if (cloudErr) return cloudErr;
-    return patch.customProviders !== undefined ? validateSaveSettingsCustomProviders(patch.customProviders) : null;
+    const customErr = patch.customProviders !== undefined ? validateSaveSettingsCustomProviders(patch.customProviders) : null;
+    if (customErr) return customErr;
+    if (findForbiddenSecretKeyDeep(patch)) return 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS';
+    return null;
   }
 
   async function saveSettings(patch = {}) {
@@ -1126,20 +1142,36 @@ function createTranslatorRuntime({
       return {
         ok: false,
         persisted: false,
-        reason: `INVALID_PROVIDER_ID:${String(candidateProviderRaw)}`,
+        reason: 'INVALID_PROVIDER_ID',
         status: getStatus(),
       };
     }
 
+    const pickLlm = (src) => {
+      const out = {};
+      if (!src || typeof src !== 'object') return out;
+      for (const k of ['baseUrl', 'model', 'apiFormat', 'allowRemoteHttps', 'timeoutMs']) {
+        if (src[k] !== undefined) out[k] = src[k];
+      }
+      return out;
+    };
+    const pickCloud = (src) => {
+      const out = {};
+      if (!src || typeof src !== 'object') return out;
+      for (const k of ['preset', 'baseUrl', 'model', 'timeoutMs']) {
+        if (src[k] !== undefined) out[k] = src[k];
+      }
+      return out;
+    };
     const nextLlmConfig =
       patch.llmConfig !== undefined
-        ? { ...defaultLlmConfig, ...state.llmConfig, ...patch.llmConfig }
-        : { ...defaultLlmConfig, ...state.llmConfig };
+        ? { ...defaultLlmConfig, ...pickLlm(state.llmConfig), ...pickLlm(patch.llmConfig) }
+        : { ...defaultLlmConfig, ...pickLlm(state.llmConfig) };
 
     const nextCloudApiConfig =
       patch.cloudApiConfig !== undefined
-        ? { ...defaultCloudApiConfig, ...state.cloudApiConfig, ...patch.cloudApiConfig }
-        : { ...defaultCloudApiConfig, ...state.cloudApiConfig };
+        ? { ...defaultCloudApiConfig, ...pickCloud(state.cloudApiConfig), ...pickCloud(patch.cloudApiConfig) }
+        : { ...defaultCloudApiConfig, ...pickCloud(state.cloudApiConfig) };
 
     const nextSettings = {
       schemaVersion: 1,
@@ -1168,7 +1200,7 @@ function createTranslatorRuntime({
         return {
           ok: false,
           persisted: false,
-          reason: err && err.message ? err.message : 'ERR_SETTINGS_SAVE_FAILED',
+          reason: sanitizeErrorLocal(err, { fallbackCode: 'ERR_SETTINGS_SAVE_FAILED' }).code,
           status: getStatus(),
         };
       }

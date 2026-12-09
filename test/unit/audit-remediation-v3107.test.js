@@ -212,6 +212,24 @@ function makeBaseBackupPayload(overrides = {}) {
 // 1. I-0127 / I-0110 / I-0117: customProviders[].headers 9 canonical secret keys
 // ============================================================================
 
+function withIsolatedCleanGitRepo(fn) {
+  const cp = require('node:child_process');
+  const gitBin = process.platform === 'win32' ? 'C:\\Program Files\\Git\\cmd\\git.exe' : '/usr/bin/git';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-hygiene-git-'));
+  try {
+    cp.execFileSync(gitBin, ['init'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync(gitBin, ['config', 'user.email', 'ci@example.com'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync(gitBin, ['config', 'user.name', 'CI Test'], { cwd: dir, stdio: 'pipe' });
+    fs.writeFileSync(path.join(dir, 'README.md'), '# Clean Test Repo\n', 'utf8');
+    cp.execFileSync(gitBin, ['add', 'README.md'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync(gitBin, ['commit', '-m', 'chore: initialize clean test fixture'], { cwd: dir, stdio: 'pipe' });
+    const headSha = cp.execFileSync(gitBin, ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+    return fn(dir, headSha);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 test('I-0127: customProviders[].headers rejects all 9 canonical secret keys and hyphen/underscore variants Fail-Closed (0-write) across every validator', async () => {
   const forbiddenHeaderNames = [
     ...CANONICAL_SECRET_KEY_NAMES,
@@ -844,11 +862,11 @@ test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider ac
   for (const blankProvider of ['', '   ', '\t\n']) {
     const r1 = await nativeAdapter.saveSettings({ provider: blankProvider });
     assert.equal(r1.ok, false);
-    assert.match(String(r1.reason), /^INVALID_PROVIDER_ID:/);
+    assert.equal(r1.reason, 'INVALID_PROVIDER_ID');
 
     const r2 = await fallbackAdapter.saveSettings({ provider: blankProvider });
     assert.equal(r2.ok, false);
-    assert.match(String(r2.reason), /^INVALID_PROVIDER_ID:/);
+    assert.equal(r2.reason, 'INVALID_PROVIDER_ID');
   }
   assert.equal(nativeMock.nativeSaveCalls.length, 0);
   assert.equal(fallbackMock.getWriteCount(), 0);
@@ -999,16 +1017,12 @@ test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates 
     fs.rmSync(tmpDocRepo, { recursive: true, force: true });
   }
 
-  // Zero-SHA push scan against HEAD works cleanly without error
-  const gitHead = require('node:child_process')
-    .execFileSync(process.platform === 'win32' ? 'C:\\Program Files\\Git\\cmd\\git.exe' : '/usr/bin/git', ['rev-parse', 'HEAD'], {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-    })
-    .trim();
-  const pushZeroRes = scanPushRange('0000000000000000000000000000000000000000', gitHead, { cwd: REPO_ROOT });
-  assert.ok(pushZeroRes.scanned >= 1);
-  assert.equal(pushZeroRes.violations.length, 0);
+  // Zero-SHA push scan against an isolated temp git repo works cleanly without depending on REPO_ROOT/.git
+  withIsolatedCleanGitRepo((tmpGitDir, gitHead) => {
+    const pushZeroRes = scanPushRange('0000000000000000000000000000000000000000', gitHead, { cwd: tmpGitDir });
+    assert.ok(pushZeroRes.scanned >= 1);
+    assert.equal(pushZeroRes.violations.length, 0);
+  });
 });
 
 // ============================================================================
@@ -1344,15 +1358,11 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
   assert.throws(() => parseCliArgs(['--kind', 'bogus']), /ERR_INVALID_HYGIENE_KIND/);
   assert.throws(() => parseCliArgs(['--unknown-flag']), /ERR_UNKNOWN_CLI_ARG/);
   assert.ok(scanPublicText('fix: Secret-Redactor.js and BOOTSTRAP.js', { kind: 'commit' }).length >= 2);
-  const gitHead = require('node:child_process')
-    .execFileSync(process.platform === 'win32' ? 'C:\\Program Files\\Git\\cmd\\git.exe' : '/usr/bin/git', ['rev-parse', 'HEAD'], {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-    })
-    .trim();
-  const forcePushRes = scanPushRange('f'.repeat(40), gitHead, { cwd: REPO_ROOT });
-  assert.ok(forcePushRes.scanned >= 1);
-  assert.equal(forcePushRes.violations.length, 0);
+  withIsolatedCleanGitRepo((tmpGitDir, gitHead) => {
+    const forcePushRes = scanPushRange('f'.repeat(40), gitHead, { cwd: tmpGitDir });
+    assert.ok(forcePushRes.scanned >= 1);
+    assert.equal(forcePushRes.violations.length, 0);
+  });
 
   // NB-6: Windows DOS device names rejected as pluginId even without entry.rendererScript
   const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v3.json'));
@@ -1461,7 +1471,7 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
     fs.writeFileSync(cfgPath, JSON.stringify({ schemaVersion: 1, provider: '   ' }), 'utf8');
     assert.throws(
       () => readTranslatorSettings({ SETTINGS_PATH: cfgPath }, { strict: true }),
-      /INVALID_PROVIDER_ID:/
+      /INVALID_PROVIDER_ID/
     );
   } finally {
     fs.rmSync(tmpStrictCfgDir, { recursive: true, force: true });

@@ -1,5 +1,7 @@
 'use strict';
 
+const { defineNullDataProperty, SNAPSHOT_STATUS, SECRETS_PERSISTENCE_MODE, HOST_SURFACE, UI_THEME } = require('../../core/enums');
+
 /**
  * Antigravity Host Capability Adapter (Pure `AddonContextV3` — Extenra v5.0.0+ / AddonManifest.v3).
  *
@@ -28,6 +30,7 @@ const {
   hasForbiddenSecretUrlParam,
   hasDangerousProtoKey,
   findForbiddenSecretHeaderKey,
+  isForbiddenSecretFieldName,
   findForbiddenSecretKey,
   findForbiddenSecretKeyDeep,
   isAllowedDiagnosticCode,
@@ -168,7 +171,7 @@ function validateStrictLlmConfigWrite(rawLlm, baseLlm = DEFAULT_LLM_CONFIG) {
   if (!rawLlm || typeof rawLlm !== 'object' || Array.isArray(rawLlm)) {
     return { ok: false, reason: 'INVALID_LLM_CONFIG' };
   }
-  if (findForbiddenSecretKey(rawLlm)) {
+  if (findForbiddenSecretKeyDeep(rawLlm)) {
     return { ok: false, reason: 'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG' };
   }
   if (rawLlm.allowRemoteHttps !== undefined && typeof rawLlm.allowRemoteHttps !== 'boolean') {
@@ -218,7 +221,7 @@ function validateStrictCloudApiRawFields(rawCloud) {
   if (!rawCloud || typeof rawCloud !== 'object' || Array.isArray(rawCloud)) {
     return 'INVALID_CLOUD_API_CONFIG';
   }
-  if (findForbiddenSecretKey(rawCloud)) {
+  if (findForbiddenSecretKeyDeep(rawCloud)) {
     return 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG';
   }
   if (rawCloud.preset !== undefined && (typeof rawCloud.preset !== 'string' || !resolveKnownCloudPresetId(rawCloud.preset))) {
@@ -324,6 +327,7 @@ function checkStrictCustomProviderPreconditions(item) {
   if (findForbiddenSecretKeyDeep(item.bodyTemplate)) return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY';
   if (item.headers !== undefined && !isPlainRecordObject(item.headers)) return 'INVALID_CUSTOM_PROVIDER_SPEC';
   if (hasForbiddenSecretHeaderKey(item.headers)) return 'FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS';
+  if (findForbiddenSecretKeyDeep(item)) return 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER';
   return checkStrictCustomProviderEndpoint(item);
 }
 
@@ -400,11 +404,11 @@ function validateStrictTopLevelMeta(raw) {
   }
   if (raw.provider !== undefined) {
     if (typeof raw.provider !== 'string') {
-      return `INVALID_PROVIDER_ID:${String(raw.provider)}`;
+      return 'INVALID_PROVIDER_ID';
     }
     const p = raw.provider.trim().toLowerCase();
     if (!p || FORBIDDEN_KEYS.has(p) || !PROVIDER_ID_RE.test(p)) {
-      return `INVALID_PROVIDER_ID:${raw.provider}`;
+      return 'INVALID_PROVIDER_ID';
     }
   }
   return null;
@@ -470,6 +474,9 @@ function prepareStrictV3SettingsWrite(raw, fallbackBase = buildDefaultSettings()
     if (!cpRes.ok) return { ok: false, reason: cpRes.reason, data: null };
     out.customProviders = cpRes.value;
   }
+  if (findForbiddenSecretKeyDeep(raw)) {
+    return { ok: false, reason: 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS', data: null };
+  }
   return { ok: true, reason: null, data: out };
 }
 
@@ -499,13 +506,13 @@ function isTrivialCleanTopLevelSnapshot(data) {
 }
 
 function validateStrictHostSettingsSnapshot(rawSnap) {
-  if (!rawSnap || typeof rawSnap !== 'object' || rawSnap.status !== 'ok') {
+  if (!rawSnap || typeof rawSnap !== 'object' || rawSnap.status !== SNAPSHOT_STATUS.OK) {
     return rawSnap;
   }
   const rev = typeof rawSnap.revision === 'number' ? rawSnap.revision : 0;
   if (!rawSnap.data || typeof rawSnap.data !== 'object' || Array.isArray(rawSnap.data)) {
     return Object.freeze({
-      status: 'error',
+      status: SNAPSHOT_STATUS.ERROR,
       revision: rev,
       data: null,
       reason: 'SETTINGS_FILE_CORRUPTED: ERR_SETTINGS_MUST_BE_OBJECT',
@@ -514,10 +521,10 @@ function validateStrictHostSettingsSnapshot(rawSnap) {
   const prepared = prepareStrictV3SettingsWrite(rawSnap.data, buildDefaultSettings(), { mergeWithBase: false });
   if (!prepared.ok || !prepared.data) {
     return Object.freeze({
-      status: 'error',
+      status: SNAPSHOT_STATUS.ERROR,
       revision: rev,
       data: null,
-      reason: `SETTINGS_FILE_CORRUPTED: ${prepared.reason || 'ERR_SETTINGS_INVALID_JSON'}`,
+      reason: `SETTINGS_FILE_CORRUPTED: ${sanitizeErrorLocal(prepared.reason, { fallbackCode: 'ERR_SETTINGS_INVALID_JSON' }).code}`,
     });
   }
   if (isTrivialCleanTopLevelSnapshot(rawSnap.data)) {
@@ -525,7 +532,7 @@ function validateStrictHostSettingsSnapshot(rawSnap) {
   }
   return Object.freeze({
     ...rawSnap,
-    status: 'ok',
+    status: SNAPSHOT_STATUS.OK,
     revision: rev,
     data: Object.freeze(prepared.data),
     reason: null,
@@ -610,7 +617,7 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
   if (clean.cloudApiConfig && typeof clean.cloudApiConfig === 'object' && !Array.isArray(clean.cloudApiConfig)) {
     const strippedCloud = {};
     for (const k of Object.keys(clean.cloudApiConfig)) {
-      if (FORBIDDEN_SECRET_KEY_SET.has(String(k).toLowerCase())) continue;
+      if (isForbiddenSecretFieldName(k)) continue;
       strippedCloud[k] = clean.cloudApiConfig[k];
     }
     try {
@@ -698,7 +705,7 @@ function snapshotSecretHeaders(rawSecretHeaders) {
   if (keys.length === 0) {
     return { requested: false, valid: true, snapshot: null };
   }
-  const snapshot = {};
+  const snapshot = Object.create(null);
   for (const headerName of keys) {
     if (!HEADER_NAME_RE.test(headerName) || FORBIDDEN_KEYS.has(headerName.toLowerCase())) {
       return { requested: true, valid: false, snapshot: null };
@@ -715,14 +722,12 @@ function snapshotSecretHeaders(rawSecretHeaders) {
     if (rawPrefix !== undefined && (typeof rawPrefix !== 'string' || /[\r\n\0]/.test(rawPrefix))) {
       return { requested: true, valid: false, snapshot: null };
     }
-    Object.defineProperty(snapshot, headerName, {
-      value: Object.freeze(
-        rawPrefix === undefined ? { secretKey: rawSecretKey } : { secretKey: rawSecretKey, prefix: rawPrefix }
-      ),
-      enumerable: true,
-      writable: false,
-      configurable: false,
-    });
+    const entry = Object.create(null);
+    entry.secretKey = rawSecretKey;
+    if (rawPrefix !== undefined) {
+      entry.prefix = rawPrefix;
+    }
+    defineNullDataProperty(snapshot, headerName, Object.freeze(entry), { writable: false, configurable: false });
   }
   return { requested: true, valid: true, snapshot: Object.freeze(snapshot) };
 }
@@ -810,7 +815,7 @@ function resolveHostManagedFetchRoute(targetUrl, v3Ctx, secretState) {
   }
   const env = v3Ctx && v3Ctx.env && typeof v3Ctx.env === 'object' ? v3Ctx.env : {};
   const caps = env.capabilities && typeof env.capabilities === 'object' ? env.capabilities : {};
-  if (env.surface === 'remote-web' && !caps.hasLocalLoopback && isAllowedLoopbackPortUrl(parsedTarget)) {
+  if (env.surface === HOST_SURFACE.REMOTE_WEB && !caps.hasLocalLoopback && isAllowedLoopbackPortUrl(parsedTarget)) {
     return 'fallback-loopback';
   }
   throw new Error(parsedTarget.protocol === 'http:' ? 'ERR_NET_LOOPBACK_NOT_ALLOWED' : 'ERR_NET_HOST_NOT_ALLOWED');
@@ -832,21 +837,15 @@ function sanitizeRequestHeaders(rawHeaders) {
     if (/[\r\n\0]/.test(strVal)) {
       throw new Error('ERR_INVALID_NET_HEADER');
     }
-    Object.defineProperty(cleanHeaders, k, {
-      value: strVal,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    defineNullDataProperty(cleanHeaders, k, strVal);
   }
   return cleanHeaders;
 }
 
 function buildV3NetInit(opts, secretState) {
   const rawMethod = opts.method;
-  const netInit = {
-    method: typeof rawMethod === 'string' && rawMethod.trim() ? rawMethod.trim().toUpperCase() : 'GET',
-  };
+  const netInit = Object.create(null);
+  netInit.method = typeof rawMethod === 'string' && rawMethod.trim() ? rawMethod.trim().toUpperCase() : 'GET';
   const cleanHeaders = sanitizeRequestHeaders(opts.headers);
   if (cleanHeaders) {
     netInit.headers = cleanHeaders;
@@ -870,9 +869,8 @@ function buildV3NetInit(opts, secretState) {
 
 function buildFallbackLoopbackInit(opts) {
   const rawMethod = opts.method;
-  const out = {
-    method: typeof rawMethod === 'string' && rawMethod.trim() ? rawMethod.trim().toUpperCase() : 'GET',
-  };
+  const out = Object.create(null);
+  out.method = typeof rawMethod === 'string' && rawMethod.trim() ? rawMethod.trim().toUpperCase() : 'GET';
   const cleanHeaders = sanitizeRequestHeaders(opts.headers);
   if (cleanHeaders) {
     out.headers = cleanHeaders;
@@ -968,8 +966,15 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
             : 'ERR_NET_FETCH_FAILED');
         const netErr = new Error(errCode);
         netErr.code = errCode;
-        if (res && res.diagnostic && typeof res.diagnostic === 'object') {
-          netErr.diagnostic = res.diagnostic;
+        if (diagCode) {
+          netErr.diagnostic = Object.freeze({
+            code: diagCode,
+            reason: diagCode,
+            category: typeof res.diagnostic.category === 'string' && res.diagnostic.category ? res.diagnostic.category : 'network',
+            httpStatus: typeof res.diagnostic.httpStatus === 'number' ? res.diagnostic.httpStatus : null,
+            retryable: Boolean(res.diagnostic.retryable),
+            safeSummary: typeof res.diagnostic.safeSummary === 'string' ? res.diagnostic.safeSummary : '',
+          });
         }
         throw netErr;
       }
@@ -1011,7 +1016,7 @@ function createV3StorageSettingsBridge(v3Ctx) {
   let lastStoredValue = undefined;
   let currentData = buildDefaultSettings();
   let currentSnap = Object.freeze({
-    status: 'ok',
+    status: SNAPSHOT_STATUS.OK,
     revision,
     data: Object.freeze({ ...currentData, llmConfig: Object.freeze({ ...currentData.llmConfig }) }),
     reason: null,
@@ -1019,7 +1024,7 @@ function createV3StorageSettingsBridge(v3Ctx) {
 
   function makeFrozenSnap(data, rev) {
     return Object.freeze({
-      status: 'ok',
+      status: SNAPSHOT_STATUS.OK,
       revision: rev,
       data: Object.freeze({
         ...data,
@@ -1126,7 +1131,7 @@ function createV3StorageSettingsBridge(v3Ctx) {
       } catch (err) {
         return Object.freeze({
           ok: false,
-          reason: (err && err.message) || 'ERR_SETTINGS_WRITE_FAILED',
+          reason: sanitizeErrorLocal(err, { fallbackCode: 'ERR_SETTINGS_WRITE_FAILED' }).code || 'ERR_SETTINGS_WRITE_FAILED',
           snapshot: null,
         });
       }
@@ -1153,7 +1158,7 @@ function createSecretsFacade(v3Ctx) {
   if (!s || typeof s.set !== 'function' || typeof s.has !== 'function' || typeof s.delete !== 'function') {
     return Object.freeze({
       available: false,
-      getPersistenceMode: () => 'none',
+      getPersistenceMode: () => SECRETS_PERSISTENCE_MODE.NONE,
       set: async () => ({ ok: false, reason: 'ERR_SECRETS_UNAVAILABLE' }),
       has: async () => false,
       delete: async () => false,
@@ -1169,7 +1174,7 @@ function createSecretsFacade(v3Ctx) {
           return s.getPersistenceMode();
         } catch (_err) {}
       }
-      return (v3Ctx.env && v3Ctx.env.capabilities && v3Ctx.env.capabilities.secretsPersistence) || 'os-encrypted';
+      return (v3Ctx.env && v3Ctx.env.capabilities && v3Ctx.env.capabilities.secretsPersistence) || SECRETS_PERSISTENCE_MODE.OS_ENCRYPTED;
     },
     set: (key, value) => Promise.resolve(s.set(key, value)),
     has: (key) => Promise.resolve(s.has(key)),
@@ -1341,7 +1346,7 @@ function createThemeFacade(v3Ctx) {
     available: true,
     getMode: () => {
       try {
-        return t.getMode() === 'light' ? 'light' : 'dark';
+        return t.getMode() === UI_THEME.LIGHT ? UI_THEME.LIGHT : UI_THEME.DARK;
       } catch (_err) {
         return 'dark';
       }

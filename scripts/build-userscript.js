@@ -15,6 +15,7 @@ if (require.main === module) assertCliMainNodeVersion('[build-userscript]');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { parseArgs } = require('node:util');
 const {
   lstatNoFollow,
   assertSafeLocalPath,
@@ -197,14 +198,14 @@ function verifyUserscriptMetadata({
     if (typeof content !== 'string' || !content.includes('// ==UserScript==')) {
       throw new Error(`ERR_INVALID_USERSCRIPT_HEADER:${label}`);
     }
-    if (!new RegExp(`^// @version\\s+${manifest.version.replace(/\./g, '\\.')}$`, 'm').test(content)) {
+    if (!new RegExp(`^// @version\\s+${RegExp.escape(String(manifest.version))}$`, 'm').test(content)) {
       throw new Error(`ERR_USERSCRIPT_VERSION_MISMATCH:${label}`);
     }
     if (!/^\/\/ @grant\s+GM_xmlhttpRequest$/m.test(content)) {
       throw new Error(`ERR_MISSING_GRANT_GM_XHR:${label}`);
     }
     for (const host of httpsHosts) {
-      const escapedHost = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedHost = RegExp.escape(String(host));
       if (!new RegExp(`^// @connect\\s+${escapedHost}$`, 'm').test(content)) {
         throw new Error(`ERR_MISSING_CONNECT_HOST:${label}:${host}`);
       }
@@ -305,20 +306,33 @@ function buildUserscript({
   }
 }
 
-if (require.main === module) {
-  const argv = process.argv.slice(2);
-  let outDir = path.join(REPO_ROOT, 'dist', 'userscript');
-  let manifestPath = DEFAULT_MANIFEST_PATH;
-  let updateBaseUrl = DEFAULT_UPDATE_BASE_URL;
-  let extenraBinPath = null;
-  for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--out-dir' && argv[i + 1]) outDir = argv[++i];
-    else if (argv[i] === '--manifest' && argv[i + 1]) manifestPath = argv[++i];
-    else if (argv[i] === '--update-base-url' && argv[i + 1]) updateBaseUrl = argv[++i];
-    else if (argv[i] === '--extenra-bin' && argv[i + 1]) extenraBinPath = argv[++i];
+function parseBuildUserscriptCliArgs(argv = process.argv.slice(2)) {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    strict: true,
+    allowPositionals: false,
+    options: {
+      'out-dir': { type: 'string' },
+      manifest: { type: 'string' },
+      'update-base-url': { type: 'string' },
+      'extenra-bin': { type: 'string' },
+    },
+  });
+  if (positionals.length > 0) {
+    throw new Error(`ERR_UNKNOWN_CLI_ARG:${positionals[0]}`);
   }
+  return {
+    outDir: values['out-dir'] || path.join(REPO_ROOT, 'dist', 'userscript'),
+    manifestPath: values.manifest || DEFAULT_MANIFEST_PATH,
+    updateBaseUrl: values['update-base-url'] !== undefined ? values['update-base-url'] : DEFAULT_UPDATE_BASE_URL,
+    extenraBinPath: values['extenra-bin'] || null,
+  };
+}
+
+if (require.main === module) {
   try {
-    const out = buildUserscript({ manifestPath, outDir, updateBaseUrl, extenraBinPath });
+    const cliOpts = parseBuildUserscriptCliArgs(process.argv.slice(2));
+    const out = buildUserscript(cliOpts);
     process.stdout.write(JSON.stringify(out, null, 2) + '\n');
   } catch (err) {
     process.stderr.write(`[build-userscript] ${err && err.message ? err.message : String(err)}\n`);
@@ -334,5 +348,6 @@ module.exports = {
   assertSafeUpdateBaseUrl,
   buildUserscriptArgs,
   verifyUserscriptMetadata,
+  parseBuildUserscriptCliArgs,
   buildUserscript,
 };

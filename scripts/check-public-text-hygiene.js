@@ -44,7 +44,7 @@ function resolveFixedGitBinary() {
 }
 
 function escapeRegexLiteral(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return RegExp.escape(String(str));
 }
 
 function walkFilesByExt(dirPath, ext, out = []) {
@@ -85,7 +85,7 @@ function buildInternalModuleRegex(repoRoot = REPO_ROOT) {
 
 const COMMON_HYGIENE_RULES = Object.freeze([
   { id: 'control-char', re: /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g },
-  { id: 'internal-audit-id', re: /\b(?:[IDTS]-\d{4}|SEC-\d+|W\d+-\d+|Rev\d+-F\d+|TC-SEC-\d+|KO-BUG-\d+|KOTRANS-[A-Z]\d+)\b/gi },
+  { id: 'internal-audit-id', re: /\b(?:[IDTS]-\d{4}|i\d{4}|SEC-\d+|W\d+-\d+|Rev\d+-F\d+|TC-SEC-\d+|KO-BUG-\d+|KOTRANS-[A-Z]\d+)\b/gi },
   { id: 'internal-wave-ref', re: /\bWave\s+\d+\b|\bRule\s+[67]\b|\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]/gi },
   { id: 'scanner-suppression', re: new RegExp('\\b(?:' + 'NO' + 'SONAR|eslint-' + 'disable|@SuppressWarnings|S(?:1523|1529|1848|2871|3358|3776|4036|5852|6544|7773|8786|9383))\\b', 'gi') },
   { id: 'local-or-internal-infra', re: /[a-zA-Z]:\\(?:gemini|Users)\\|\b(?:sonar|ledger-mcp)\.[a-z0-9-]+\.[a-z]{2,}\b/gi },
@@ -282,7 +282,7 @@ function scanReleaseNotesDir(repoRoot = REPO_ROOT) {
     const filePath = path.join(releasesDir, name);
     const rel = path.relative(repoRoot, filePath).replaceAll('\\', '/');
     const content = readRegularFileNoSymlink(filePath, { label: 'releaseNote' }).toString('utf8');
-    const kind = isVersionAtLeast(name) ? 'release-note' : 'doc';
+    const kind = HYGIENE_TEXT_KIND.RELEASE_NOTE;
     violations.push(...scanPublicText(content, { kind, source: rel }));
   }
   return { scanned: fileNames.length, violations };
@@ -299,6 +299,7 @@ function scanPublicDocs(repoRoot = REPO_ROOT) {
     (filePath) => !/^RELEASE_NOTES_v\d+\.\d+\.\d+\.md$/.test(path.basename(filePath))
   );
   targets.push(...docsFiles);
+  targets.push(...walkFilesByExt(path.join(repoRoot, 'skills'), '.md'));
 
   const violations = [];
   for (const filePath of targets) {
@@ -309,7 +310,13 @@ function scanPublicDocs(repoRoot = REPO_ROOT) {
   return { scanned: targets.length, violations };
 }
 
-const ALLOWED_HYGIENE_KINDS = new Set(['release-note', 'pr', 'commit', 'doc']);
+const HYGIENE_TEXT_KIND = Object.freeze({
+  RELEASE_NOTE: 'release-note',
+  PR: 'pr',
+  COMMIT: 'commit',
+  DOC: 'doc',
+});
+const ALLOWED_HYGIENE_KINDS = new Set(Object.values(HYGIENE_TEXT_KIND));
 
 function requireCliArgValue(argv, index, flag) {
   if (index + 1 >= argv.length || typeof argv[index + 1] !== 'string' || !argv[index + 1].trim()) {
@@ -442,6 +449,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  HYGIENE_TEXT_KIND,
   COMMON_HYGIENE_RULES,
   get INTERNAL_DISCLOSURE_RULES() {
     return getInternalDisclosureRules();

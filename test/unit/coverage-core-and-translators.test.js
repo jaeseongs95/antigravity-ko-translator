@@ -1702,7 +1702,7 @@ test('gm-fetch: detectGmXhr and createUserscriptFetch full lifecycle', async () 
       req.onerror({ error: 'CUSTOM_NET_ERR' });
     },
   });
-  await assert.rejects(() => errFetch1('https://example.com'), /CUSTOM_NET_ERR/);
+  await assert.rejects(() => errFetch1('https://example.com'), /GM_XHR_NETWORK_ERROR/);
 
   const errFetch2 = gmFetch.createUserscriptFetch({
     gmXhr(req) {

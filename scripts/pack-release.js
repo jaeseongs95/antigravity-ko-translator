@@ -18,6 +18,7 @@ if (require.main === module) assertCliMainNodeVersion('[pack-release]');
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { parseArgs } = require('node:util');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 
@@ -292,8 +293,13 @@ function packRelease({
     assertSafeLocalPath(extenraBinPath, { label: 'extenraBinPath' });
   }
 
-  if (verifyBundle && resolvedRoot === REPO_ROOT) {
-    buildBundle({ checkOnly: true, nodeVersion });
+  if (verifyBundle) {
+    buildBundle({
+      checkOnly: true,
+      repoRoot: resolvedRoot,
+      entryAbs: path.join(resolvedRoot, 'src', 'index.js'),
+      nodeVersion,
+    });
   }
 
   const pkg = JSON.parse(
@@ -373,30 +379,35 @@ function packRelease({
   };
 }
 
-if (require.main === module) {
-  const argv = process.argv.slice(2);
-  let outDir = path.join(REPO_ROOT, 'dist', 'release');
-  let includeUserscript = true;
-  let verifyBundle = true;
-  let updateBaseUrl = DEFAULT_UPDATE_BASE_URL;
-  let extenraBinPath = null;
-
-  for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--out-dir' && argv[i + 1]) outDir = argv[++i];
-    else if (argv[i] === '--skip-userscript') includeUserscript = false;
-    else if (argv[i] === '--skip-bundle-check') verifyBundle = false;
-    else if (argv[i] === '--update-base-url' && argv[i + 1]) updateBaseUrl = argv[++i];
-    else if (argv[i] === '--extenra-bin' && argv[i + 1]) extenraBinPath = argv[++i];
+function parsePackReleaseCliArgs(argv = process.argv.slice(2)) {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    strict: true,
+    allowPositionals: false,
+    options: {
+      'out-dir': { type: 'string' },
+      'skip-userscript': { type: 'boolean', default: false },
+      'skip-bundle-check': { type: 'boolean', default: false },
+      'update-base-url': { type: 'string' },
+      'extenra-bin': { type: 'string' },
+    },
+  });
+  if (positionals.length > 0) {
+    throw new Error(`ERR_UNKNOWN_CLI_ARG:${positionals[0]}`);
   }
+  return {
+    outDir: values['out-dir'] || path.join(REPO_ROOT, 'dist', 'release'),
+    includeUserscript: !values['skip-userscript'],
+    verifyBundle: !values['skip-bundle-check'],
+    updateBaseUrl: values['update-base-url'] !== undefined ? values['update-base-url'] : DEFAULT_UPDATE_BASE_URL,
+    extenraBinPath: values['extenra-bin'] || null,
+  };
+}
 
+if (require.main === module) {
   try {
-    const res = packRelease({
-      outDir,
-      includeUserscript,
-      verifyBundle,
-      updateBaseUrl,
-      extenraBinPath,
-    });
+    const cliOpts = parsePackReleaseCliArgs(process.argv.slice(2));
+    const res = packRelease(cliOpts);
     process.stdout.write(JSON.stringify(res, null, 2) + '\n');
   } catch (err) {
     process.stderr.write(`[pack-release] ${err && err.message ? err.message : String(err)}\n`);
@@ -414,5 +425,6 @@ module.exports = {
   buildDeterministicTarGz,
   collectReleaseEntries,
   formatSha256Sums,
+  parsePackReleaseCliArgs,
   packRelease,
 };

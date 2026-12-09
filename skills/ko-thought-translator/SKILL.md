@@ -13,12 +13,12 @@ description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenr
   - Extenra `AddonContextV3`의 `settingsBridge` / `ctx.storage`를 통해 데스크톱은 `~/.gemini/antigravity/ko_translator_settings.json`, 원격 웹은 호스트 브리지/스토리지에 설정을 저장·구독합니다.
   - 외부 API 키는 `permissions.secrets: { maxKeys: 8, maxBytes: 16384, allowRead: false }` 계약으로 Extenra 호스트 시크릿 저장소(Desktop OS 암호화 / Remote Bridge / 단독 실행 시 세션 메모리)에만 격리 보관되고 `net.fetch({ secretHeaders })`로 주입됩니다. `ko_translator_settings.json`과 `localStorage`에는 평문 API 키를 절대 저장하지 않습니다.
   - `localStorage`는 번역 캐시(`STORAGE_KEYS.cache`) 전용이며 보안 설정 권한을 갖지 않습니다. 데스크톱 설정 누락 및 전 표면 손상 설정은 Fail-Closed를 유지하며, 원격 웹 최초 기동(`getSettings() === null`)만 안전 기본값(`google-translate`)으로 시작합니다.
-- **코드·diff 및 호스트 UI 보호**: 표준 CSS 선택자, 11개 구문 강조 선택자, `hasExcludedCodeDataAttrPrefix`, `.font-mono`, `[data-addon-host-ignore]`, `dom.isElementInsideIgnored()`로 코드 블록, diff 뷰어, 터미널, 입력창, 에이전트 본문 응답 및 호스트 드로어·타 플러그인 Shadow DOM을 번역에서 제외합니다.
+- **코드·diff 및 호스트 UI 보호**: 표준 CSS 선택자, 11개 구문 강조 선택자, 코드 데이터 속성 접두사 제외 규칙, `.font-mono`, `[data-addon-host-ignore]`, `dom.isElementInsideIgnored()`로 코드 블록, diff 뷰어, 터미널, 입력창, 에이전트 본문 응답 및 호스트 드로어·타 플러그인 Shadow DOM을 번역에서 제외합니다.
 
 ## 번역 엔진 · 상태바 · 빠른 설정 모달 UX
 
 - **3종 내장 엔진 + 사용자 정의 HTTP 어댑터**:
-  - **구글 번역 (`google-translate`)**: Userscript 환경에서는 `gm-fetch.js`(`GM_xmlhttpRequest`)로 CSP/CORS를 안전하게 우회합니다.
+  - **구글 번역 (`google-translate`)**: Userscript 환경에서는 `GM_xmlhttpRequest`로 네트워크 요청을 안전하게 처리합니다.
   - **로컬 LLM (`local-llm`)**: Ollama / OpenAI 호환 로컬 루프백(`127.0.0.1:11434`) 및 선택적 원격 HTTPS 엔드포인트 지원.
   - **외부 API (`cloud-api`)**: OpenAI, Anthropic(Claude), Google Gemini, OpenAI 호환 HTTPS 엔드포인트 지원. 하드코딩 프리셋 없이 각 벤더 `/models` API에서 현재 서비스 중인 텍스트 모델만 라이브 조회하며, OpenAI 추론 모델(`max_completion_tokens`, `temperature: 0` 생략)과 비밀 토큰 마스킹 오류 진단을 제공합니다.
 - **진입점 및 조작**:

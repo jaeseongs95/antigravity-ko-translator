@@ -1,5 +1,7 @@
 'use strict';
 
+const { hasOwn } = require('../../core/enums');
+
 const { normalizeProviderId } = require('../../core/provider-registry');
 const { BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('./provider-constants');
 const {
@@ -166,7 +168,7 @@ function extractResponseValue(rootObj, responsePath) {
     if (cur === null || cur === undefined || typeof cur !== 'object') {
       return '';
     }
-    if (FORBIDDEN_PATH_SEGMENTS.has(seg) || !Object.hasOwn(cur, seg)) {
+    if (FORBIDDEN_PATH_SEGMENTS.has(seg) || !hasOwn(cur, seg)) {
       return '';
     }
     cur = cur[seg];
@@ -179,7 +181,7 @@ function isReservedProviderId(rawNormalizedId, canonicalId, aliasMap, reservedId
   if (reservedSet.has(rawNormalizedId) || reservedSet.has(canonicalId)) {
     return true;
   }
-  return Boolean(aliasMap && Object.hasOwn(aliasMap, rawNormalizedId));
+  return Boolean(aliasMap && hasOwn(aliasMap, rawNormalizedId));
 }
 
 function clampBoundedInt(rawVal, min, max, fallback) {

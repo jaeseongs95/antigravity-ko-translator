@@ -12,7 +12,7 @@
 - **과거 메시지 로딩 표시 한글화**: 고정 UI 사전에 `Loading older messages...` / `Loading older messages…` (`이전 메시지 불러오는 중...`) 항목을 추가했습니다.
 
 ### 변경 사항
-- **Extenra `v3.9.3` 호스트 호환성 기준 정렬**: `addon-manifest.v3.json` 및 `host/cli.js`의 최소 호스트 버전을 `3.9.3`으로 상향하고 `README`, `SECURITY`, `SKILL.md`, `docs/` 전반을 `Extenra 3.9.3 이상` 기준으로 동기화했습니다.
+- **Extenra `v3.9.3` 호스트 호환성 기준 정렬**: `addon-manifest.v3.json` 및 호스트 관리 CLI의 최소 호스트 버전을 `3.9.3`으로 상향하고 `README`, `SECURITY`, `SKILL.md`, `docs/` 전반을 `Extenra 3.9.3 이상` 기준으로 동기화했습니다.
 - **CI 호스트 SDK 핀 갱신**: `.github/workflows/ci.yml`의 형제 `jaeseongs95/extenra` 체크아웃 커밋을 Extenra `v3.9.3` (`a384decebf5fa6c3890c82fde9a316a383b000ec`)로 고정했습니다.
 
 ### 테스트

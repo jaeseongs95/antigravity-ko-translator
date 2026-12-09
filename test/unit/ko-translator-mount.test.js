@@ -833,14 +833,14 @@ test('AddonManifest.v3 capability handle: settingsBridge push, fail-closed missi
     const stNonStr = nonStrTr.start();
     assert.equal(stNonStr.enabled, false);
     assert.equal(stNonStr.provider, null);
-    assert.equal(stNonStr.lastError, 'SETTINGS_FILE_CORRUPTED: INVALID_PROVIDER_ID:12345');
+    assert.equal(stNonStr.lastError, 'SETTINGS_FILE_CORRUPTED');
     assert.ok(typeof liveSettingsCb === 'function');
     liveSettingsCb({ status: 'ok', data: { enabled: true, provider: 'local-llm' } });
     assert.equal(nonStrTr.getStatus().enabled, true);
     liveSettingsCb({ status: 'ok', data: { enabled: true, provider: 99999 } });
     assert.equal(nonStrTr.getStatus().enabled, false);
     assert.equal(nonStrTr.getStatus().provider, null);
-    assert.equal(nonStrTr.getStatus().lastError, 'SETTINGS_FILE_CORRUPTED: INVALID_PROVIDER_ID:99999');
+    assert.equal(nonStrTr.getStatus().lastError, 'SETTINGS_FILE_CORRUPTED');
     assert.equal(externalFetchCount, 0);
     nonStrTr.dispose();
   } finally {

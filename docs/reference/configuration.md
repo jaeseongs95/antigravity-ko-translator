@@ -97,10 +97,10 @@ API 키는 `cloudApiConfig`에 저장되지 않으며, Extenra `ctx.secrets`(`al
 | `INVALID_SETTINGS_PATCH` | 아니오 | 설정 저장 패치 인자가 일반 객체가 아님 |
 | `INVALID_BOOLEAN_SETTING` | 아니오 | 4개 불리언 토글 중 하나에 비불리언 값이 전달됨 |
 | `INVALID_PROVIDER_ID` | 아니오 | `provider` 식별자가 형식을 위반하거나 내장·등록된 사용자 정의 프로바이더와 일치하지 않음 |
-| `FORBIDDEN_SECRET_FIELD_IN_SETTINGS` | 아니오 | 설정 최상위 객체에 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등 9종)가 포함됨 |
-| `FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG` | 아니오 | `llmConfig`에 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등 9종)가 포함됨 |
-| `FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG` | 아니오 | `cloudApiConfig`에 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등 9종)가 포함됨 |
-| `FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER` | 아니오 | `customProviders[]` 항목 최상위에 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등 9종)가 포함됨 |
+| `FORBIDDEN_SECRET_FIELD_IN_SETTINGS` | 아니오 | 설정 최상위 객체에 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등 28종(Extenra 호스트 계약 정렬, 대소문자·구분자 정규화 및 중첩 깊이 32 초과 Fail-Closed 포함))가 포함됨 |
+| `FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG` | 아니오 | `llmConfig`에 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등 28종(Extenra 호스트 계약 정렬, 대소문자·구분자 정규화 및 중첩 깊이 32 초과 Fail-Closed 포함))가 포함됨 |
+| `FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG` | 아니오 | `cloudApiConfig`에 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등 28종(Extenra 호스트 계약 정렬, 대소문자·구분자 정규화 및 중첩 깊이 32 초과 Fail-Closed 포함))가 포함됨 |
+| `FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER` | 아니오 | `customProviders[]` 항목 최상위에 평문 비밀 필드(`apiKey`, `secret`, `token`, `password` 등 28종(Extenra 호스트 계약 정렬, 대소문자·구분자 정규화 및 중첩 깊이 32 초과 Fail-Closed 포함))가 포함됨 |
 | `FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER_BODY` | 아니오 | `customProviders[].bodyTemplate` 내부(중첩 객체·배열 포함)에 평문 비밀 필드가 포함됨 |
 | `FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS` | 아니오 | `customProviders[].headers`에 인증·쿠키 또는 정본 비밀 키 이름 헤더가 포함됨 |
 | `FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS` | 아니오 | `customProviders[].endpointUrl`에 비밀 형태 쿼리·프래그먼트 파라미터가 포함됨 |

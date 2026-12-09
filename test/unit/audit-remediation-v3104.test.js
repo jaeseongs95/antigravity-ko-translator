@@ -84,7 +84,7 @@ test('createSafeStyleElement fails closed when host createStyleElementSafe rejec
   const v3Ctx = {
     apiVersion: 3,
     meta: { pluginId: 'ko-thought-translator', displayName: 'ko-thought-translator', version: '3.10.4', trustLevel: 'trusted' },
-    env: { surface: 'desktop', hostVersion: '3.9.5', layoutMode: 'desktop', capabilities: { hasSettingsBridge: true } },
+    env: { surface: 'desktop', hostVersion: '5.0.0', layoutMode: 'desktop', capabilities: { hasSettingsBridge: true } },
     theme: {
       getMode: () => 'dark',
       getTokens: () => ({}),
@@ -168,12 +168,15 @@ test('createSafeStyleElement fails closed when host createStyleElementSafe rejec
 
   // Real Extenra v3.9.5 createTestHost probe
   const extenraRoot = resolveExtenraRoot();
+  if (!extenraRoot && process.env.CI === 'true') {
+    assert.fail('Extenra sibling repository is required in CI (fail-closed)');
+  }
   if (extenraRoot) {
     const { createTestHost } = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '3.9.5',
+      hostVersion: '5.0.0',
       initialSettings: {
         'ko-thought-translator': {
           status: 'ok',
@@ -315,7 +318,7 @@ test('abortAllPending(customReason) never leaks cancellations to lastError or po
     const v3Ctx = {
       apiVersion: 3,
       meta: { pluginId: 'ko-thought-translator', displayName: 'ko-thought-translator', version: '3.10.4', trustLevel: 'trusted' },
-      env: { surface: 'desktop', hostVersion: '3.9.5', layoutMode: 'desktop', capabilities: { hasSettingsBridge: true } },
+      env: { surface: 'desktop', hostVersion: '5.0.0', layoutMode: 'desktop', capabilities: { hasSettingsBridge: true } },
       theme: { getMode: () => 'dark', getTokens: () => ({}), getTokenCss: () => '', onDidChange: () => () => {} },
       ui: {
         registerStatusItem: () => ({ id: 'ko-translator', update() {}, dispose() {} }),
@@ -630,7 +633,10 @@ test('build-userscript blocks loopback/private/single-label updateBaseUrl and no
     assert.equal(builtArgs.normalizedUpdateBaseUrl, normalized);
 
     const extenraRoot = resolveExtenraRoot();
-    if (extenraRoot) {
+    if (!extenraRoot && process.env.CI === 'true') {
+    assert.fail('Extenra sibling repository is required in CI (fail-closed)');
+  }
+  if (extenraRoot) {
       const built = buildUserscript({ outDir: tmpDir, updateBaseUrl: upperUrl });
       assert.equal(built.ok, true);
       assert.equal(built.verification.ok, true);
@@ -664,6 +670,9 @@ test('storage-port accounts for JSON double-escaping and preserves >= SETTINGS_R
 
   // 2. Real Extenra v3.9.5 storage-v3 64KB bucket E2E: remainingBytes >= SETTINGS_RESERVE_BYTES (16384)
   const extenraRoot = resolveExtenraRoot();
+  if (!extenraRoot && process.env.CI === 'true') {
+    assert.fail('Extenra sibling repository is required in CI (fail-closed)');
+  }
   if (extenraRoot) {
     const { createStorageV3 } = require(path.join(extenraRoot, 'src', 'runtime', 'renderer', 'storage-v3.js'));
     let persistedRaw = null;

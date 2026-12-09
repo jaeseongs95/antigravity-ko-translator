@@ -12,7 +12,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const lockfile = require('proper-lockfile');
 
 const { resolveHostPaths, PLUGIN_ID } = require('./paths');
 const {
@@ -121,39 +120,41 @@ function acquireExclusiveLock(lockPath, staleMs = 15000, { maxRetries = 4, retry
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       ensureSafeSettingsDirSync(path.dirname(lockPath), 'lockDir');
-      // Reject symlink/junction lockPath directly via lstat (no existsSync precheck to avoid dangling-symlink bypass).
+      // Reject symlink/junction lockPath or sentinel target directly via lstat (no existsSync precheck to avoid dangling-symlink bypass).
+      const sentinelStat = lstatNoFollow(`${lockPath}.target`);
+      if (sentinelStat && (sentinelStat.isSymbolicLink() || sentinelStat.isDirectory())) {
+        return null;
+      }
       const lockStat = lstatNoFollow(lockPath);
       if (lockStat) {
         if (lockStat.isSymbolicLink()) {
           return null;
         }
-        // NB1: Guard against legacy regular-file locks colliding with proper-lockfile's directory lock (ENOTDIR/EEXIST).
-        if (lockStat.isFile()) {
-          if (Date.now() - lockStat.mtimeMs <= effectiveStaleMs) {
-            if (attempt + 1 < attempts) {
-              syncSleepMs(retryDelayMs * (attempt + 1));
-              continue;
-            }
-            return null;
+        const isStale = Date.now() - lockStat.mtimeMs > effectiveStaleMs;
+        if (!isStale) {
+          if (attempt + 1 < attempts) {
+            syncSleepMs(retryDelayMs * (attempt + 1));
+            continue;
           }
-          fs.unlinkSync(lockPath);
-        }
-      }
-      const sentinelPath = `${lockPath}.target`;
-      const sentinelStat = lstatNoFollow(sentinelPath);
-      if (sentinelStat) {
-        if (sentinelStat.isSymbolicLink() || !sentinelStat.isFile()) {
           return null;
         }
-      } else {
-        fs.writeFileSync(sentinelPath, '', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+        if (lockStat.isFile()) {
+          fs.unlinkSync(lockPath);
+        } else if (lockStat.isDirectory()) {
+          fs.rmSync(lockPath, { recursive: true, force: false });
+        } else {
+          return null;
+        }
       }
-      const release = lockfile.lockSync(sentinelPath, {
-        lockfilePath: lockPath,
-        stale: effectiveStaleMs,
-        realpath: false,
-      });
+      // Atomic directory creation (POSIX & Windows NTFS) — fails with EEXIST if another process raced us.
+      fs.mkdirSync(lockPath, { mode: 0o700 });
       const token = crypto.randomBytes(12).toString('hex');
+      const release = () => {
+        const st = lstatNoFollow(lockPath);
+        if (st && !st.isSymbolicLink() && st.isDirectory()) {
+          fs.rmSync(lockPath, { recursive: true, force: false });
+        }
+      };
       activeLockReleases.set(token, { lockPath, release });
       return token;
     } catch (_err) {
@@ -446,7 +447,7 @@ function sanitizeSingleCustomProvider(item, seen) {
     allowRemoteHttps: item.allowRemoteHttps === true,
   });
   if (seen.has(spec.id)) {
-    throw new Error(`DUPLICATE_CUSTOM_PROVIDER_ID:${spec.id}`);
+    throw new Error('DUPLICATE_CUSTOM_PROVIDER_ID');
   }
   seen.add(spec.id);
   return {
@@ -511,10 +512,14 @@ function isPluginEnabled(configJsonPath, pluginId = PLUGIN_ID) {
     const { resolved, stat } = inspectSafeSettingsPath(target, 'config');
     if (!stat) return true;
     if (!stat.isFile()) return false;
-    const cfg = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+    const cfg = parseSafeJson(fs.readFileSync(resolved, 'utf8'));
     if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return false;
-    const entry = cfg.plugins && cfg.plugins[effectivePluginId];
-    if (entry && entry.enabled === false) return false;
+    const plugins = Object.prototype.hasOwnProperty.call(cfg, 'plugins') ? cfg.plugins : null;
+    const entry =
+      plugins && typeof plugins === 'object' && !Array.isArray(plugins) && Object.prototype.hasOwnProperty.call(plugins, effectivePluginId)
+        ? plugins[effectivePluginId]
+        : null;
+    if (entry && typeof entry === 'object' && Object.prototype.hasOwnProperty.call(entry, 'enabled') && entry.enabled === false) return false;
     return true;
   } catch (_err) {
     // Fail-closed when an existing config.json is corrupted or traversed via symlink/junction.
@@ -554,7 +559,7 @@ function readTranslatorSettings(pathOverrides = null, { strict = false } = {}) {
     if (strict) {
       assertNoForbiddenSecretFields(parsed, 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS');
       if (parsed.provider !== undefined && (typeof parsed.provider !== 'string' || !parsed.provider.trim())) {
-        throw new Error(`INVALID_PROVIDER_ID:${String(parsed.provider)}`);
+        throw new Error('INVALID_PROVIDER_ID');
       }
       for (const boolKey of ['enabled', 'translateThinking', 'showThinking', 'translateStaticUi']) {
         if (parsed[boolKey] !== undefined && typeof parsed[boolKey] !== 'boolean') {
@@ -609,7 +614,7 @@ function saveTranslatorSettings(patch, pathOverrides = null, { allowCorruptedRec
     throw new Error(`UNSUPPORTED_SETTINGS_SCHEMA_VERSION:${patch.schemaVersion}`);
   }
   if (patch.provider !== undefined && (typeof patch.provider !== 'string' || !patch.provider.trim())) {
-    throw new Error(`INVALID_PROVIDER_ID:${String(patch.provider)}`);
+    throw new Error('INVALID_PROVIDER_ID');
   }
   const p = { ...resolveHostPaths(process.env), ...(pathOverrides || {}) };
   inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');

@@ -1,5 +1,7 @@
 'use strict';
 
+const { CLOUD_API_PROTOCOL, hasOwn } = require('../../core/enums');
+
 /**
  * External Cloud LLM Translation Adapter (OpenAI · Anthropic Claude · Google Gemini · OpenAI-Compatible)
  *
@@ -74,7 +76,7 @@ function resolveGeminiThinkingBudget(validated) {
 
 function needsThinkingTokenHeadroom(validated) {
   if (!validated) return false;
-  if (validated.protocol === 'anthropic' || validated.protocol === 'gemini') return true;
+  if (validated.protocol === CLOUD_API_PROTOCOL.ANTHROPIC || validated.protocol === CLOUD_API_PROTOCOL.GEMINI) return true;
   return validated.protocol === 'openai' && !supportsOpenAiZeroTemperature(validated);
 }
 
@@ -174,7 +176,7 @@ const FIRST_PARTY_SECRET_ALLOWED_HOSTS = Object.freeze({
  */
 function getAllowedHostsForCloudSecretKey(secretKey) {
   const key = typeof secretKey === 'string' ? secretKey.trim() : '';
-  if (!key || !Object.hasOwn(FIRST_PARTY_SECRET_ALLOWED_HOSTS, key)) {
+  if (!key || !hasOwn(FIRST_PARTY_SECRET_ALLOWED_HOSTS, key)) {
     return null;
   }
   return FIRST_PARTY_SECRET_ALLOWED_HOSTS[key];
@@ -206,7 +208,7 @@ const DEFAULT_CLOUD_API_CONFIG = Object.freeze({
 function resolveKnownCloudPresetId(rawPreset) {
   if (typeof rawPreset !== 'string') return null;
   const key = rawPreset.trim().toLowerCase();
-  if (Object.hasOwn(PRESET_ALIAS_MAP, key)) {
+  if (hasOwn(PRESET_ALIAS_MAP, key)) {
     return PRESET_ALIAS_MAP[key];
   }
   return null;
@@ -274,11 +276,11 @@ function validateCloudApiConfig(rawCfg = {}, { requireModel = false } = {}) {
 
 function buildCloudApiUrl(validated) {
   const cleanBase = stripTrailingSlashes(validated.baseUrl);
-  if (validated.protocol === 'anthropic') {
+  if (validated.protocol === CLOUD_API_PROTOCOL.ANTHROPIC) {
     if (/\/v1\/messages$/i.test(cleanBase)) return cleanBase;
     return `${cleanBase.replace(/\/v1$/i, '')}/v1/messages`;
   }
-  if (validated.protocol === 'gemini') {
+  if (validated.protocol === CLOUD_API_PROTOCOL.GEMINI) {
     if (/:generateContent$/i.test(cleanBase)) return cleanBase;
     const stripped = cleanBase.replace(/\/v1beta\/models\/[^/]+$/i, '').replace(/\/v1beta$/i, '');
     return `${stripped}/v1beta/models/${encodeURIComponent(validated.model)}:generateContent`;
@@ -304,16 +306,19 @@ function buildCloudApiRequest(
     throw new Error('ERR_CLOUD_API_MODEL_REQUIRED');
   }
   const url = buildCloudApiUrl(validated);
-  const headers = { 'Content-Type': 'application/json' };
-  const secretHeaders = {
-    [validated.headerName]: validated.headerPrefix
-      ? { secretKey: validated.secretKey, prefix: validated.headerPrefix }
-      : { secretKey: validated.secretKey },
-  };
+  const headers = Object.create(null);
+  headers['Content-Type'] = 'application/json';
+  const secretDesc = Object.create(null);
+  secretDesc.secretKey = validated.secretKey;
+  if (validated.headerPrefix) {
+    secretDesc.prefix = validated.headerPrefix;
+  }
+  const secretHeaders = Object.create(null);
+  secretHeaders[validated.headerName] = secretDesc;
   const effectiveSystemPrompt = typeof systemPrompt === 'string' && systemPrompt ? systemPrompt : LLM_SYSTEM_PROMPT;
 
   let bodyObj;
-  if (validated.protocol === 'anthropic') {
+  if (validated.protocol === CLOUD_API_PROTOCOL.ANTHROPIC) {
     headers['anthropic-version'] = '2023-06-01';
     // Anthropic frontier Claude models (Opus 4.7+, Sonnet 5+, Haiku 5+) reject `temperature` with HTTP 400,
     // and `temperature` is optional on all legacy Claude models as well.
@@ -323,7 +328,7 @@ function buildCloudApiRequest(
       system: effectiveSystemPrompt,
       messages: [{ role: 'user', content: userPrompt }],
     };
-  } else if (validated.protocol === 'gemini') {
+  } else if (validated.protocol === CLOUD_API_PROTOCOL.GEMINI) {
     const generationConfig = {
       maxOutputTokens: maxTokens,
     };
@@ -379,13 +384,13 @@ function buildCloudApiRequest(
     }
   }
 
-  return {
-    url,
-    method: 'POST',
-    headers,
-    secretHeaders,
-    body: JSON.stringify(bodyObj),
-  };
+  const req = Object.create(null);
+  req.url = url;
+  req.method = 'POST';
+  req.headers = headers;
+  req.secretHeaders = secretHeaders;
+  req.body = JSON.stringify(bodyObj);
+  return req;
 }
 
 function extractCloudApiResponseText(protocol, data) {
@@ -502,7 +507,7 @@ function normalizeCloudProviderErrorCode(rawCode) {
   if (!trimmed) return '';
   if (CLOUD_API_PROVIDER_CODE_SET.has(trimmed)) return trimmed;
   const lower = trimmed.toLowerCase();
-  if (Object.hasOwn(CLOUD_API_PROVIDER_ERROR_CODE_MAP, lower)) {
+  if (hasOwn(CLOUD_API_PROVIDER_ERROR_CODE_MAP, lower)) {
     return CLOUD_API_PROVIDER_ERROR_CODE_MAP[lower];
   }
   return '';
@@ -563,7 +568,7 @@ const PROVIDER_HTTP_ERROR_TEMPLATES = Object.freeze({
 });
 
 function formatHttpStatusCloudError(status, providerCode) {
-  if (Object.hasOwn(PROVIDER_HTTP_ERROR_TEMPLATES, providerCode)) {
+  if (hasOwn(PROVIDER_HTTP_ERROR_TEMPLATES, providerCode)) {
     return PROVIDER_HTTP_ERROR_TEMPLATES[providerCode](status);
   }
   if (status === 401 || status === 403 || providerCode === 'ERR_CLOUD_API_AUTH_FAILED' || providerCode === 'ERR_CLOUD_API_PERMISSION_DENIED') {
@@ -605,7 +610,7 @@ function formatCloudApiError(errOrStatus, detail = '') {
   const sanitized = sanitizeErrorLocal(errOrStatus, { fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED' });
   const mappedProvider = normalizeCloudProviderErrorCode(sanitized.code);
   const effectiveCode = mappedProvider || sanitized.code;
-  if (Object.hasOwn(CLOUD_API_KOREAN_ERROR_MESSAGES, effectiveCode)) {
+  if (hasOwn(CLOUD_API_KOREAN_ERROR_MESSAGES, effectiveCode)) {
     return CLOUD_API_KOREAN_ERROR_MESSAGES[effectiveCode];
   }
   if (sanitized.httpStatus !== null) {
@@ -616,11 +621,11 @@ function formatCloudApiError(errOrStatus, detail = '') {
 
 function buildCloudModelsUrl(validated) {
   const cleanBase = stripTrailingSlashes(validated.baseUrl);
-  if (validated.protocol === 'anthropic') {
+  if (validated.protocol === CLOUD_API_PROTOCOL.ANTHROPIC) {
     const stripped = cleanBase.replace(/\/v1\/messages$/i, '').replace(/\/v1$/i, '');
     return `${stripped}/v1/models?limit=100&lifecycle[]=active`;
   }
-  if (validated.protocol === 'gemini') {
+  if (validated.protocol === CLOUD_API_PROTOCOL.GEMINI) {
     const stripped = cleanBase
       .replace(/\/v1beta\/models\/[^/]+(?::[A-Za-z]+)?$/i, '')
       .replace(/\/v1beta\/models$/i, '')
@@ -773,7 +778,7 @@ async function buildCloudModelsHttpErrorResult(res) {
 
 function buildCloudModelsRequestHeaders(validated) {
   const headers = { Accept: 'application/json' };
-  if (validated.protocol === 'anthropic') {
+  if (validated.protocol === CLOUD_API_PROTOCOL.ANTHROPIC) {
     headers['anthropic-version'] = '2023-06-01';
   }
   const secretHeaders = {
@@ -966,7 +971,7 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined } =
 /**
  * Creates the Extenra `ctx.secrets`-backed Cloud API translation adapter supporting OpenAI, Anthropic, Gemini, and OpenAI-compatible endpoints.
  *
- * @param {{ cloudApiConfigPort: { getCloudApiConfig: () => Record<string, unknown> }, fetchFn?: Function | null, maxConcurrency?: number, maxBatchItems?: number, maxBatchChars?: number, batchWindowMs?: number, setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout, hostRedactFn?: ((text: string) => string) | null }} [options]
+ * @param {{ cloudApiConfigPort: { getCloudApiConfig: () => Record<string, unknown> }, fetchFn?: Function | null, maxConcurrency?: number, maxBatchItems?: number, maxBatchChars?: number, batchWindowMs?: number, setTimer?: typeof setTimeout, clearTimer?: typeof clearTimeout }} [options]
  * @returns {import('../../core/provider-registry').TranslationProvider}
  */
 function createFormattedCloudOutcomeError(outcome) {
@@ -986,7 +991,6 @@ function createCloudApiAdapter({
   batchWindowMs = 25,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
-  hostRedactFn = null,
 } = {}) {
   if (!cloudApiConfigPort || typeof cloudApiConfigPort.getCloudApiConfig !== 'function') {
     throw new TypeError('cloudApiConfigPort implementing getCloudApiConfig() is required');

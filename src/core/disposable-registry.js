@@ -1,5 +1,7 @@
 'use strict';
 
+const { hasOwn } = require('./enums');
+
 /**
  * @typedef {object} DisposableRegistry
  * @property {(fn: Function) => Function} register
@@ -87,7 +89,7 @@ function createDisposableRegistry() {
       }
     } catch (_err) {
       try {
-        if (hadOwn && origDesc && Object.hasOwn(origDesc, 'value')) {
+        if (hadOwn && origDesc && hasOwn(origDesc, 'value')) {
           target[key] = origDesc.value;
         }
       } catch (_inner) {}
@@ -98,7 +100,7 @@ function createDisposableRegistry() {
     if (!target || (typeof target !== 'object' && typeof target !== 'function')) {
       return () => {};
     }
-    const hadOwn = Object.hasOwn(target, key);
+    const hadOwn = hasOwn(target, key);
     const origDesc = hadOwn ? Object.getOwnPropertyDescriptor(target, key) : undefined;
     Object.defineProperty(target, key, {
       configurable: true,
@@ -121,7 +123,7 @@ function createDisposableRegistry() {
     if (!target || (typeof target !== 'object' && typeof target !== 'function') || !descriptor) {
       return () => {};
     }
-    const hadOwn = Object.hasOwn(target, key);
+    const hadOwn = hasOwn(target, key);
     const origDesc = hadOwn ? Object.getOwnPropertyDescriptor(target, key) : undefined;
     Object.defineProperty(target, key, {
       configurable: true,
@@ -145,7 +147,7 @@ function createDisposableRegistry() {
     if (typeof prevFn !== 'function' || typeof createWrapper !== 'function') {
       return () => {};
     }
-    const hadOwn = Object.hasOwn(target, methodName);
+    const hadOwn = hasOwn(target, methodName);
     const origDesc = hadOwn ? Object.getOwnPropertyDescriptor(target, methodName) : undefined;
     let active = true;
     const customFn = createWrapper(prevFn);
@@ -191,12 +193,12 @@ function createDisposableRegistry() {
       return () => {};
     }
     const baseDesc = findDescriptorInChain(target, propName);
-    const hadOwn = Object.hasOwn(target, propName);
+    const hadOwn = hasOwn(target, propName);
     const origOwnDesc = hadOwn ? Object.getOwnPropertyDescriptor(target, propName) : undefined;
     const origGet = baseDesc && typeof baseDesc.get === 'function' ? baseDesc.get : undefined;
     const origSet = baseDesc && typeof baseDesc.set === 'function' ? baseDesc.set : undefined;
     let fallbackVal =
-      baseDesc && Object.hasOwn(baseDesc, 'value') ? baseDesc.value : undefined;
+      baseDesc && hasOwn(baseDesc, 'value') ? baseDesc.value : undefined;
     let active = true;
 
     const nextDesc = {
@@ -244,7 +246,7 @@ function createDisposableRegistry() {
     if (typeof OrigCtor !== 'function' || typeof createTrap !== 'function') {
       return () => {};
     }
-    const hadOwn = Object.hasOwn(target, ctorName);
+    const hadOwn = hasOwn(target, ctorName);
     const origDesc = hadOwn ? Object.getOwnPropertyDescriptor(target, ctorName) : undefined;
     let active = true;
     const trapSpec = createTrap(OrigCtor);

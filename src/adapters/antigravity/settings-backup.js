@@ -91,7 +91,7 @@ function validateImportedLlmConfig(rawLlm) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
   }
-  assertNoForbiddenSecretKeys(src, 'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG');
+  assertNoForbiddenSecretKeysDeep(src, 'FORBIDDEN_SECRET_FIELD_IN_LLM_CONFIG');
   const allowRemoteHttps = src.allowRemoteHttps === true;
   if (src.allowRemoteHttps !== undefined && typeof src.allowRemoteHttps !== 'boolean') {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
@@ -142,7 +142,7 @@ function validateImportedCloudApiConfig(rawCloud) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_CLOUD_CONFIG');
   }
-  assertNoForbiddenSecretKeys(src, 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG');
+  assertNoForbiddenSecretKeysDeep(src, 'FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG');
   if (src.preset !== undefined) {
     if (typeof src.preset !== 'string' || !resolveKnownCloudPresetId(src.preset)) {
       throw new Error('ERR_SETTINGS_IMPORT_INVALID_CLOUD_CONFIG');
@@ -179,6 +179,7 @@ function validateSingleImportedCustomProvider(item, seenIds) {
     if (findForbiddenSecretHeaderKey(item.headers)) {
       throw new Error('FORBIDDEN_SECRET_HEADER_IN_HOST_SETTINGS');
     }
+    assertNoForbiddenSecretKeysDeep(item, 'FORBIDDEN_SECRET_FIELD_IN_CUSTOM_PROVIDER');
     const rawEp = item.endpointUrl !== undefined ? item.endpointUrl : item.url;
     if (hasForbiddenSecretUrlParam(String(rawEp || ''))) {
       throw new Error('FORBIDDEN_SECRET_QUERY_IN_HOST_SETTINGS');
@@ -186,7 +187,7 @@ function validateSingleImportedCustomProvider(item, seenIds) {
   }
   const spec = validateCustomProviderSpec(item);
   if (seenIds.has(spec.id)) {
-    throw new Error(`DUPLICATE_CUSTOM_PROVIDER_ID:${spec.id}`);
+    throw new Error('DUPLICATE_CUSTOM_PROVIDER_ID');
   }
   seenIds.add(spec.id);
   return spec;
@@ -380,12 +381,13 @@ function parseAndValidateImportedSettingsJson(rawText) {
   const llmConfig = validateImportedLlmConfig(parsed.llmConfig);
   const cloudApiConfig = validateImportedCloudApiConfig(parsed.cloudApiConfig);
   const customProviders = validateImportedCustomProviders(parsed.customProviders);
+  assertNoForbiddenSecretKeysDeep(parsed, 'FORBIDDEN_SECRET_FIELD_IN_SETTINGS');
 
   const rawProvider = typeof parsed.provider === 'string' ? parsed.provider.trim() : '';
   const canonicalProvider = normalizeProviderId(rawProvider, PROVIDER_ALIAS_MAP);
   const customIdSet = new Set(customProviders.map((cp) => cp.id));
   if (!canonicalProvider || (!BUILTIN_PROVIDER_SET.has(canonicalProvider) && !customIdSet.has(canonicalProvider))) {
-    throw new Error(`INVALID_PROVIDER_ID:${rawProvider || 'empty'}`);
+    throw new Error('INVALID_PROVIDER_ID');
   }
 
   return {
