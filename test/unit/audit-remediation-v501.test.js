@@ -260,10 +260,11 @@ test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyB
     });
 
     // Plant nested symlink inside src/core/ — packRelease MUST reject fail-closed (kills M4b)
-    const externalTarget = path.join(tmpRoot, 'outside-secret.txt');
-    fs.writeFileSync(externalTarget, 'secret', 'utf8');
-    const nestedLink = path.join(tmpRoot, 'src', 'core', 'nested-escape-link.js');
-    fs.symlinkSync(externalTarget, nestedLink);
+    const externalDir = path.join(tmpRoot, 'outside-secret-dir');
+    fs.mkdirSync(externalDir, { recursive: true });
+    fs.writeFileSync(path.join(externalDir, 'secret.js'), 'module.exports = 1;', 'utf8');
+    const nestedLink = path.join(tmpRoot, 'src', 'core', 'nested-escape-link');
+    fs.symlinkSync(externalDir, nestedLink, process.platform === 'win32' ? 'junction' : 'dir');
 
     assert.throws(
       () => packRelease({ repoRoot: tmpRoot, outDir: path.join(tmpRoot, 'release2'), verifyBundle: false, includeUserscript: false }),
