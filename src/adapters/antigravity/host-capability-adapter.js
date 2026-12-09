@@ -1,6 +1,16 @@
 'use strict';
 
-const { defineNullDataProperty, SNAPSHOT_STATUS, SECRETS_PERSISTENCE_MODE, HOST_SURFACE, UI_THEME } = require('../../core/enums');
+const {
+  defineNullDataProperty,
+  DEFAULT_PROVIDER_ID,
+  LOCAL_LLM_FORMAT,
+  SNAPSHOT_STATUS,
+  SECRETS_PERSISTENCE_MODE,
+  HOST_SURFACE,
+  UI_THEME,
+  UI_LAYOUT,
+  DIAGNOSTIC_CATEGORY,
+} = require('../../core/enums');
 
 /**
  * Antigravity Host Capability Adapter (Pure `AddonContextV3` — Extenra v5.0.0+ / AddonManifest.v3).
@@ -34,6 +44,7 @@ const {
   findForbiddenSecretKey,
   findForbiddenSecretKeyDeep,
   isAllowedDiagnosticCode,
+  sanitizeDiagnosticObject,
   sanitizeErrorLocal,
 } = require('../../core/secret-redactor');
 const {
@@ -119,7 +130,7 @@ function buildDefaultSettings() {
     translateThinking: true,
     showThinking: true,
     translateStaticUi: true,
-    provider: 'google-translate',
+    provider: DEFAULT_PROVIDER_ID,
     llmConfig: { ...DEFAULT_LLM_CONFIG },
     cloudApiConfig: { ...DEFAULT_CLOUD_API_CONFIG },
     customProviders: [],
@@ -138,15 +149,15 @@ function resolveStrictLlmApiFormat(rawFormat, fallbackFormat) {
   if (rawFormat === undefined) {
     return {
       ok: true,
-      value: fallbackFormat === 'openai' || fallbackFormat === 'openai-compat' ? 'openai' : 'ollama',
+      value: fallbackFormat === LOCAL_LLM_FORMAT.OPENAI || fallbackFormat === 'openai-compat' ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA,
     };
   }
   if (typeof rawFormat !== 'string') {
     return { ok: false, reason: 'INVALID_API_FORMAT' };
   }
   const fmt = rawFormat.trim().toLowerCase();
-  if (fmt === 'openai' || fmt === 'openai-compat') return { ok: true, value: 'openai' };
-  if (fmt === 'ollama') return { ok: true, value: 'ollama' };
+  if (fmt === LOCAL_LLM_FORMAT.OPENAI || fmt === 'openai-compat') return { ok: true, value: LOCAL_LLM_FORMAT.OPENAI };
+  if (fmt === LOCAL_LLM_FORMAT.OLLAMA) return { ok: true, value: LOCAL_LLM_FORMAT.OLLAMA };
   return { ok: false, reason: 'INVALID_API_FORMAT' };
 }
 
@@ -423,7 +434,7 @@ function buildSettingsWriteBase(base) {
     translateThinking: base.translateThinking !== false,
     showThinking: base.showThinking !== false,
     translateStaticUi: base.translateStaticUi !== false,
-    provider: typeof base.provider === 'string' && base.provider.trim() ? base.provider.trim() : 'google-translate',
+    provider: typeof base.provider === 'string' && base.provider.trim() ? base.provider.trim() : DEFAULT_PROVIDER_ID,
     llmConfig: {
       baseUrl: baseLlm.baseUrl,
       model: baseLlm.model,
@@ -593,7 +604,7 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
     }
     const candidateApiFormat = srcLlm.apiFormat !== undefined ? srcLlm.apiFormat : next.llmConfig.apiFormat;
     const apiFormat =
-      candidateApiFormat === 'openai' || candidateApiFormat === 'openai-compat' ? 'openai' : 'ollama';
+      candidateApiFormat === LOCAL_LLM_FORMAT.OPENAI || candidateApiFormat === 'openai-compat' ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA;
     const rawTimeout = Number(srcLlm.timeoutMs !== undefined ? srcLlm.timeoutMs : next.llmConfig.timeoutMs);
     const timeoutMs =
       Number.isFinite(rawTimeout) && rawTimeout >= 1000 && rawTimeout <= 120000
@@ -967,14 +978,7 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
         const netErr = new Error(errCode);
         netErr.code = errCode;
         if (diagCode) {
-          netErr.diagnostic = Object.freeze({
-            code: diagCode,
-            reason: diagCode,
-            category: typeof res.diagnostic.category === 'string' && res.diagnostic.category ? res.diagnostic.category : 'network',
-            httpStatus: typeof res.diagnostic.httpStatus === 'number' ? res.diagnostic.httpStatus : null,
-            retryable: Boolean(res.diagnostic.retryable),
-            safeSummary: typeof res.diagnostic.safeSummary === 'string' ? res.diagnostic.safeSummary : '',
-          });
+          netErr.diagnostic = sanitizeDiagnosticObject(res.diagnostic, DIAGNOSTIC_CATEGORY.NETWORK);
         }
         throw netErr;
       }
@@ -1336,7 +1340,7 @@ function createThemeFacade(v3Ctx) {
   if (!t || typeof t.getMode !== 'function') {
     return Object.freeze({
       available: false,
-      getMode: () => 'dark',
+      getMode: () => UI_THEME.DARK,
       getTokens: () => Object.freeze({}),
       getTokenCss: () => '',
       onDidChange: () => () => {},
@@ -1348,7 +1352,7 @@ function createThemeFacade(v3Ctx) {
       try {
         return t.getMode() === UI_THEME.LIGHT ? UI_THEME.LIGHT : UI_THEME.DARK;
       } catch (_err) {
-        return 'dark';
+        return UI_THEME.DARK;
       }
     },
     getTokens: () => {
@@ -1375,7 +1379,7 @@ function createThemeFacade(v3Ctx) {
       }
       try {
         const unsub = t.onDidChange((snap) => {
-          const mode = snap && snap.mode === 'light' ? 'light' : 'dark';
+          const mode = snap && snap.mode === UI_THEME.LIGHT ? UI_THEME.LIGHT : UI_THEME.DARK;
           const tokens = snap && snap.tokens && typeof snap.tokens === 'object' ? Object.freeze({ ...snap.tokens }) : Object.freeze({});
           cb({ mode, tokens });
         });
@@ -1438,18 +1442,11 @@ function createUiFeedbackFacade(v3Ctx) {
 }
 
 function normalizeHostSanitizedError(res, err, opts) {
-  if (!res || typeof res !== 'object' || !isAllowedDiagnosticCode(res.code)) {
+  const sanitized = sanitizeDiagnosticObject(res, DIAGNOSTIC_CATEGORY.INTERNAL);
+  if (!sanitized) {
     return sanitizeErrorLocal(err, opts);
   }
-  const code = res.code;
-  return Object.freeze({
-    code,
-    reason: code,
-    category: typeof res.category === 'string' && res.category ? res.category : 'internal',
-    httpStatus: typeof res.httpStatus === 'number' ? res.httpStatus : null,
-    retryable: Boolean(res.retryable),
-    safeSummary: typeof res.safeSummary === 'string' ? res.safeSummary : '',
-  });
+  return sanitized;
 }
 
 function runHostRedactText(sec, hasRedactText, text) {
@@ -1475,7 +1472,9 @@ function runHostSanitizeError(sec, hasSanitizeError, err, opts) {
     const normalized = normalizeHostSanitizedError(sec.sanitizeError(err, opts), err, opts);
     if (!isFallbackDiagnosticCode(normalized.code, expectedFallback)) return normalized;
     const local = sanitizeErrorLocal(err, opts);
-    return !isFallbackDiagnosticCode(local.code, expectedFallback) ? local : normalized;
+    if (!isFallbackDiagnosticCode(local.code, expectedFallback)) return local;
+    if (normalized.code === 'ERR_UNKNOWN' && expectedFallback !== 'ERR_UNKNOWN') return local;
+    return normalized;
   } catch (_err) {
     return sanitizeErrorLocal(err, opts);
   }
@@ -1624,10 +1623,10 @@ function createClipboardFacade(v3Ctx) {
 
 function readHostLayoutMode(v3Ctx) {
   try {
-    const mode = v3Ctx && v3Ctx.env && typeof v3Ctx.env.layoutMode === 'string' ? v3Ctx.env.layoutMode : 'desktop';
-    return mode === 'mobile' || mode === 'compact' ? mode : 'desktop';
+    const mode = v3Ctx && v3Ctx.env && typeof v3Ctx.env.layoutMode === 'string' ? v3Ctx.env.layoutMode : UI_LAYOUT.DESKTOP;
+    return mode === UI_LAYOUT.MOBILE || mode === UI_LAYOUT.COMPACT ? mode : UI_LAYOUT.DESKTOP;
   } catch (_err) {
-    return 'desktop';
+    return UI_LAYOUT.DESKTOP;
   }
 }
 
@@ -1717,7 +1716,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     v3Ctx.env && typeof v3Ctx.env.hostVersion === 'string' ? v3Ctx.env.hostVersion : null;
   const hostStorage = v3Ctx.storage && typeof v3Ctx.storage === 'object' ? v3Ctx.storage : null;
   const surface =
-    v3Ctx.env && typeof v3Ctx.env.surface === 'string' ? v3Ctx.env.surface : 'desktop';
+    v3Ctx.env && typeof v3Ctx.env.surface === 'string' ? v3Ctx.env.surface : HOST_SURFACE.DESKTOP;
 
   function wrapStrictHostSave(getSettingsFn, saveFn) {
     return async function strictSaveSettings(nextData) {

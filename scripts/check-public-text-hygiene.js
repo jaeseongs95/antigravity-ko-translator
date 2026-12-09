@@ -16,6 +16,7 @@ if (require.main === module) assertCliMainNodeVersion('[hygiene-check]');
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { parseArgs } = require('node:util');
 const { execFileSync } = require('node:child_process');
 const { lstatNoFollow, readRegularFileNoSymlink } = require('./fs-safety');
 
@@ -25,6 +26,13 @@ const SAFE_COMMIT_SHA_RE = /^[0-9a-f]{40}$/i;
 const ZERO_COMMIT_SHA_RE = /^0{40}$/;
 const GENERIC_BARE_STEMS = new Set(['index', 'build', 'cli', 'paths', 'antigravity']);
 const PUBLIC_ASSET_JS_NAMES = new Set(['ko-thought-translator.user.js', 'ko-thought-translator.meta.js']);
+const HYGIENE_TEXT_KIND = Object.freeze({
+  RELEASE_NOTE: 'release-note',
+  PR: 'pr',
+  COMMIT: 'commit',
+  DOC: 'doc',
+});
+const ALLOWED_HYGIENE_KINDS = new Set(Object.values(HYGIENE_TEXT_KIND));
 
 const FIXED_GIT_CANDIDATES =
   process.platform === 'win32'
@@ -85,8 +93,8 @@ function buildInternalModuleRegex(repoRoot = REPO_ROOT) {
 
 const COMMON_HYGIENE_RULES = Object.freeze([
   { id: 'control-char', re: /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g },
-  { id: 'internal-audit-id', re: /\b(?:[IDTS]-\d{4}|i\d{4}|SEC-\d+|W\d+-\d+|Rev\d+-F\d+|TC-SEC-\d+|KO-BUG-\d+|KOTRANS-[A-Z]\d+)\b/gi },
-  { id: 'internal-wave-ref', re: /\bWave\s+\d+\b|\bRule\s+[67]\b|\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]/gi },
+  { id: 'internal-audit-id', re: /\b(?:[IDTS]\s*-\s*\d{4}|i\d{4}|SEC\s*-\s*\d+|W\d+\s*-\s*\d+|Rev\d+\s*-\s*F\d+|TC-SEC-\d+|KO-BUG-\d+|KOTRANS-[A-Z]\d+)\b/gi },
+  { id: 'internal-wave-ref', re: /\bWave\s+\d+\b|\bRule\s+[67]\b|\bR\d+\s+(?:(?:audit|review|round|pass|fail|fix|remediation|gate|verify|verification|check|finding|findings|defect|defects|wave)\b|(?:감사|검수|라운드|통과|실패))|\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]/gi },
   { id: 'scanner-suppression', re: new RegExp('\\b(?:' + 'NO' + 'SONAR|eslint-' + 'disable|@SuppressWarnings|S(?:1523|1529|1848|2871|3358|3776|4036|5852|6544|7773|8786|9383))\\b', 'gi') },
   { id: 'local-or-internal-infra', re: /[a-zA-Z]:\\(?:gemini|Users)\\|\b(?:sonar|ledger-mcp)\.[a-z0-9-]+\.[a-z]{2,}\b/gi },
   { id: 'exploit-or-bypass-syntax', re: /\b(?:ReDoS|XSS|SSRF|TOCTOU|PoC|vm\.Script)\b|raw\s+@\s*userinfo|non-canonical\s+slash|dangling\s+symlink|64:ff9b:1|169\.254\.169\.254|localhost\.localdomain|data-agy-orig-attr|cloud_api_key_|Blocking\s+Remediation|Security\s*\(D\s*[→>-]/gi },
@@ -118,18 +126,6 @@ function getInternalDisclosureRules() {
   return cachedInternalDisclosureRules;
 }
 
-const STRICT_RELEASE_MIN_VERSION = Object.freeze([3, 10, 1]);
-
-function isVersionAtLeast(fileName, minTuple = STRICT_RELEASE_MIN_VERSION) {
-  const m = /^RELEASE_NOTES_v(\d+)\.(\d+)\.(\d+)\.md$/.exec(fileName);
-  if (!m) return true;
-  const ver = [Number(m[1]), Number(m[2]), Number(m[3])];
-  for (let i = 0; i < 3; i += 1) {
-    if (ver[i] !== minTuple[i]) return ver[i] > minTuple[i];
-  }
-  return true;
-}
-
 const RELEASE_NOTE_ONLY_RULES = Object.freeze([
   { id: 'internal-scanner-brand', re: /\bSonar(?:Qube|Cloud)\b/gi },
   { id: 'raw-audit-severity', re: /\b(?:CRITICAL|HIGH)\b/g },
@@ -144,13 +140,13 @@ const PR_ONLY_RULES = Object.freeze([
 ]);
 
 function getRulesForKind(kind) {
-  if (kind === 'pr') {
+  if (kind === HYGIENE_TEXT_KIND.PR) {
     return [...COMMON_HYGIENE_RULES, ...getInternalDisclosureRules(), ...PR_ONLY_RULES];
   }
-  if (kind === 'release-note') {
+  if (kind === HYGIENE_TEXT_KIND.RELEASE_NOTE) {
     return [...COMMON_HYGIENE_RULES, ...getInternalDisclosureRules(), ...RELEASE_NOTE_ONLY_RULES];
   }
-  if (kind === 'commit') {
+  if (kind === HYGIENE_TEXT_KIND.COMMIT) {
     return [...COMMON_HYGIENE_RULES, ...getInternalDisclosureRules()];
   }
   return [...COMMON_HYGIENE_RULES];
@@ -172,7 +168,7 @@ function getRulesForKind(kind) {
  * @param {{ kind?: 'release-note' | 'pr' | 'commit' | 'doc', source?: string }} [options]
  * @returns {HygieneViolation[]}
  */
-function scanPublicText(text, { kind = 'release-note', source = 'input' } = {}) {
+function scanPublicText(text, { kind = HYGIENE_TEXT_KIND.RELEASE_NOTE, source = 'input' } = {}) {
   const raw = String(text == null ? '' : text);
   const rules = getRulesForKind(kind);
   const violations = [];
@@ -224,7 +220,7 @@ function parseGitLogRecords(out) {
     const sep = rec.indexOf('\u001f');
     const sha = sep >= 0 ? rec.slice(0, sep).trim() : 'unknown';
     const body = sep >= 0 ? rec.slice(sep + 1) : rec;
-    violations.push(...scanPublicText(body, { kind: 'commit', source: `commit:${sha.slice(0, 12)}` }));
+    violations.push(...scanPublicText(body, { kind: HYGIENE_TEXT_KIND.COMMIT, source: `commit:${sha.slice(0, 12)}` }));
   }
   return { scanned: records.length, violations };
 }
@@ -305,65 +301,69 @@ function scanPublicDocs(repoRoot = REPO_ROOT) {
   for (const filePath of targets) {
     const rel = path.relative(repoRoot, filePath).replaceAll('\\', '/');
     const content = readRegularFileNoSymlink(filePath, { label: 'publicDoc' }).toString('utf8');
-    violations.push(...scanPublicText(content, { kind: 'doc', source: rel }));
+    violations.push(...scanPublicText(content, { kind: HYGIENE_TEXT_KIND.DOC, source: rel }));
   }
   return { scanned: targets.length, violations };
 }
 
-const HYGIENE_TEXT_KIND = Object.freeze({
-  RELEASE_NOTE: 'release-note',
-  PR: 'pr',
-  COMMIT: 'commit',
-  DOC: 'doc',
-});
-const ALLOWED_HYGIENE_KINDS = new Set(Object.values(HYGIENE_TEXT_KIND));
-
-function requireCliArgValue(argv, index, flag) {
-  if (index + 1 >= argv.length || typeof argv[index + 1] !== 'string' || !argv[index + 1].trim()) {
+function assertNonEmptyOptionValue(val, flag) {
+  if (typeof val !== 'string' || !val.trim()) {
     throw new Error(`ERR_INVALID_CLI_ARG:${flag}`);
   }
-  return argv[index + 1];
+  return val;
 }
 
 function parseCliArgs(argv) {
-  const opts = {
-    releaseNotes: false,
-    publicDocs: false,
-    files: [],
-    envVars: [],
-    commitRange: null,
-    beforeSha: null,
-    afterSha: null,
-    kind: 'release-note',
-  };
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === '--release-notes') {
-      opts.releaseNotes = true;
-    } else if (arg === '--public-docs') {
-      opts.publicDocs = true;
-    } else if (arg === '--file') {
-      opts.files.push(requireCliArgValue(argv, i, arg));
-      i += 1;
-    } else if (arg === '--env-var') {
-      opts.envVars.push(requireCliArgValue(argv, i, arg));
-      i += 1;
-    } else if (arg === '--commit-range') {
-      opts.commitRange = requireCliArgValue(argv, i, arg);
-      i += 1;
-    } else if (arg === '--before-sha') {
-      opts.beforeSha = requireCliArgValue(argv, i, arg);
-      i += 1;
-    } else if (arg === '--after-sha') {
-      opts.afterSha = requireCliArgValue(argv, i, arg);
-      i += 1;
-    } else if (arg === '--kind') {
-      opts.kind = requireCliArgValue(argv, i, arg);
-      i += 1;
-    } else {
-      throw new Error(`ERR_UNKNOWN_CLI_ARG:${arg}`);
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: Array.isArray(argv) ? argv : [],
+      strict: true,
+      allowPositionals: true,
+      options: {
+        'release-notes': { type: 'boolean', default: false },
+        'public-docs': { type: 'boolean', default: false },
+        file: { type: 'string', multiple: true, default: [] },
+        'env-var': { type: 'string', multiple: true, default: [] },
+        'commit-range': { type: 'string' },
+        'before-sha': { type: 'string' },
+        'after-sha': { type: 'string' },
+        kind: { type: 'string', default: HYGIENE_TEXT_KIND.RELEASE_NOTE },
+      },
+    });
+  } catch (err) {
+    const msg = err && err.message ? err.message : '';
+    const flagMatch = /'(--?[A-Za-z0-9_-]+)'/.exec(msg);
+    const flag = flagMatch ? flagMatch[1] : 'unknown';
+    if (err && err.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
+      throw new Error(`ERR_UNKNOWN_CLI_ARG:${flag}`);
     }
+    throw new Error(`ERR_INVALID_CLI_ARG:${flag}`);
   }
+  if (parsed.positionals.length > 0) {
+    throw new Error(`ERR_UNKNOWN_CLI_ARG:${parsed.positionals[0]}`);
+  }
+  const { values } = parsed;
+  const files = (values.file || []).map((v) => assertNonEmptyOptionValue(v, '--file'));
+  const envVars = (values['env-var'] || []).map((v) => assertNonEmptyOptionValue(v, '--env-var'));
+  const commitRange =
+    values['commit-range'] !== undefined ? assertNonEmptyOptionValue(values['commit-range'], '--commit-range') : null;
+  const beforeSha =
+    values['before-sha'] !== undefined ? assertNonEmptyOptionValue(values['before-sha'], '--before-sha') : null;
+  const afterSha =
+    values['after-sha'] !== undefined ? assertNonEmptyOptionValue(values['after-sha'], '--after-sha') : null;
+  const kind = assertNonEmptyOptionValue(values.kind, '--kind');
+
+  const opts = {
+    releaseNotes: Boolean(values['release-notes']),
+    publicDocs: Boolean(values['public-docs']),
+    files,
+    envVars,
+    commitRange,
+    beforeSha,
+    afterSha,
+    kind,
+  };
   if (!ALLOWED_HYGIENE_KINDS.has(opts.kind)) {
     throw new Error(`ERR_INVALID_HYGIENE_KIND:${opts.kind}`);
   }
@@ -376,7 +376,7 @@ function parseCliArgs(argv) {
 function scanFilesAndEnv(opts, env) {
   let scanned = 0;
   const violations = [];
-  const kind = opts.kind || 'release-note';
+  const kind = opts.kind || HYGIENE_TEXT_KIND.RELEASE_NOTE;
   for (const filePath of Array.isArray(opts.files) ? opts.files : []) {
     const content = readRegularFileNoSymlink(filePath, { label: 'hygieneFile' }).toString('utf8');
     scanned += 1;

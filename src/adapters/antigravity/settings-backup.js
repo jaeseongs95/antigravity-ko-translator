@@ -11,6 +11,7 @@
  *   reserved built-in provider aliases, duplicate custom provider IDs, and > 16 custom providers.
  */
 
+const { DANGEROUS_PROTO_KEYS, LOCAL_LLM_FORMAT } = require('../../core/enums');
 const { DEFAULT_PROVIDER_ID, BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('../translators/provider-constants');
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../translators/default-providers');
 const { resolveKnownCloudPresetId, validateCloudApiConfig } = require('../translators/cloud-api');
@@ -28,7 +29,7 @@ const {
 
 const SETTINGS_BACKUP_MAX_BYTES = 65536;
 const SETTINGS_BACKUP_FILENAME = 'ko-translator-settings-backup.json';
-const DANGEROUS_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const DANGEROUS_JSON_KEYS = DANGEROUS_PROTO_KEYS;
 const BUILTIN_PROVIDER_SET = new Set(BUILTIN_PROVIDER_IDS);
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const BOOLEAN_SETTING_KEYS = Object.freeze([
@@ -107,11 +108,11 @@ function validateImportedLlmConfig(rawLlm) {
   if (src.apiFormat !== undefined && typeof src.apiFormat !== 'string') {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
   }
-  const rawFormat = src.apiFormat === undefined ? 'ollama' : src.apiFormat.trim().toLowerCase();
-  let apiFormat = 'ollama';
-  if (rawFormat === 'openai' || rawFormat === 'openai-compat') {
-    apiFormat = 'openai';
-  } else if (rawFormat !== 'ollama') {
+  const rawFormat = src.apiFormat === undefined ? LOCAL_LLM_FORMAT.OLLAMA : src.apiFormat.trim().toLowerCase();
+  let apiFormat = LOCAL_LLM_FORMAT.OLLAMA;
+  if (rawFormat === LOCAL_LLM_FORMAT.OPENAI || rawFormat === 'openai-compat') {
+    apiFormat = LOCAL_LLM_FORMAT.OPENAI;
+  } else if (rawFormat !== LOCAL_LLM_FORMAT.OLLAMA) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
   }
   if (src.timeoutMs !== undefined && typeof src.timeoutMs !== 'number') {
@@ -232,7 +233,7 @@ function sanitizeExportableLlmConfig(rawLlm) {
     llm.model.trim().length <= 128
       ? llm.model.trim()
       : DEFAULT_LLM_CONFIG.model;
-  const apiFormat = llm.apiFormat === 'openai' || llm.apiFormat === 'openai-compat' ? 'openai' : 'ollama';
+  const apiFormat = llm.apiFormat === LOCAL_LLM_FORMAT.OPENAI || llm.apiFormat === 'openai-compat' ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA;
   const rawTimeout = Number(llm.timeoutMs);
   const timeoutMs =
     Number.isFinite(rawTimeout) && rawTimeout >= 1000 && rawTimeout <= 120000

@@ -333,8 +333,10 @@ test('v4.1.0: lightweight redactor masks standard JSON/URL/header secrets in O(N
   const t1 = Date.now();
   const bigPct = `https://api.example.com/v1?${'a=1%25253B'.repeat(10000)}password=${SEC}`;
   assert.equal(hasForbiddenSecretUrlParam(bigPct), true);
-  redactSensitiveText(bigPct);
+  const bigPctOut = redactSensitiveText(bigPct);
   const msPct = Date.now() - t1;
+  assert.equal(bigPctOut.includes(SEC), false, 'redactSensitiveText must mask triple-encoded URL secret parameter');
+  assert.equal(bigPctOut.includes('[REDACTED]'), true);
   assert.ok(msPct < 2000, `100KB triple-encoded stress exceeded linear budget: ${msPct}ms`);
 });
 

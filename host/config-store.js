@@ -15,6 +15,12 @@ const crypto = require('node:crypto');
 
 const { resolveHostPaths, PLUGIN_ID } = require('./paths');
 const {
+  DEFAULT_PROVIDER_ID,
+  PROVIDER_ALIAS_MAP,
+  DANGEROUS_PROTO_KEYS,
+  hasOwn,
+} = require('../src/core/enums');
+const {
   lstatNoFollow,
   assertSafeLocalPath,
   assertNoSymlinkAncestors,
@@ -47,7 +53,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   translateThinking: true,
   showThinking: true,
   translateStaticUi: true,
-  provider: 'google-translate',
+  provider: DEFAULT_PROVIDER_ID,
   llmConfig: DEFAULT_LLM_CONFIG,
   cloudApiConfig: DEFAULT_CLOUD_API_CONFIG,
   customProviders: Object.freeze([]),
@@ -55,7 +61,7 @@ const DEFAULT_SETTINGS = Object.freeze({
 
 const TRANSIENT_FS_ERROR_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const RENAME_RETRY_DELAYS_MS = Object.freeze([30, 60, 120, 240]);
-const DANGEROUS_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const DANGEROUS_JSON_KEYS = DANGEROUS_PROTO_KEYS;
 
 function syncSleepMs(delayMs) {
   const ms = Math.max(0, Math.floor(Number(delayMs) || 0));
@@ -233,31 +239,19 @@ function writeFileAtomicSync(targetPath, content) {
   }
 }
 
-const FORBIDDEN_PROVIDER_IDS = new Set(['__proto__', 'constructor', 'prototype']);
+const FORBIDDEN_PROVIDER_IDS = DANGEROUS_PROTO_KEYS;
 
 function normalizeProviderId(raw) {
-  if (raw === undefined || raw === null || raw === '') return 'google-translate';
+  if (raw === undefined || raw === null || raw === '') return DEFAULT_PROVIDER_ID;
   if (typeof raw !== 'string') {
     throw new Error(`Invalid provider id type: ${typeof raw}`);
   }
   const s = raw.trim().toLowerCase();
-  if (!s) return 'google-translate';
+  if (!s) return DEFAULT_PROVIDER_ID;
   if (FORBIDDEN_PROVIDER_IDS.has(s)) {
     throw new Error(`Forbidden provider id: ${raw}`);
   }
-  if (s === 'google' || s === 'gtx' || s === 'google-translate') return 'google-translate';
-  if (s === 'local' || s === 'llm' || s === 'ollama' || s === 'local-llm') return 'local-llm';
-  if (
-    s === 'cloud' ||
-    s === 'api' ||
-    s === 'openai' ||
-    s === 'claude' ||
-    s === 'anthropic' ||
-    s === 'gemini' ||
-    s === 'cloud-api'
-  ) {
-    return 'cloud-api';
-  }
+  if (hasOwn(PROVIDER_ALIAS_MAP, s)) return PROVIDER_ALIAS_MAP[s];
   if (/^[a-z0-9][a-z0-9._:-]{0,63}$/.test(s)) return s;
   throw new Error(`Invalid provider id: ${raw}`);
 }

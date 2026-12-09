@@ -12,6 +12,7 @@
  *   and `window.__agyKoTranslator` for isolated tests.
  */
 
+const { HOST_SURFACE } = require('./core/enums');
 const { createTranslatorRuntime } = require('./runtime/bootstrap');
 const {
   STYLE_ID,
@@ -71,7 +72,7 @@ function mountIfBrowser(globalScope, hostCapabilityArg = null) {
     hostCapabilityArg && typeof hostCapabilityArg === 'object' ? hostCapabilityArg : null
   );
   const isHostManaged = Boolean(resolvedHostCap);
-  const allowRemoteSubframe = Boolean(isHostManaged && resolvedHostCap.surface === 'remote-web');
+  const allowRemoteSubframe = Boolean(isHostManaged && resolvedHostCap.surface === HOST_SURFACE.REMOTE_WEB);
 
   // Never run inside non-top frames (e.g. Sidecar AUX_PANE iframes) unless explicitly mounted by caller or remote-web host-managed subframe.
   if (win.__AGY_KO_TRANSLATOR_AUTO_MOUNT__ === false) {

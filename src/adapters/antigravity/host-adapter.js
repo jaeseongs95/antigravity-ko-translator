@@ -8,6 +8,7 @@
  * HostUiAdapter port consumed by `src/runtime/bootstrap.js`.
  */
 
+const { DEFAULT_PROVIDER_ID, HOST_SURFACE } = require('../../core/enums');
 const { createAntigravityDictionaryCatalog } = require('./dictionaries');
 const { createStoragePort, STORAGE_KEYS } = require('./storage-port');
 const { createAntigravityUiLocalizer } = require('./ui-localizer');
@@ -95,8 +96,8 @@ function buildMinimalOverlayCss(themeMode = 'dark') {
 function resolveUninitializedSettings(hostCapability) {
   if (!hostCapability) return null;
   const isRemoteSurface =
-    hostCapability.surface === 'remote-web' ||
-    (hostCapability.v3 && hostCapability.v3.env && hostCapability.v3.env.surface === 'remote-web') ||
+    hostCapability.surface === HOST_SURFACE.REMOTE_WEB ||
+    (hostCapability.v3 && hostCapability.v3.env && hostCapability.v3.env.surface === HOST_SURFACE.REMOTE_WEB) ||
     hostCapability.hostProfileId === REMOTE_WEB_HOST_PROFILE_ID;
   if (!isRemoteSurface) {
     return null;
@@ -107,7 +108,7 @@ function resolveUninitializedSettings(hostCapability) {
     translateThinking: true,
     showThinking: true,
     translateStaticUi: true,
-    provider: 'google-translate',
+    provider: DEFAULT_PROVIDER_ID,
   };
 }
 

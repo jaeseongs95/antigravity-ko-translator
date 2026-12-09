@@ -1286,7 +1286,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
     saveMode = 'throw-empty';
     assert.equal((await bridgeRt.saveSettings({ provider: 'google-translate' })).reason, 'ERR_SETTINGS_SAVE_FAILED');
     saveMode = 'not-ok';
-    assert.equal((await bridgeRt.saveSettings({ provider: 'google-translate' })).reason, 'ERR_QUOTA');
+    assert.equal((await bridgeRt.saveSettings({ provider: 'google-translate' })).reason, 'ERR_SETTINGS_SAVE_FAILED');
     saveMode = 'null';
     assert.equal((await bridgeRt.saveSettings({ provider: 'google-translate' })).reason, 'ERR_SETTINGS_SAVE_FAILED');
 

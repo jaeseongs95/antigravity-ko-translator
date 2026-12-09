@@ -1,6 +1,6 @@
 'use strict';
 
-const { DANGEROUS_PROTO_KEYS, hasOwn } = require('./enums');
+const { DANGEROUS_PROTO_KEYS, DIAGNOSTIC_CATEGORY, ALLOWED_DIAGNOSTIC_CATEGORY_SET, hasOwn } = require('./enums');
 
 /**
  * Shared canonical secret policy & linear-time secret redaction helpers
@@ -484,7 +484,10 @@ function isEncodedDelimiterHexAt(str, hexPos) {
     isHexPairAt(str, hexPos, 51, 66, 98) || // 3B (;)
     isHexPairAt(str, hexPos, 50, 54, 54) || // 26 (&)
     isHexPairAt(str, hexPos, 51, 70, 102) || // 3F (?)
-    isHexPairAt(str, hexPos, 50, 51, 51) // 23 (#)
+    isHexPairAt(str, hexPos, 50, 51, 51) || // 23 (#)
+    isHexPairAt(str, hexPos, 48, 57, 57) || // 09 (\t)
+    isHexPairAt(str, hexPos, 48, 65, 97) || // 0A (\n)
+    isHexPairAt(str, hexPos, 48, 68, 100) // 0D (\r)
   );
 }
 
@@ -921,7 +924,23 @@ function isFormParamStartBoundary(str, pos) {
   }
   if (pos >= 6 && str.charCodeAt(pos - 6) === 92) {
     const esc = str.slice(pos - 5, pos).toLowerCase();
-    return esc === 'u000a' || esc === 'u000d' || esc === 'u0009' || esc === 'u0020';
+    if (esc === 'u000a' || esc === 'u000d' || esc === 'u0009' || esc === 'u0020') return true;
+  }
+  if (pos >= 3) {
+    const hexPos = pos - 2;
+    const isPctWs =
+      isHexPairAt(str, hexPos, 48, 57, 57) || // 09 (\t)
+      isHexPairAt(str, hexPos, 48, 65, 97) || // 0A (\n)
+      isHexPairAt(str, hexPos, 48, 68, 100) || // 0D (\r)
+      isHexPairAt(str, hexPos, 50, 48, 48); // 20 (space)
+    if (isPctWs) {
+      let pctIdx = hexPos - 1;
+      for (let lvl = 0; lvl < 3 && pctIdx >= 2; lvl += 1) {
+        if (!isHexPairAt(str, pctIdx - 1, 50, 53, 53)) break;
+        pctIdx -= 2;
+      }
+      if (pctIdx >= 0 && str.charCodeAt(pctIdx) === 37) return true;
+    }
   }
   return false;
 }
@@ -1967,6 +1986,10 @@ function extractColonPasswordRange(str, start, end, nextPos) {
 }
 
 function matchCliBasicUserFlag(str, wordEnd, wordLower, leadHyphens, tracker) {
+  if (leadHyphens === 1 && wordLower.length > 1 && wordLower.charCodeAt(0) === 117 && str.charCodeAt(wordEnd) === 58) {
+    const tokEnd = scanTokenRun(str, wordEnd);
+    return tokEnd > wordEnd ? extractColonPasswordRange(str, wordEnd, tokEnd, tokEnd) : null;
+  }
   if (!isCliBasicUserFlag(leadHyphens, wordLower)) return null;
   const sepPos = skipHorizontalSpaces(str, wordEnd);
   if (sepPos >= str.length) return null;
@@ -1975,6 +1998,8 @@ function matchCliBasicUserFlag(str, wordEnd, wordLower, leadHyphens, tracker) {
   if (sepCh === 61) {
     valStart = skipHorizontalSpaces(str, sepPos + 1);
   } else if (sepPos > wordEnd && sepCh !== 45) {
+    valStart = sepPos;
+  } else if (leadHyphens === 1 && sepPos === wordEnd && (sepCh === 34 || sepCh === 39)) {
     valStart = sepPos;
   } else {
     return null;
@@ -2115,7 +2140,7 @@ function findForbiddenSecretKeyDeepInner(value, depth, seen, state) {
 }
 
 /**
- * Recursively searches an object/array graph for forbidden plaintext secret key names (Fail-Closed on depth > 16).
+ * Recursively searches an object/array graph for forbidden plaintext secret key names (Fail-Closed on depth > 32).
  *
  * @param {unknown} value
  * @param {number} [depth=0]
@@ -2477,7 +2502,40 @@ const CATEGORY_DEFAULT_SUMMARY = Object.freeze({
   internal: 'An unexpected error occurred.',
 });
 
-const DIAGNOSTIC_CATEGORY_SET = Object.freeze(new Set(Object.keys(CATEGORY_DEFAULT_SUMMARY)));
+const DIAGNOSTIC_CATEGORY_SET = ALLOWED_DIAGNOSTIC_CATEGORY_SET;
+
+/**
+ * Validates and rebuilds a diagnostic object under strict Zero-Raw-Echo rules:
+ * code must be in the closed allowlist, category in the closed category enum,
+ * httpStatus a valid 100..599 integer or null, and safeSummary derived strictly
+ * from the static category template (never echoing untrusted caller text).
+ *
+ * @param {unknown} rawDiagnostic
+ * @param {string} [defaultCategory=DIAGNOSTIC_CATEGORY.INTERNAL]
+ * @returns {{ code: string, reason: string, category: string, httpStatus: number | null, retryable: boolean, safeSummary: string } | null}
+ */
+function sanitizeDiagnosticObject(rawDiagnostic, defaultCategory = DIAGNOSTIC_CATEGORY.INTERNAL) {
+  if (!rawDiagnostic || typeof rawDiagnostic !== 'object' || !isAllowedDiagnosticCode(rawDiagnostic.code)) {
+    return null;
+  }
+  const code = rawDiagnostic.code;
+  const fallbackCategory = DIAGNOSTIC_CATEGORY_SET.has(defaultCategory)
+    ? defaultCategory
+    : DIAGNOSTIC_CATEGORY.INTERNAL;
+  const category =
+    typeof rawDiagnostic.category === 'string' && DIAGNOSTIC_CATEGORY_SET.has(rawDiagnostic.category)
+      ? rawDiagnostic.category
+      : fallbackCategory;
+  const httpStatus = normalizeHttpStatus(rawDiagnostic.httpStatus);
+  return Object.freeze({
+    code,
+    reason: code,
+    category,
+    httpStatus,
+    retryable: Boolean(rawDiagnostic.retryable),
+    safeSummary: CATEGORY_DEFAULT_SUMMARY[category] || CATEGORY_DEFAULT_SUMMARY.internal,
+  });
+}
 
 function isStrictDiagnosticCode(code) {
   return typeof code === 'string' && STRICT_DIAGNOSTIC_CODE_RE.test(code);
@@ -2720,6 +2778,7 @@ module.exports = {
   findForbiddenSecretKeyDeep,
   isStrictDiagnosticCode,
   isAllowedDiagnosticCode,
+  sanitizeDiagnosticObject,
   extractBaseReasonCode,
   sanitizeErrorLocal,
   redactQuotedSecretFields,

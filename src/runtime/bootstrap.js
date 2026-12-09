@@ -1,6 +1,6 @@
 'use strict';
 
-const { hasOwn } = require('../core/enums');
+const { SNAPSHOT_STATUS, hasOwn } = require('../core/enums');
 
 /**
  * Vendor-Neutral Pure Read-Only DOM Overlay Runtime Bootstrap (AddonManifest.v3).
@@ -364,18 +364,12 @@ function createTranslatorRuntime({
     },
   };
 
-  const hostSecurityRedactor =
-    hostCapability && hostCapability.security && typeof hostCapability.security.redactText === 'function'
-      ? hostCapability.security.redactText
-      : null;
-
   const builtinProviders =
     typeof providerBundle.createBuiltinProviders === 'function'
       ? providerBundle.createBuiltinProviders({
           fetchFn: effectiveFetch,
           llmConfigPort,
           cloudApiConfigPort,
-          hostRedactFn: hostSecurityRedactor,
         })
       : [];
   for (const provider of builtinProviders) {
@@ -1208,14 +1202,16 @@ function createTranslatorRuntime({
         return {
           ok: false,
           persisted: false,
-          reason: (res && res.reason) || 'ERR_SETTINGS_SAVE_FAILED',
+          reason: sanitizeErrorLocal(res && res.reason ? res.reason : res, {
+            fallbackCode: 'ERR_SETTINGS_SAVE_FAILED',
+          }).code,
           status: getStatus(),
         };
       }
       if (res.snapshot && typeof res.snapshot === 'object') {
         applyHostSettingsSnapshot(res.snapshot);
       } else {
-        applyHostSettingsSnapshot({ status: 'ok', data: nextSettings });
+        applyHostSettingsSnapshot({ status: SNAPSHOT_STATUS.OK, data: nextSettings });
       }
       return { ok: true, persisted: true, reason: null, status: getStatus() };
     }

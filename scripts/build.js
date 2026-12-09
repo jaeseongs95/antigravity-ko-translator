@@ -29,14 +29,16 @@ const SRC_ROOT = path.join(REPO_ROOT, 'src');
 const ENTRY_FILE = path.join(SRC_ROOT, 'index.js');
 const OUTPUT_BUNDLE_REL_PATH = 'dist/renderer.js';
 
-let cachedPluginVersion = null;
-function getPluginVersion() {
-  if (!cachedPluginVersion) {
-    cachedPluginVersion =
-      JSON.parse(readRegularFileNoSymlink(path.join(REPO_ROOT, 'package.json'), { label: 'packageJson' }).toString('utf8'))
-        .version || '5.0.0';
+function getPluginVersion(repoRoot = REPO_ROOT) {
+  const safeRoot = assertSafeExistingDirectory(repoRoot, { label: 'repoRoot' });
+  const pkgPath = assertSafeLocalPath(path.join(safeRoot, 'package.json'), { label: 'packageJson' });
+  if (!isStrictlyInsideDir(safeRoot, pkgPath)) {
+    throw new Error(`ERR_RELEASE_PATH_OUTSIDE_OUT_DIR:${pkgPath}`);
   }
-  return cachedPluginVersion;
+  const targetPkgPath = lstatNoFollow(pkgPath) ? pkgPath : path.join(REPO_ROOT, 'package.json');
+  return (
+    JSON.parse(readRegularFileNoSymlink(targetPkgPath, { label: 'packageJson' }).toString('utf8')).version || '5.0.0'
+  );
 }
 
 /**
@@ -54,10 +56,11 @@ function getPluginVersion() {
  * @param {string} [entryAbs=ENTRY_FILE]
  * @returns {string}
  */
-function generateBundleSource(entryAbs = ENTRY_FILE) {
+function generateBundleSource(entryAbs = ENTRY_FILE, repoRoot = REPO_ROOT) {
   const result = esbuild.buildSync({
     entryPoints: [entryAbs],
     bundle: true,
+    nodePaths: [path.join(REPO_ROOT, 'node_modules')],
     platform: 'browser',
     target: ['es2020'],
     format: 'iife',
@@ -69,7 +72,7 @@ function generateBundleSource(entryAbs = ENTRY_FILE) {
     legalComments: 'none',
     logLevel: 'silent',
     banner: {
-      js: `// === Antigravity Korean Thought & UI Translator v${getPluginVersion()} (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===`,
+      js: `// === Antigravity Korean Thought & UI Translator v${getPluginVersion(repoRoot)} (AddonManifest.v3 API-First Desktop & Remote Web — Generated Bundle) ===`,
     },
     footer: {
       js: 'if (typeof module !== "undefined" && module && module.exports) { module.exports = __agyKoTranslatorBundleExports; }',
@@ -126,13 +129,16 @@ function writeOrCheckArtifact(relPath, sourceText, checkOnly, repoRoot = REPO_RO
  * @param {{ checkOnly?: boolean, repoRoot?: string, entryAbs?: string, nodeVersion?: string }} [options]
  * @returns {BundleBuildResult}
  */
-function buildBundle({ checkOnly = false, repoRoot = REPO_ROOT, entryAbs = ENTRY_FILE, nodeVersion = undefined } = {}) {
+function buildBundle({ checkOnly = false, repoRoot = REPO_ROOT, entryAbs = null, nodeVersion = undefined } = {}) {
   assertSupportedNodeVersion(nodeVersion);
+  const safeRoot = assertSafeExistingDirectory(repoRoot, { label: 'repoRoot' });
+  const candidateEntry = entryAbs || path.join(safeRoot, 'src', 'index.js');
+  const resolvedEntry = entryAbs || (lstatNoFollow(candidateEntry) ? candidateEntry : ENTRY_FILE);
   const rendererInfo = writeOrCheckArtifact(
     OUTPUT_BUNDLE_REL_PATH,
-    generateBundleSource(entryAbs),
+    generateBundleSource(resolvedEntry, safeRoot),
     checkOnly,
-    repoRoot
+    safeRoot
   );
   return {
     ok: true,

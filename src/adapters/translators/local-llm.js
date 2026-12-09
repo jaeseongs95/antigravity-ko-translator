@@ -1,5 +1,7 @@
 'use strict';
 
+const { BUILTIN_PROVIDER_ID } = require('../../core/enums');
+
 const {
   isCanonicalLoopbackHost,
   isHttpsNonLoopbackEndpoint,
@@ -182,7 +184,7 @@ function createLocalLlmAdapter({
   }
 
   return {
-    id: 'local-llm',
+    id: BUILTIN_PROVIDER_ID.LOCAL_LLM,
     get label() {
       try {
         const cfg = llmConfigPort.getLlmConfig();

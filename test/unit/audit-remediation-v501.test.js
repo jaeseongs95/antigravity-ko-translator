@@ -19,6 +19,7 @@ const {
   redactSensitiveText,
   sanitizeErrorLocal,
   isAllowedDiagnosticCode,
+  sanitizeDiagnosticObject,
   findForbiddenSecretKeyDeep,
   hasDangerousProtoKey,
   FORBIDDEN_SECRET_KEY_SET,
@@ -34,15 +35,22 @@ const {
   SNAPSHOT_STATUS,
   SECRETS_PERSISTENCE_MODE,
   DANGEROUS_PROTO_KEY,
+  DIAGNOSTIC_CATEGORY,
   hasOwn,
   defineNullDataProperty,
 } = require('../../src/core/enums');
+const { createAntigravityHostAdapter } = require('../../src/adapters/antigravity/host-adapter');
 const { createHostCapabilityAdapter, createHostAwareFetch } = require('../../src/adapters/antigravity/host-capability-adapter');
 const { createUserscriptFetch } = require('../../src/adapters/translators/gm-fetch');
-const { createCloudApiAdapter } = require('../../src/adapters/translators/cloud-api');
+const { createCloudApiAdapter, fetchCloudApiModels } = require('../../src/adapters/translators/cloud-api');
+const { createCustomProviderAdapter } = require('../../src/adapters/translators/custom-provider');
 const { createQuickSettingsUi } = require('../../src/adapters/antigravity/quick-settings-ui');
 const { parseAndValidateImportedSettingsJson } = require('../../src/adapters/antigravity/settings-backup');
-const { packRelease, verifyBundle } = require('../../scripts/pack-release');
+const { createTranslatorRuntime } = require('../../src/runtime/bootstrap');
+const { createDefaultProviderBundle } = require('../../src/adapters/translators/default-providers');
+const { buildBundle } = require('../../scripts/build');
+const { packRelease } = require('../../scripts/pack-release');
+const { scanPublicText, parseCliArgs, HYGIENE_TEXT_KIND } = require('../../scripts/check-public-text-hygiene');
 const { acquireExclusiveLock, releaseExclusiveLock, isPluginEnabled } = require('../../host/config-store');
 
 // 1. Linear-time inline backtick code span tokenization (ReDoS immunity)
@@ -252,12 +260,29 @@ test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyB
     const okRes = packRelease({ repoRoot: tmpRoot, outDir, verifyBundle: false, includeUserscript: false });
     assert.equal(okRes.ok, true);
 
-    // verifyBundle on custom repoRoot detects stale dist/renderer.js (proving it uses custom repoRoot, not REPO_ROOT)
-    assert.throws(() => {
-      // Corrupt dist/renderer.js in tmpRoot; verifyBundle should run against tmpRoot (either missing node_modules or mismatch)
-      fs.writeFileSync(path.join(tmpRoot, 'dist', 'renderer.js'), '// tampered\n', 'utf8');
-      verifyBundle(tmpRoot);
-    });
+    // buildBundle and packRelease(verifyBundle: true) on custom repoRoot detect stale dist/renderer.js with explicit error matcher
+    fs.writeFileSync(path.join(tmpRoot, 'dist', 'renderer.js'), '// tampered\n', 'utf8');
+    assert.throws(
+      () => buildBundle({ checkOnly: true, repoRoot: tmpRoot }),
+      /Stale bundle detected at dist\/renderer\.js/
+    );
+    assert.throws(
+      () => packRelease({ repoRoot: tmpRoot, outDir: path.join(tmpRoot, 'release-stale'), verifyBundle: true, includeUserscript: false }),
+      /Stale bundle detected at dist\/renderer\.js/
+    );
+
+    // Custom repoRoot package.json version must be honored (no stale REPO_ROOT cache)
+    const customPkgPath = path.join(tmpRoot, 'package.json');
+    const customPkg = JSON.parse(fs.readFileSync(customPkgPath, 'utf8'));
+    customPkg.version = '9.9.9';
+    fs.writeFileSync(customPkgPath, JSON.stringify(customPkg, null, 2) + '\n', 'utf8');
+    const rebuilt = buildBundle({ checkOnly: false, repoRoot: tmpRoot });
+    assert.equal(rebuilt.ok, true);
+    const rebuiltBundle = fs.readFileSync(path.join(tmpRoot, 'dist', 'renderer.js'), 'utf8');
+    assert.equal(rebuiltBundle.includes('v9.9.9'), true, 'buildBundle must read version from custom repoRoot package.json');
+    assert.equal(buildBundle({ checkOnly: true, repoRoot: tmpRoot }).ok, true);
+    customPkg.version = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version;
+    fs.writeFileSync(customPkgPath, JSON.stringify(customPkg, null, 2) + '\n', 'utf8');
 
     // Plant nested symlink inside src/core/ — packRelease MUST reject fail-closed (kills M4b)
     const externalDir = path.join(tmpRoot, 'outside-secret-dir');
@@ -285,7 +310,8 @@ test('v5.0.1: proper-lockfile removed, native atomic lock works, canvas is false
   assert.equal(manifest.permissions.ui.canvas, false);
 
   const registrySrc = fs.readFileSync(path.join(REPO_ROOT, 'host', 'addon-registry.js'), 'utf8');
-  assert.equal(/require\(['"]\.\/profiles\/antigravity['"]\)/.test(registrySrc.slice(0, 600)), false);
+  assert.equal(/profiles\/antigravity/.test(registrySrc), false, 'host/addon-registry.js must not reference profiles/antigravity anywhere');
+  assert.equal(/\bSEMVER_RE\b/.test(registrySrc), false, 'host/addon-registry.js must not duplicate SEMVER_RE');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-native-lock-'));
   try {
@@ -421,4 +447,211 @@ test('v5.0.1: Quick Settings modal enforces dialog aria-labelledby, focus save/r
 
   ui.dispose();
   await win.happyDOM.close();
+});
+
+// 9. Percent-encoded whitespace delimiters (%09/%0A/%0D), attached curl -u<user>:<pass>, M11 URL redaction, and depth JSDoc parity
+test('v5.0.2: secret-redactor masks %09/%0A/%0D URL params, attached -uuser:pass, and keeps JSDoc depth parity', () => {
+  for (const delim of ['%09', '%0A', '%0D', '%2509']) {
+    const raw = `https://ex.com/path${delim}api_key=sec_tab_999`;
+    const out = redactSensitiveText(raw);
+    assert.equal(out.includes('sec_tab_999'), false, `leaked with ${delim}: ${out}`);
+    assert.equal(out.includes('[REDACTED]'), true);
+  }
+
+  const curlAttached = redactSensitiveText('curl -uadmin:pw_attached_4 https://ex.com');
+  assert.equal(curlAttached.includes('pw_attached_4'), false, `leaked attached -u password: ${curlAttached}`);
+  assert.equal(curlAttached.includes('[REDACTED]'), true);
+
+  const curlQuoted = redactSensitiveText('curl -u"admin:pw_quoted_5" https://ex.com');
+  assert.equal(curlQuoted.includes('pw_quoted_5'), false, `leaked quoted -u password: ${curlQuoted}`);
+
+  // Explicit M11 kill check on standard URL query secret
+  const urlRedacted = redactSensitiveText('https://api.example.com/v1/chat?api_key=sec_m11_token_999&lang=ko');
+  assert.equal(urlRedacted.includes('sec_m11_token_999'), false);
+  assert.equal(urlRedacted.includes('[REDACTED]'), true);
+
+  // JSDoc depth > 32 parity
+  const redactorSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'core', 'secret-redactor.js'), 'utf8');
+  assert.equal(redactorSrc.includes('Fail-Closed on depth > 32'), true);
+  assert.equal(redactorSrc.includes('Fail-Closed on depth > 16'), false);
+});
+
+// 10. Zero-Raw-Echo companion diagnostic fields (category/safeSummary) and host fallbackCode preservation
+test('v5.0.2: diagnostic companion fields are strictly allowlisted/static and host ERR_UNKNOWN preserves fallbackCode', async () => {
+  assert.equal(Object.isFrozen(DIAGNOSTIC_CATEGORY), true);
+
+  // sanitizeDiagnosticObject rejects spoofed category and never echoes untrusted safeSummary
+  const cleaned = sanitizeDiagnosticObject(
+    {
+      code: 'ERR_NET_FETCH_FAILED',
+      category: 'spoofed_category_sk_secret',
+      httpStatus: 9999,
+      retryable: 1,
+      safeSummary: 'raw leak sk-live-9999999999',
+    },
+    DIAGNOSTIC_CATEGORY.NETWORK
+  );
+  assert.equal(cleaned.code, 'ERR_NET_FETCH_FAILED');
+  assert.equal(cleaned.category, DIAGNOSTIC_CATEGORY.NETWORK);
+  assert.equal(cleaned.httpStatus, null);
+  assert.equal(cleaned.safeSummary.includes('sk-live-'), false);
+
+  // host-capability-adapter net.fetch error diagnostic and security.sanitizeError
+  const v3Ctx = {
+    apiVersion: 3,
+    pluginId: 'ko-thought-translator',
+    env: { surface: 'desktop', hostVersion: '5.0.0', layoutMode: 'desktop', capabilities: { hasNetHttps: true, hasStructuredDiagnostics: true } },
+    storage: { get: async () => null, set: async () => {} },
+    ui: { openModal: () => () => {} },
+    lifecycle: { onDispose: () => {} },
+    dom: { isElementInsideIgnored: () => false },
+    net: {
+      canFetch: () => ({ allowed: true }),
+      async fetch() {
+        return {
+          ok: false,
+          status: 0,
+          reason: 'ERR_NET_HOST_NOT_ALLOWED',
+          diagnostic: {
+            code: 'ERR_NET_HOST_NOT_ALLOWED',
+            category: 'evil_cat',
+            httpStatus: 403,
+            retryable: false,
+            safeSummary: 'secret=TOP_SECRET_NET_123',
+          },
+        };
+      },
+    },
+    security: {
+      sanitizeError() {
+        return {
+          code: 'ERR_UNKNOWN',
+          category: 'evil_sec_cat',
+          httpStatus: null,
+          retryable: false,
+          safeSummary: 'secret=TOP_SECRET_SEC_456',
+        };
+      },
+    },
+  };
+  const cap = createHostCapabilityAdapter(v3Ctx);
+  const hostFetch = createHostAwareFetch({ hostCapability: cap });
+  await assert.rejects(
+    () => hostFetch('https://api.openai.com/v1/models'),
+    (err) => {
+      assert.equal(err.code, 'ERR_NET_HOST_NOT_ALLOWED');
+      assert.equal(err.diagnostic.category, DIAGNOSTIC_CATEGORY.NETWORK);
+      assert.equal(err.diagnostic.safeSummary.includes('TOP_SECRET_NET_123'), false);
+      return true;
+    }
+  );
+
+  // Host returns ERR_UNKNOWN while caller specifies plugin-specific fallbackCode -> must preserve fallbackCode
+  const fallbackDiag = cap.security.sanitizeError(new Error('unrecognized host failure'), {
+    fallbackCode: 'ERR_SETTINGS_IMPORT_FAILED',
+  });
+  assert.equal(fallbackDiag.code, 'ERR_SETTINGS_IMPORT_FAILED');
+  assert.equal(fallbackDiag.safeSummary.includes('TOP_SECRET_SEC_456'), false);
+});
+
+// 11. Sync gm-fetch error sanitization, bootstrap saveSettings reason sanitization, and null-prototype headers
+test('v5.0.2: gm-fetch sync throw & bootstrap saveSettings sanitize errors; models & custom-provider headers use null-prototype', async () => {
+  // gm-fetch sync throw must not leak raw secret message
+  const gmFetch = createUserscriptFetch({
+    gmXhr() {
+      throw new Error('sync crash with api_key=SECRET_GM_SYNC_999');
+    },
+  });
+  await assert.rejects(
+    () => gmFetch('https://api.example.com/v1/test'),
+    (err) => {
+      assert.equal(err.message, 'GM_XHR_NETWORK_ERROR');
+      assert.equal(err.message.includes('SECRET_GM_SYNC_999'), false);
+      return true;
+    }
+  );
+
+  // bootstrap saveSettings failure must sanitize raw res.reason
+  const win = new Window({ url: 'https://example.test/' });
+  const rt = createTranslatorRuntime({
+    win,
+    doc: win.document,
+    hostAdapter: createAntigravityHostAdapter(),
+    providerBundle: createDefaultProviderBundle(),
+    hostCapability: {
+      surface: HOST_SURFACE.DESKTOP,
+      hasSettingsBridge: true,
+      getSettings: () => ({ status: 'ok', data: {} }),
+      onSettingsChange: () => () => {},
+      async saveSettings() {
+        return { ok: false, reason: 'disk error Bearer RAW_SECRET_SAVE_777' };
+      },
+    },
+  });
+  const saveRes = await rt.saveSettings({ enabled: true });
+  assert.equal(saveRes.ok, false);
+  assert.equal(saveRes.reason, 'ERR_SETTINGS_SAVE_FAILED');
+  assert.equal(saveRes.reason.includes('RAW_SECRET_SAVE_777'), false);
+  rt.dispose();
+
+  // Null-prototype headers in fetchCloudApiModels and createCustomProviderAdapter
+  let modelsInit = null;
+  await fetchCloudApiModels({
+    config: { preset: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-3-5-sonnet' },
+    async fetchFn(_url, init) {
+      modelsInit = init;
+      return { ok: true, status: 200, async json() { return { data: [] }; } };
+    },
+  });
+  assert.equal(Object.getPrototypeOf(modelsInit.headers), null);
+  assert.equal(Object.getPrototypeOf(modelsInit.secretHeaders), null);
+
+  let customInit = null;
+  const customAdapter = createCustomProviderAdapter(
+    {
+      id: 'my-custom',
+      name: 'My Custom',
+      endpointUrl: 'https://translate.example.com/v1/run',
+      allowRemoteHttps: true,
+      headers: { 'X-Custom-Mode': 'fast' },
+      bodyTemplate: { q: '{{text}}' },
+      responsePath: 'translated',
+    },
+    {
+      async fetchFn(_url, init) {
+        customInit = init;
+        return { ok: true, status: 200, async json() { return { translated: '안녕하세요' }; } };
+      },
+    }
+  );
+  await customAdapter.translate('Hello');
+  assert.equal(Object.getPrototypeOf(customInit.headers), null);
+  assert.equal(customInit.headers['Content-Type'], 'application/json');
+  assert.equal(customInit.headers['X-Custom-Mode'], 'fast');
+});
+
+// 12. Hygiene checker rules (space-separated IDs, R8/R9 markers, dead code removal, parseArgs) & dead hostRedactFn removal
+test('v5.0.2: hygiene checker blocks spaced IDs and R8/R9 markers, uses parseArgs, and dead hostRedactFn is removed', () => {
+  const vSpaced = scanPublicText('Fixed I - 0123 and D - 0042', { kind: HYGIENE_TEXT_KIND.COMMIT });
+  assert.equal(vSpaced.some((v) => v.rule === 'internal-audit-id'), true);
+
+  const vRound = scanPublicText('Completed R8 audit and R9 pass checks', { kind: HYGIENE_TEXT_KIND.COMMIT });
+  assert.equal(vRound.filter((v) => v.rule === 'internal-wave-ref').length >= 2, true);
+
+  const hygieneSrc = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'check-public-text-hygiene.js'), 'utf8');
+  assert.equal(hygieneSrc.includes('isVersionAtLeast'), false);
+  assert.equal(hygieneSrc.includes('STRICT_RELEASE_MIN_VERSION'), false);
+  assert.equal(hygieneSrc.includes("require('node:util')"), true);
+
+  const parsed = parseCliArgs(['--release-notes', '--public-docs', '--kind', 'commit']);
+  assert.equal(parsed.releaseNotes, true);
+  assert.equal(parsed.publicDocs, true);
+  assert.equal(parsed.kind, HYGIENE_TEXT_KIND.COMMIT);
+  assert.throws(() => parseCliArgs(['--bogus-flag']), /ERR_UNKNOWN_CLI_ARG/);
+  assert.throws(() => parseCliArgs(['--kind', '']), /ERR_INVALID_CLI_ARG/);
+
+  const defaultProvSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'adapters', 'translators', 'default-providers.js'), 'utf8');
+  const bootstrapSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'runtime', 'bootstrap.js'), 'utf8');
+  assert.equal(defaultProvSrc.includes('hostRedactFn'), false);
+  assert.equal(bootstrapSrc.includes('hostRedactFn'), false);
 });

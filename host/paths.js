@@ -63,6 +63,7 @@ function resolveHostPaths(env = process.env, profile = ANTIGRAVITY_HOST_PROFILE)
   const SETTINGS_LOCK_PATH = path.join(AGY_DIR, activeProfile.settingsLockName);
 
   return {
+    HOST_PROFILE_ID: activeProfile.id,
     PLUGIN_ID: activeProfile.pluginId,
     PLUGIN_ROOT,
     SOURCE_MANIFEST_PATH,

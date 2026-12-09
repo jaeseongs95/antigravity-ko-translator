@@ -54,6 +54,7 @@ const UI_THEME = Object.freeze({
 const UI_LAYOUT = Object.freeze({
   DESKTOP: 'desktop',
   MOBILE: 'mobile',
+  COMPACT: 'compact',
 });
 
 const SNAPSHOT_STATUS = Object.freeze({
@@ -75,6 +76,21 @@ const DANGEROUS_PROTO_KEY = Object.freeze({
 });
 
 const DANGEROUS_PROTO_KEYS = Object.freeze(new Set(Object.values(DANGEROUS_PROTO_KEY)));
+
+const DIAGNOSTIC_CATEGORY = Object.freeze({
+  AUTH: 'auth',
+  NETWORK: 'network',
+  TIMEOUT: 'timeout',
+  VALIDATION: 'validation',
+  PERMISSION: 'permission',
+  CONFLICT: 'conflict',
+  FILESYSTEM: 'filesystem',
+  UNAVAILABLE: 'unavailable',
+  RATE_LIMIT: 'rate_limit',
+  INTERNAL: 'internal',
+});
+
+const ALLOWED_DIAGNOSTIC_CATEGORY_SET = Object.freeze(new Set(Object.values(DIAGNOSTIC_CATEGORY)));
 
 /**
  * ES2020-compatible own-property check (does not require ES2022 `Object.hasOwn`).
@@ -121,6 +137,8 @@ module.exports = {
   SECRETS_PERSISTENCE_MODE,
   DANGEROUS_PROTO_KEY,
   DANGEROUS_PROTO_KEYS,
+  DIAGNOSTIC_CATEGORY,
+  ALLOWED_DIAGNOSTIC_CATEGORY_SET,
   hasOwn,
   defineNullDataProperty,
 };

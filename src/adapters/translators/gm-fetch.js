@@ -187,7 +187,8 @@ function createUserscriptFetch({
         if (!settled) {
           settled = true;
           cleanup();
-          reject(err);
+          const isAbort = Boolean(err && typeof err === 'object' && err.name === 'AbortError');
+          reject(isAbort ? makeAbortError() : new Error('GM_XHR_NETWORK_ERROR'));
         }
       }
     });

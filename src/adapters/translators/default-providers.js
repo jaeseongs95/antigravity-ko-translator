@@ -18,6 +18,7 @@ const {
   createCloudApiAdapter,
 } = require('./cloud-api');
 const { createCustomProviderAdapter } = require('./custom-provider');
+const { BUILTIN_PROVIDER_ID, LOCAL_LLM_FORMAT } = require('../../core/enums');
 const {
   DEFAULT_PROVIDER_ID,
   BUILTIN_PROVIDER_IDS,
@@ -27,7 +28,7 @@ const {
 const DEFAULT_LLM_CONFIG = Object.freeze({
   baseUrl: 'http://127.0.0.1:11434',
   model: 'gemma3:4b',
-  apiFormat: 'ollama',
+  apiFormat: LOCAL_LLM_FORMAT.OLLAMA,
   allowRemoteHttps: false,
   timeoutMs: 15000,
 });
@@ -44,13 +45,13 @@ function createDefaultProviderBundle() {
     defaultCloudApiConfig: DEFAULT_CLOUD_API_CONFIG,
     aliasMap: PROVIDER_ALIAS_MAP,
     builtinProviderIds: BUILTIN_PROVIDER_IDS,
-    createBuiltinProviders({ fetchFn, llmConfigPort, cloudApiConfigPort, hostRedactFn = null }) {
+    createBuiltinProviders({ fetchFn, llmConfigPort, cloudApiConfigPort }) {
       const list = [
         createGoogleTranslateAdapter({ fetchFn }),
         createLocalLlmAdapter({ fetchFn, llmConfigPort }),
       ];
       if (cloudApiConfigPort && typeof cloudApiConfigPort.getCloudApiConfig === 'function') {
-        list.push(createCloudApiAdapter({ fetchFn, cloudApiConfigPort, hostRedactFn }));
+        list.push(createCloudApiAdapter({ fetchFn, cloudApiConfigPort }));
       }
       return list;
     },
@@ -70,16 +71,16 @@ function createDefaultProviderBundle() {
       return `${cfg.preset || ''}|${cfg.baseUrl || ''}|${cfg.model || ''}|${cfg.timeoutMs || ''}`;
     },
     getProviderCacheVariant(providerId, cfg, cloudCfg) {
-      if (providerId === 'local-llm' && cfg && typeof cfg === 'object') {
+      if (providerId === BUILTIN_PROVIDER_ID.LOCAL_LLM && cfg && typeof cfg === 'object') {
         return `${cfg.apiFormat || ''}|${cfg.baseUrl || ''}|${cfg.model || ''}|${cfg.timeoutMs || ''}`;
       }
-      if (providerId === 'cloud-api' && cloudCfg && typeof cloudCfg === 'object') {
+      if (providerId === BUILTIN_PROVIDER_ID.CLOUD_API && cloudCfg && typeof cloudCfg === 'object') {
         return `${cloudCfg.preset || ''}|${cloudCfg.baseUrl || ''}|${cloudCfg.model || ''}|${cloudCfg.timeoutMs || ''}`;
       }
       return '';
     },
     shouldRetranslateOnConfigChange(providerId) {
-      return providerId === 'local-llm' || providerId === 'cloud-api';
+      return providerId === BUILTIN_PROVIDER_ID.LOCAL_LLM || providerId === BUILTIN_PROVIDER_ID.CLOUD_API;
     },
   };
 }

@@ -1733,7 +1733,7 @@ test('gm-fetch: detectGmXhr and createUserscriptFetch full lifecycle', async () 
       throw new Error('SYNC_XHR_FAIL');
     },
   });
-  await assert.rejects(() => throwFetch('https://example.com'), /SYNC_XHR_FAIL/);
+  await assert.rejects(() => throwFetch('https://example.com'), /GM_XHR_NETWORK_ERROR/);
 
   // Mid-flight AbortSignal aborts reqHandle (even when reqHandle.abort throws)
   let abortCalled = false;

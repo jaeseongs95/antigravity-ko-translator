@@ -1,6 +1,6 @@
 'use strict';
 
-const { CLOUD_API_PROTOCOL, hasOwn } = require('../../core/enums');
+const { BUILTIN_PROVIDER_ID, CLOUD_API_PROTOCOL, hasOwn, defineNullDataProperty } = require('../../core/enums');
 
 /**
  * External Cloud LLM Translation Adapter (OpenAI · Anthropic Claude · Google Gemini · OpenAI-Compatible)
@@ -777,15 +777,18 @@ async function buildCloudModelsHttpErrorResult(res) {
 }
 
 function buildCloudModelsRequestHeaders(validated) {
-  const headers = { Accept: 'application/json' };
+  const headers = Object.create(null);
+  defineNullDataProperty(headers, 'Accept', 'application/json');
   if (validated.protocol === CLOUD_API_PROTOCOL.ANTHROPIC) {
-    headers['anthropic-version'] = '2023-06-01';
+    defineNullDataProperty(headers, 'anthropic-version', '2023-06-01');
   }
-  const secretHeaders = {
-    [validated.headerName]: validated.headerPrefix
-      ? { secretKey: validated.secretKey, prefix: validated.headerPrefix }
-      : { secretKey: validated.secretKey },
-  };
+  const secretHeaders = Object.create(null);
+  const secretSpec = Object.create(null);
+  defineNullDataProperty(secretSpec, 'secretKey', validated.secretKey);
+  if (validated.headerPrefix) {
+    defineNullDataProperty(secretSpec, 'prefix', validated.headerPrefix);
+  }
+  defineNullDataProperty(secretHeaders, validated.headerName, secretSpec);
   return { headers, secretHeaders };
 }
 
@@ -1056,7 +1059,7 @@ function createCloudApiAdapter({
   }
 
   return {
-    id: 'cloud-api',
+    id: BUILTIN_PROVIDER_ID.CLOUD_API,
     get label() {
       try {
         const cfg = validateCloudApiConfig(cloudApiConfigPort.getCloudApiConfig());

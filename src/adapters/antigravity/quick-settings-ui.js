@@ -1,6 +1,16 @@
 'use strict';
 
-const { hasOwn } = require('../../core/enums');
+const {
+  BUILTIN_PROVIDER_ID,
+  DEFAULT_PROVIDER_ID,
+  LOCAL_LLM_FORMAT,
+  HOST_SURFACE,
+  UI_THEME,
+  UI_LAYOUT,
+  SECRETS_PERSISTENCE_MODE,
+  DIAGNOSTIC_CATEGORY,
+  hasOwn,
+} = require('../../core/enums');
 
 /**
  * Antigravity Statusbar Item & Quick Settings Modal / Settings Page (v5.0.0 — Pure `AddonContextV3`).
@@ -60,6 +70,7 @@ const {
 const {
   hasForbiddenSecretUrlParam,
   isAllowedDiagnosticCode,
+  sanitizeDiagnosticObject,
   sanitizeErrorLocal,
 } = require('../../core/secret-redactor');
 
@@ -1035,9 +1046,9 @@ function resolveLayoutMode(hostCapability, v3Ctx) {
   if (hostCapability && typeof hostCapability.getLayoutMode === 'function') {
     try {
       const m = hostCapability.getLayoutMode();
-      return m === 'mobile' || m === 'compact' ? m : 'desktop';
+      return m === UI_LAYOUT.MOBILE || m === UI_LAYOUT.COMPACT ? m : UI_LAYOUT.DESKTOP;
     } catch (_err) {
-      return 'desktop';
+      return UI_LAYOUT.DESKTOP;
     }
   }
   return readHostLayoutMode(v3Ctx || hostCapability);
@@ -1050,7 +1061,7 @@ function buildRedactedDiagnosticsText(status, hostCapability, layoutMode, redact
     version: safeStatus.version || (hostCapability && hostCapability.version) || 'unknown',
     surface: (hostCapability && hostCapability.surface) || safeStatus.hostId || 'unknown',
     hostVersion: (hostCapability && hostCapability.hostVersion) || null,
-    layoutMode: layoutMode || 'desktop',
+    layoutMode: layoutMode || UI_LAYOUT.DESKTOP,
     enabled: Boolean(safeStatus.enabled),
     provider: safeStatus.provider || null,
     translateThinking: Boolean(safeStatus.translateThinking),
@@ -1402,13 +1413,13 @@ function computeStatusbarMeta(status) {
   if (!active) {
     label = '번역:꺼짐';
     engineName = '꺼짐';
-  } else if (provider === 'local-llm') {
+  } else if (provider === BUILTIN_PROVIDER_ID.LOCAL_LLM) {
     label = '번역:LLM';
     engineName = '로컬 LLM';
-  } else if (provider === 'cloud-api') {
+  } else if (provider === BUILTIN_PROVIDER_ID.CLOUD_API) {
     label = '번역:API';
     engineName = '외부 API';
-  } else if (provider === 'google-translate') {
+  } else if (provider === BUILTIN_PROVIDER_ID.GOOGLE_TRANSLATE) {
     label = '번역:구글';
     engineName = '구글 번역';
   } else {
@@ -1431,7 +1442,7 @@ function computeStatusbarMeta(status) {
 
 function buildProbeUrl(baseUrl, apiFormat) {
   const cleanBase = stripTrailingSlashes(baseUrl);
-  if (apiFormat === 'openai') {
+  if (apiFormat === LOCAL_LLM_FORMAT.OPENAI) {
     return /\/v1$/i.test(cleanBase) ? `${cleanBase}/models` : `${cleanBase}/v1/models`;
   }
   return `${cleanBase.replace(/\/v1$/i, '')}/api/tags`;
@@ -1619,7 +1630,7 @@ function createQuickSettingsUi({
     try {
       const cfg = translator.getConfigSnapshot();
       const targetName =
-        cfg && (cfg.provider === 'local-llm' || cfg.provider === 'cloud-api') ? '구글 번역' : '로컬 LLM';
+        cfg && (cfg.provider === BUILTIN_PROVIDER_ID.LOCAL_LLM || cfg.provider === BUILTIN_PROVIDER_ID.CLOUD_API) ? '구글 번역' : '로컬 LLM';
       return `번역 엔진 전환 (→ ${targetName})`;
     } catch (_err) {
       return '번역 엔진 전환 (구글 ↔ 로컬 LLM)';
@@ -1705,7 +1716,7 @@ function createQuickSettingsUi({
           id: STATUSBAR_ADDON_ID,
           label: meta.label,
           getLabel: () => computeStatusbarMeta(translator.getStatus()).label,
-          surfaces: ['desktop', 'remote-web'],
+          surfaces: [HOST_SURFACE.DESKTOP, HOST_SURFACE.REMOTE_WEB],
           tooltip: meta.title,
           align: 'right',
           priority: meta.order,
@@ -1726,7 +1737,7 @@ function createQuickSettingsUi({
     }
     try {
       const cfg = translator.getConfigSnapshot();
-      const nextProvider = cfg.provider === 'local-llm' || cfg.provider === 'cloud-api' ? 'google-translate' : 'local-llm';
+      const nextProvider = cfg.provider === BUILTIN_PROVIDER_ID.LOCAL_LLM || cfg.provider === BUILTIN_PROVIDER_ID.CLOUD_API ? BUILTIN_PROVIDER_ID.GOOGLE_TRANSLATE : BUILTIN_PROVIDER_ID.LOCAL_LLM;
       const patch = {
         enabled: true,
         provider: nextProvider,
@@ -1741,7 +1752,7 @@ function createQuickSettingsUi({
         openModal({ initialError: errMsg });
       } else {
         uiFeedback.showToast({
-          message: nextProvider === 'local-llm' ? '번역 엔진 전환: 로컬 LLM' : '번역 엔진 전환: 구글 번역',
+          message: nextProvider === BUILTIN_PROVIDER_ID.LOCAL_LLM ? '번역 엔진 전환: 로컬 LLM' : '번역 엔진 전환: 구글 번역',
           variant: 'info',
           durationMs: 2200,
         });
@@ -1861,13 +1872,13 @@ function createQuickSettingsUi({
       } else if (!isTranslationActiveStatus(status)) {
         badgeEl.textContent = '번역 꺼짐';
         badgeEl.setAttribute('data-state', 'off');
-      } else if (status.provider === 'local-llm') {
+      } else if (status.provider === BUILTIN_PROVIDER_ID.LOCAL_LLM) {
         badgeEl.textContent = '활성 · 로컬 LLM';
         badgeEl.setAttribute('data-state', 'on');
-      } else if (status.provider === 'cloud-api') {
+      } else if (status.provider === BUILTIN_PROVIDER_ID.CLOUD_API) {
         badgeEl.textContent = '활성 · 외부 API';
         badgeEl.setAttribute('data-state', 'on');
-      } else if (status.provider === 'google-translate') {
+      } else if (status.provider === BUILTIN_PROVIDER_ID.GOOGLE_TRANSLATE) {
         badgeEl.textContent = '활성 · 구글 번역';
         badgeEl.setAttribute('data-state', 'on');
       } else {
@@ -1941,7 +1952,7 @@ function createQuickSettingsUi({
 
     const cfg = translator.getConfigSnapshot();
     const status = translator.getStatus();
-    let selectedProvider = cfg.provider || 'google-translate';
+    let selectedProvider = cfg.provider || DEFAULT_PROVIDER_ID;
     let importing = false;
     let recovering = false;
     let clearingCache = false;
@@ -1956,7 +1967,7 @@ function createQuickSettingsUi({
     }
 
     function applyThemeToCard(mode, tokenCss = null) {
-      const safeMode = mode === 'light' ? 'light' : 'dark';
+      const safeMode = mode === UI_THEME.LIGHT ? UI_THEME.LIGHT : UI_THEME.DARK;
       card.setAttribute('data-theme', safeMode);
       if (mountRoot && mountRoot.style && typeof mountRoot.style.setProperty === 'function') {
         try {
@@ -1980,7 +1991,7 @@ function createQuickSettingsUi({
     if (themeFacade.available) {
       const unsubTheme = themeFacade.onDidChange((snap) => {
         if (disposed) return;
-        applyThemeToCard(snap && snap.mode === 'light' ? 'light' : 'dark', themeFacade.getTokenCss());
+        applyThemeToCard(snap && snap.mode === UI_THEME.LIGHT ? UI_THEME.LIGHT : UI_THEME.DARK, themeFacade.getTokenCss());
       });
       if (typeof unsubTheme === 'function') {
         activeCardCleanups.push(unsubTheme);
@@ -2069,8 +2080,8 @@ function createQuickSettingsUi({
     body.appendChild(bridgeBar);
 
     const isRemoteSurface =
-      (hostCapability && hostCapability.surface === 'remote-web') ||
-      (v3Ctx && v3Ctx.env && v3Ctx.env.surface === 'remote-web');
+      (hostCapability && hostCapability.surface === HOST_SURFACE.REMOTE_WEB) ||
+      (v3Ctx && v3Ctx.env && v3Ctx.env.surface === HOST_SURFACE.REMOTE_WEB);
     function renderRemoteBridgeState(bridgeState) {
       if (!bridgeState || (!bridgeState.available && !isRemoteSurface)) {
         bridgeBar.hidden = true;
@@ -2118,9 +2129,9 @@ function createQuickSettingsUi({
     engineGrid.setAttribute('aria-label', '번역 엔진 선택');
 
     const engineOptions = [
-      { id: 'google-translate', name: '구글 번역', desc: '빠른 응답 · 별도 서버 불필요' },
-      { id: 'local-llm', name: '로컬 LLM', desc: 'Ollama / OpenAI 호환 로컬 모델' },
-      { id: 'cloud-api', name: '외부 API', desc: 'OpenAI · Claude · Gemini' },
+      { id: BUILTIN_PROVIDER_ID.GOOGLE_TRANSLATE, name: '구글 번역', desc: '빠른 응답 · 별도 서버 불필요' },
+      { id: BUILTIN_PROVIDER_ID.LOCAL_LLM, name: '로컬 LLM', desc: 'Ollama / OpenAI 호환 로컬 모델' },
+      { id: BUILTIN_PROVIDER_ID.CLOUD_API, name: '외부 API', desc: 'OpenAI · Claude · Gemini' },
     ];
     for (const cp of cfg.customProviders || []) {
       const normCpId = cp && typeof cp.id === 'string' ? cp.id.trim().toLowerCase() : '';
@@ -2143,8 +2154,8 @@ function createQuickSettingsUi({
         btn.setAttribute('aria-checked', isSelected ? 'true' : 'false');
         btn.tabIndex = isSelected ? 0 : -1;
       }
-      llmBox.hidden = selectedProvider !== 'local-llm';
-      cloudBox.hidden = selectedProvider !== 'cloud-api';
+      llmBox.hidden = selectedProvider !== BUILTIN_PROVIDER_ID.LOCAL_LLM;
+      cloudBox.hidden = selectedProvider !== BUILTIN_PROVIDER_ID.CLOUD_API;
     }
 
     function selectEngineByIndex(idx) {
@@ -2159,7 +2170,7 @@ function createQuickSettingsUi({
           nextBtn.focus();
         } catch (_err) {}
       }
-      if (nextOpt.id === 'cloud-api') {
+      if (nextOpt.id === BUILTIN_PROVIDER_ID.CLOUD_API) {
         void refreshCloudKeyStatus({ autoLoadModels: true });
       }
     }
@@ -2182,7 +2193,7 @@ function createQuickSettingsUi({
       btn.addEventListener('click', () => {
         selectedProvider = opt.id;
         syncSelectedEngineUi();
-        if (opt.id === 'cloud-api') {
+        if (opt.id === BUILTIN_PROVIDER_ID.CLOUD_API) {
           void refreshCloudKeyStatus({ autoLoadModels: true });
         }
       });
@@ -2233,15 +2244,15 @@ function createQuickSettingsUi({
     formatSelect.className = 'ko-qs-select';
     formatSelect.setAttribute('data-testid', 'ko-qs-llm-format');
     for (const [val, text] of [
-      ['ollama', 'Ollama (/api/chat)'],
-      ['openai', 'OpenAI 호환 (/v1/chat/completions)'],
+      [LOCAL_LLM_FORMAT.OLLAMA, 'Ollama (/api/chat)'],
+      [LOCAL_LLM_FORMAT.OPENAI, 'OpenAI 호환 (/v1/chat/completions)'],
     ]) {
       const o = targetDoc.createElement('option');
       o.value = val;
       o.textContent = text;
       formatSelect.appendChild(o);
     }
-    formatSelect.value = llmCfg.apiFormat === 'openai' || llmCfg.apiFormat === 'openai-compat' ? 'openai' : 'ollama';
+    formatSelect.value = llmCfg.apiFormat === LOCAL_LLM_FORMAT.OPENAI || llmCfg.apiFormat === 'openai-compat' ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA;
     formatField.appendChild(formatLbl);
     formatField.appendChild(formatSelect);
 
@@ -2355,7 +2366,7 @@ function createQuickSettingsUi({
               getPersistenceMode: () =>
                 typeof v3Ctx.secrets.getPersistenceMode === 'function'
                   ? v3Ctx.secrets.getPersistenceMode()
-                  : 'os-encrypted',
+                  : SECRETS_PERSISTENCE_MODE.OS_ENCRYPTED,
               set: (k, v) => Promise.resolve(v3Ctx.secrets.set(k, v)),
               has: (k) => Promise.resolve(v3Ctx.secrets.has(k)),
               delete: (k) => Promise.resolve(v3Ctx.secrets.delete(k)),
@@ -2366,7 +2377,7 @@ function createQuickSettingsUi({
             }
           : {
               available: false,
-              getPersistenceMode: () => 'none',
+              getPersistenceMode: () => SECRETS_PERSISTENCE_MODE.NONE,
               set: async () => ({ ok: false, reason: 'ERR_SECRETS_UNAVAILABLE' }),
               has: async () => false,
               delete: async () => false,
@@ -2624,7 +2635,7 @@ function createQuickSettingsUi({
     body.appendChild(cloudBox);
 
     function formatPersistenceLabel(mode) {
-      if (mode === 'os-encrypted') return 'OS 암호화';
+      if (mode === SECRETS_PERSISTENCE_MODE.OS_ENCRYPTED) return 'OS 암호화';
       if (mode === 'remote-bridge') return 'Remote Bridge';
       if (mode === 'session-memory') return '세션 메모리';
       return '미지원';
@@ -2740,7 +2751,7 @@ function createQuickSettingsUi({
             presetUrlValid = false;
           }
           const cacheKey = `${activePresetId}|${activeBaseUrl}`;
-          if (presetUrlValid && autoLoadModels && selectedProvider === 'cloud-api' && !fetchedModelsCache.has(cacheKey)) {
+          if (presetUrlValid && autoLoadModels && selectedProvider === BUILTIN_PROVIDER_ID.CLOUD_API && !fetchedModelsCache.has(cacheKey)) {
             void loadVendorCloudModels({ silent: true });
           }
         } else {
@@ -2969,7 +2980,7 @@ function createQuickSettingsUi({
         throw new Error('ERR_INVALID_LLM_TIMEOUT_MS');
       }
       const model = String(modelInput.value || '').trim().slice(0, 128) || 'gemma3:4b';
-      const apiFormat = formatSelect.value === 'openai' ? 'openai' : 'ollama';
+      const apiFormat = formatSelect.value === LOCAL_LLM_FORMAT.OPENAI ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA;
       return {
         baseUrl: stripTrailingSlashes(parsedUrl.href),
         model,
@@ -3015,10 +3026,7 @@ function createQuickSettingsUi({
           saved: false,
           ok: false,
           reason: secCode,
-          diagnostic:
-            res && typeof res === 'object' && res.diagnostic && typeof res.diagnostic === 'object' && isAllowedDiagnosticCode(res.diagnostic.code)
-              ? res.diagnostic
-              : null,
+          diagnostic: sanitizeDiagnosticObject(res && typeof res === 'object' ? res.diagnostic : null, DIAGNOSTIC_CATEGORY.AUTH),
         };
       }
       apiKeyInput.value = '';
@@ -3056,7 +3064,7 @@ function createQuickSettingsUi({
             translateThinking: true,
             showThinking: true,
             translateStaticUi: true,
-            provider: 'google-translate',
+            provider: DEFAULT_PROVIDER_ID,
             llmConfig: { ...DEFAULT_LLM_CONFIG },
             cloudApiConfig: { ...DEFAULT_CLOUD_API_CONFIG },
           };
@@ -3072,7 +3080,7 @@ function createQuickSettingsUi({
             return;
           }
           let nextCloudConfig = { ...DEFAULT_CLOUD_API_CONFIG, ...(cfg.cloudApiConfig || {}) };
-          if (selectedProvider === 'cloud-api') {
+          if (selectedProvider === BUILTIN_PROVIDER_ID.CLOUD_API) {
             try {
               nextCloudConfig = readValidatedCloudInput();
             } catch (err) {

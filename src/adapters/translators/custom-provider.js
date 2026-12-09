@@ -1,6 +1,6 @@
 'use strict';
 
-const { hasOwn } = require('../../core/enums');
+const { hasOwn, defineNullDataProperty } = require('../../core/enums');
 
 const { normalizeProviderId } = require('../../core/provider-registry');
 const { BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('./provider-constants');
@@ -301,7 +301,13 @@ function createCustomProviderAdapter(rawSpec, {
         targetLang: (ctx && ctx.targetLang) || 'ko',
       };
       const requestBody = interpolateTemplateNode(spec.bodyTemplate, vars);
-      const reqHeaders = Object.assign({}, spec.headers, { 'Content-Type': 'application/json' });
+      const reqHeaders = Object.create(null);
+      if (spec.headers && typeof spec.headers === 'object') {
+        for (const [k, v] of Object.entries(spec.headers)) {
+          defineNullDataProperty(reqHeaders, k, v);
+        }
+      }
+      defineNullDataProperty(reqHeaders, 'Content-Type', 'application/json');
 
       const linked = createLinkedAbort(signal, spec.timeoutMs, setTimer, clearTimer);
       try {

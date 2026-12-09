@@ -48,8 +48,6 @@ const RESERVED_SETTINGS_FILES = new Set([
   'build-manifest.json',
   'package.json',
 ]);
-const SEMVER_RE =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 /**
  * @typedef {object} ManifestValidationResult
@@ -357,7 +355,7 @@ function validateAddonManifestContract(
   if (typeof manifest.displayName !== 'string' || !manifest.displayName.trim()) {
     return { ok: false, reason: 'ERR_MISSING_DISPLAY_NAME' };
   }
-  if (typeof manifest.version !== 'string' || !SEMVER_RE.test(manifest.version)) {
+  if (typeof manifest.version !== 'string' || !parseSemver(manifest.version)) {
     return { ok: false, reason: 'ERR_INVALID_VERSION' };
   }
   if (manifest.trustLevel !== undefined && manifest.trustLevel !== 'trusted' && manifest.trustLevel !== 'restricted') {
@@ -578,18 +576,16 @@ function readInstalledAddonHostVersion(loaderScriptPath) {
  * Registers the validated source addon manifest into `<appDir>/addons.d/<pluginId>.json` under an exclusive lock.
  *
  * @param {Partial<import('./paths').HostPathMap> | null} [pathOverrides=null]
- * @param {import('./profiles/antigravity').AntigravityHostProfile} [profile=ANTIGRAVITY_HOST_PROFILE]
+ * @param {Record<string, unknown> | null} [profile=null]
  * @returns {{ ok: boolean, reason?: string, manifestPath?: string, manifest: Record<string, unknown>, manifestValidation?: ManifestValidationResult }}
  */
-function resolveActiveHostProfile(profile) {
-  if (profile && typeof profile === 'object') return profile;
-  const { ANTIGRAVITY_HOST_PROFILE } = require('./profiles/antigravity');
-  return ANTIGRAVITY_HOST_PROFILE;
-}
-
 function registerAddonManifest(pathOverrides = null, profile = null) {
-  const activeProfile = resolveActiveHostProfile(profile);
+  const activeProfile = profile && typeof profile === 'object' ? profile : undefined;
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
+  const expectedHostProfileId =
+    (activeProfile && typeof activeProfile.id === 'string' && activeProfile.id) ||
+    (typeof p.HOST_PROFILE_ID === 'string' && p.HOST_PROFILE_ID) ||
+    undefined;
   const manifest = loadSourceAddonManifest(p.SOURCE_MANIFEST_PATH);
 
   const lockToken = acquireExclusiveLock(p.ADDONS_LOCK_PATH, 30000);
@@ -598,7 +594,7 @@ function registerAddonManifest(pathOverrides = null, profile = null) {
   }
   try {
     const validation = validateAddonManifestContract(manifest, p.PLUGINS_ROOT_DIR, {
-      expectedHostProfileId: activeProfile.id,
+      expectedHostProfileId,
       checkFilesExist: true,
     });
     if (!validation.ok) {
@@ -623,11 +619,11 @@ function registerAddonManifest(pathOverrides = null, profile = null) {
  * Unregisters this plugin's manifest from `<appDir>/addons.d/` without touching shared host files.
  *
  * @param {Partial<import('./paths').HostPathMap> | null} [pathOverrides=null]
- * @param {import('./profiles/antigravity').AntigravityHostProfile} [profile=ANTIGRAVITY_HOST_PROFILE]
+ * @param {Record<string, unknown> | null} [profile=null]
  * @returns {boolean}
  */
 function unregisterAddonManifest(pathOverrides = null, profile = null) {
-  const activeProfile = resolveActiveHostProfile(profile);
+  const activeProfile = profile && typeof profile === 'object' ? profile : undefined;
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
   if (!isDirectChildOfDir(p.ADDONS_DIR, p.MANIFEST_PATH)) {
     throw new Error('ERR_INVALID_MANIFEST_PATH');

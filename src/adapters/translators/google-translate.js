@@ -1,5 +1,7 @@
 'use strict';
 
+const { BUILTIN_PROVIDER_ID } = require('../../core/enums');
+
 const DEFAULT_GTX_ENDPOINT = 'https://translate.googleapis.com/translate_a/single';
 
 function tryComposeNativeAbortSignal(localSignal, externalSignal) {
@@ -75,7 +77,7 @@ function createGoogleTranslateAdapter({
   }
 
   return {
-    id: 'google-translate',
+    id: BUILTIN_PROVIDER_ID.GOOGLE_TRANSLATE,
     label: 'Google 번역 (웹 무료 API)',
     description: '빠른 응답 · 추가 리소스 소모 없음 · 네트워크 연결 필요',
     supportsRemote: true,
