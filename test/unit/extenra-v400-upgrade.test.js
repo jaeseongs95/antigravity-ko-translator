@@ -139,7 +139,7 @@ test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail 
       null,
       null
     );
-    assert.equal(statusReport.version, '5.0.1');
+    assert.equal(statusReport.version, '5.0.2');
   } finally {
     fs.rmSync(nullOptsTmp, { recursive: true, force: true });
   }
@@ -181,7 +181,7 @@ test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved se
   const baseManifest = loadSourceAddonManifest(MANIFEST_PATH);
 
   // 1. Live manifest requires Extenra >= 5.0.0
-  assert.equal(baseManifest.version, '5.0.1');
+  assert.equal(baseManifest.version, '5.0.2');
   assert.equal(baseManifest.compatibility.minHostVersion, '5.0.0');
   const oldHost = validateAddonManifestContract(baseManifest, null, {
     expectedHostProfileId: 'antigravity-desktop',

@@ -1,6 +1,6 @@
 'use strict';
 
-const { SNAPSHOT_STATUS, hasOwn } = require('../core/enums');
+const { SNAPSHOT_STATUS, UI_THEME, HOST_SURFACE, DANGEROUS_PROTO_KEYS, hasOwn } = require('../core/enums');
 
 /**
  * Vendor-Neutral Pure Read-Only DOM Overlay Runtime Bootstrap (AddonManifest.v3).
@@ -48,7 +48,7 @@ function resolveBooleanOption(overrideVal, fallback) {
 function canonicalizeProviderId(rawId, aliasMap = {}) {
   if (typeof rawId !== 'string') return null;
   const trimmed = rawId.trim().toLowerCase();
-  if (!trimmed || trimmed === '__proto__' || trimmed === 'constructor' || trimmed === 'prototype') return null;
+  if (!trimmed || DANGEROUS_PROTO_KEYS.has(trimmed)) return null;
   const mapped =
     aliasMap && hasOwn(aliasMap, trimmed)
       ? aliasMap[trimmed]
@@ -67,7 +67,12 @@ function unwrapHostSettingsSnapshot(snapshot) {
       data: null,
     };
   }
-  if (snapshot.status === 'ok' && snapshot.data && typeof snapshot.data === 'object' && !Array.isArray(snapshot.data)) {
+  if (
+    snapshot.status === SNAPSHOT_STATUS.OK &&
+    snapshot.data &&
+    typeof snapshot.data === 'object' &&
+    !Array.isArray(snapshot.data)
+  ) {
     return {
       ok: true,
       enabled: snapshot.data.enabled !== false,
@@ -77,7 +82,7 @@ function unwrapHostSettingsSnapshot(snapshot) {
       data: snapshot.data,
     };
   }
-  if (snapshot.status === 'missing') {
+  if (snapshot.status === SNAPSHOT_STATUS.MISSING) {
     return {
       ok: false,
       enabled: false,
@@ -110,7 +115,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '5.0.1',
+  version = '5.0.2',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -157,7 +162,7 @@ function createTranslatorRuntime({
     try {
       rawSnap = hostCapability.getSettings();
     } catch (_err) {
-      rawSnap = { status: 'error', reason: 'ERR_SETTINGS_BRIDGE_READ_FAILED', data: null };
+      rawSnap = { status: SNAPSHOT_STATUS.ERROR, reason: 'ERR_SETTINGS_BRIDGE_READ_FAILED', data: null };
     }
     const unwrapped = unwrapHostSettingsSnapshot(rawSnap);
     if (unwrapped.ok) {
@@ -575,7 +580,11 @@ function createTranslatorRuntime({
     hostCapability && hostCapability.theme && typeof hostCapability.theme.getMode === 'function'
       ? hostCapability.theme
       : null;
-  let activeThemeMode = hostThemeFacade ? (hostThemeFacade.getMode() === 'light' ? 'light' : 'dark') : 'dark';
+  let activeThemeMode = hostThemeFacade
+    ? hostThemeFacade.getMode() === UI_THEME.LIGHT
+      ? UI_THEME.LIGHT
+      : UI_THEME.DARK
+    : UI_THEME.DARK;
 
   function redactRuntimeError(raw) {
     if (!raw) return null;
@@ -816,7 +825,7 @@ function createTranslatorRuntime({
       try {
         const unsubTheme = hostThemeFacade.onDidChange((snap) => {
           if (disposed) return;
-          const nextMode = snap && snap.mode === 'light' ? 'light' : 'dark';
+          const nextMode = snap && snap.mode === UI_THEME.LIGHT ? UI_THEME.LIGHT : UI_THEME.DARK;
           if (nextMode !== activeThemeMode) {
             activeThemeMode = nextMode;
             if (runtimeActive) {
@@ -984,7 +993,7 @@ function createTranslatorRuntime({
         (hostCapability && typeof hostCapability.hostProfileId === 'string' && hostCapability.hostProfileId) ||
         (hostCapability && typeof hostCapability.surface === 'string' && hostCapability.surface) ||
         hostAdapter.id ||
-        'unknown',
+        HOST_SURFACE.UNKNOWN,
       started,
       disposed,
       enabled: state.enabled,

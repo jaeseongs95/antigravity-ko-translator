@@ -1,9 +1,9 @@
 'use strict';
 
-const { hasOwn } = require('./enums');
+const { DANGEROUS_PROTO_KEYS, hasOwn } = require('./enums');
 
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const FORBIDDEN_KEYS = DANGEROUS_PROTO_KEYS;
 
 /**
  * Normalizes and validates a translation provider identifier against optional aliases and prototype-key guards.

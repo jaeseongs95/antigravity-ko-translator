@@ -76,6 +76,7 @@ const SNAPSHOT_STATUS = Object.freeze({
 
 const SECRETS_PERSISTENCE_MODE = Object.freeze({
   OS_ENCRYPTED: 'os-encrypted',
+  REMOTE_BRIDGE: 'remote-bridge',
   MEMORY: 'memory',
   SESSION_MEMORY: 'session-memory',
   NONE: 'none',

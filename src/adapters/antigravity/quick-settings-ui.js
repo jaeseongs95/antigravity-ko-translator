@@ -1061,7 +1061,7 @@ function buildRedactedDiagnosticsText(status, hostCapability, layoutMode, redact
   const payload = {
     pluginId: 'ko-thought-translator',
     version: safeStatus.version || (hostCapability && hostCapability.version) || 'unknown',
-    surface: (hostCapability && hostCapability.surface) || safeStatus.hostId || 'unknown',
+    surface: (hostCapability && hostCapability.surface) || safeStatus.hostId || HOST_SURFACE.UNKNOWN,
     hostVersion: (hostCapability && hostCapability.hostVersion) || null,
     layoutMode: layoutMode || UI_LAYOUT.DESKTOP,
     enabled: Boolean(safeStatus.enabled),
@@ -2638,8 +2638,8 @@ function createQuickSettingsUi({
 
     function formatPersistenceLabel(mode) {
       if (mode === SECRETS_PERSISTENCE_MODE.OS_ENCRYPTED) return 'OS 암호화';
-      if (mode === 'remote-bridge') return 'Remote Bridge';
-      if (mode === 'session-memory') return '세션 메모리';
+      if (mode === SECRETS_PERSISTENCE_MODE.REMOTE_BRIDGE) return 'Remote Bridge';
+      if (mode === SECRETS_PERSISTENCE_MODE.SESSION_MEMORY) return '세션 메모리';
       return '미지원';
     }
 

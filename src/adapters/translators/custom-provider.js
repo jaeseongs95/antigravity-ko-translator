@@ -1,6 +1,6 @@
 'use strict';
 
-const { hasOwn, defineNullDataProperty } = require('../../core/enums');
+const { DANGEROUS_PROTO_KEY, DANGEROUS_PROTO_KEYS, hasOwn, defineNullDataProperty } = require('../../core/enums');
 
 const { normalizeProviderId } = require('../../core/provider-registry');
 const { BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('./provider-constants');
@@ -24,9 +24,9 @@ const {
 
 const HEADER_NAME_REGEX = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const FORBIDDEN_HEADER_NAMES = new Set([
-  '__proto__',
-  'prototype',
-  'constructor',
+  DANGEROUS_PROTO_KEY.PROTO,
+  DANGEROUS_PROTO_KEY.PROTOTYPE,
+  DANGEROUS_PROTO_KEY.CONSTRUCTOR,
   'host',
   'cookie',
   'cookie2',
@@ -49,7 +49,7 @@ const FORBIDDEN_HEADER_NAMES = new Set([
   'origin',
   'referer',
 ]);
-const FORBIDDEN_PATH_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
+const FORBIDDEN_PATH_SEGMENTS = DANGEROUS_PROTO_KEYS;
 const SINGLE_PASS_TEMPLATE_VAR_REGEX = /\{\{(text|sourceLang|targetLang)\}\}/g;
 
 function sanitizeLabel(rawLabel, fallbackId) {

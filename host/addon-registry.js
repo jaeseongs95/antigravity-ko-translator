@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { resolveHostPaths } = require('./paths');
+const { DANGEROUS_PROTO_KEYS } = require('../src/core/enums');
 const { parseStrictSemver } = require('./node-version-guard');
 const {
   inspectSafeSettingsPath,
@@ -31,7 +32,7 @@ const SETTINGS_FILE_RE = /^[a-z0-9][a-z0-9._-]{1,63}\.json$/;
 const GITHUB_SLUG_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const UPDATE_ASSET_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const WINDOWS_DOS_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
+const FORBIDDEN_IDS = DANGEROUS_PROTO_KEYS;
 const RESERVED_SETTINGS_FILES = new Set([
   'trust-policy.json',
   'trusted-sources.json',

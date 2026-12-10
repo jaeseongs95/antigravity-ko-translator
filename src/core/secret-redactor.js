@@ -1462,6 +1462,13 @@ function stepParamListQuote(str, p, startPos, tracker) {
   return p + 1;
 }
 
+function isParamListBoundaryAfterSpace(str, wsPos) {
+  const afterWs = skipHorizontalSpaces(str, wsPos + 1);
+  if (afterWs >= str.length) return false;
+  const tokEnd = scanTokenRun(str, afterWs);
+  return tokEnd > afterWs && isNextFieldBoundaryToken(str.slice(afterWs, tokEnd));
+}
+
 function scanParamListAuthValue(str, startPos, tracker = null) {
   const n = str.length;
   let p = startPos;
@@ -1470,6 +1477,9 @@ function scanParamListAuthValue(str, startPos, tracker = null) {
     if (ch === 10 || ch === 13 || ch === 125) break;
     if (ch === 124 && p > startPos && str.charCodeAt(p - 1) === 32) {
       return p - 1;
+    }
+    if ((ch === 32 || ch === 9) && p > startPos && isParamListBoundaryAfterSpace(str, p)) {
+      break;
     }
     const next = stepParamListQuote(str, p, startPos, tracker);
     if (next < 0) break;
@@ -1570,16 +1580,16 @@ const CUSTOM_AUTH_PROSE_STOP_WORDS = new Set([
 
 const CLI_OPTION_TOKEN_RE = /^-(?:[A-Za-z]|-[A-Za-z][A-Za-z0-9-]*)$/;
 
-function isNextFieldBoundaryToken(tok) {
+function isNextFieldBoundaryToken(rawTok) {
   return (
-    CLI_OPTION_TOKEN_RE.test(tok) ||
-    tok.endsWith(':') ||
-    tok.indexOf('://') !== -1 ||
-    CUSTOM_AUTH_PROSE_STOP_WORDS.has(tok)
+    CLI_OPTION_TOKEN_RE.test(rawTok) ||
+    rawTok.endsWith(':') ||
+    rawTok.indexOf('://') !== -1 ||
+    CUSTOM_AUTH_PROSE_STOP_WORDS.has(rawTok.toLowerCase())
   );
 }
 
-function scanNextCustomAuthPart(str, p, partCount, tracker) {
+function scanNextCustomAuthPart(str, p, tracker) {
   if (isCustomAuthStopBoundary(str, p)) return -1;
   const quoted = scanQuotedAt(str, p, tracker);
   if (quoted) {
@@ -1589,7 +1599,7 @@ function scanNextCustomAuthPart(str, p, partCount, tracker) {
   if (isQuoteCode(ch) || ch === 92) return -1;
   const tokEnd = scanTokenRun(str, p);
   if (tokEnd === p) return -1;
-  if (partCount > 0 && isNextFieldBoundaryToken(str.slice(p, tokEnd))) return -1;
+  if (isNextFieldBoundaryToken(str.slice(p, tokEnd))) return -1;
   return tokEnd;
 }
 
@@ -1621,13 +1631,11 @@ function scanCustomAuthCredentials(str, afterSpaces, tracker) {
   if (str.startsWith('[REDACTED]', afterSpaces)) return null;
   let p = afterSpaces;
   let lastEnd = -1;
-  let partCount = 0;
 
   while (p < str.length) {
-    const partEnd = scanNextCustomAuthPart(str, p, partCount, tracker);
+    const partEnd = scanNextCustomAuthPart(str, p, tracker);
     if (partEnd < 0) break;
     lastEnd = partEnd;
-    partCount += 1;
     const step = resolveCustomAuthNextStep(str, p, partEnd, tracker);
     if (step.done) return step.end;
     p = step.nextPos;
@@ -1663,18 +1671,55 @@ function scanAuthSchemeValue(str, valStart, { isAuthHeader = false, tracker = nu
   return isAuthHeader ? scanCustomAuthCredentials(str, afterSpaces, tracker) : null;
 }
 
-function scanUnquotedHeaderOrAuthValue(str, valStart, { isCookieHeader = false, isAuthHeader = false, tracker = null } = {}) {
-  if (valStart >= str.length || str.startsWith('[REDACTED]', valStart)) return null;
-  if (isCookieHeader) {
+function isCliCookieTokenChar(code) {
+  return isTokenChar(code) || code === 59;
+}
+
+function scanCliCookieRun(str, pos) {
+  let p = pos;
+  while (p < str.length && isCliCookieTokenChar(str.charCodeAt(p))) {
+    p += 1;
+  }
+  return p;
+}
+
+function scanCliCookieArg(str, pos, tracker) {
+  let end = scanCliCookieRun(str, pos);
+  if (end > pos && str.charCodeAt(end - 1) === 61 && end < str.length) {
+    const quoted = scanQuotedAt(str, end, tracker);
+    if (quoted) end = quoted.nextPos;
+  }
+  return end;
+}
+
+function scanCookieHeaderOrCliValue(str, valStart, singleCliToken, tracker) {
+  if (!singleCliToken) {
     return scanParamListAuthValue(str, valStart, tracker);
   }
+  const cookieEnd = scanCliCookieArg(str, valStart, tracker);
+  if (cookieEnd <= valStart) return null;
+  return isSentinelRedactedValue(str.slice(valStart, cookieEnd)) ? null : cookieEnd;
+}
+
+function scanUnquotedHeaderOrAuthValue(
+  str,
+  valStart,
+  { isCookieHeader = false, isAuthHeader = false, singleCliToken = false, tracker = null } = {}
+) {
+  if (valStart >= str.length || str.startsWith('[REDACTED]', valStart)) return null;
   const directQuoted = scanQuotedAt(str, valStart, tracker);
-  if (directQuoted) {
+  if (directQuoted && (!isCookieHeader || str.charCodeAt(directQuoted.nextPos) !== 61)) {
     if (directQuoted.contentEnd <= directQuoted.contentStart) return null;
     if (isSentinelRedactedValue(str.slice(directQuoted.contentStart, directQuoted.contentEnd))) return null;
     return directQuoted.nextPos;
   }
-  const schemeEnd = scanAuthSchemeValue(str, valStart, { isAuthHeader, tracker });
+  if (isCookieHeader) {
+    return scanCookieHeaderOrCliValue(str, valStart, singleCliToken, tracker);
+  }
+  const schemeEnd = scanAuthSchemeValue(str, valStart, {
+    isAuthHeader: isAuthHeader && !singleCliToken,
+    tracker,
+  });
   if (schemeEnd === -1) return null;
   if (schemeEnd !== null) return schemeEnd;
 
@@ -1894,7 +1939,7 @@ function isSpaceSeparatedCliSecretFlag(leadHyphens, norm, sepPos, wordEnd, sepCh
   return leadHyphens === 1 && SINGLE_DASH_CLI_SECRET_FLAGS.has(norm);
 }
 
-function matchUnquotedHeaderAssignment(str, wordEnd, wordLower, tracker, leadHyphens = 0) {
+function matchUnquotedHeaderAssignment(str, wordEnd, wordLower, tracker, leadHyphens = 0, singleCliToken = false) {
   if (wordLower.length < 3 || wordLower.length > 24) return null;
   const norm = wordLower.indexOf('-') !== -1 ? wordLower.replace(/-/g, '_') : wordLower;
   if (!NORMALIZED_SECRET_HEADER_SET.has(norm) || norm === 'auth') return null;
@@ -1912,21 +1957,28 @@ function matchUnquotedHeaderAssignment(str, wordEnd, wordLower, tracker, leadHyp
   return scanUnquotedHeaderOrAuthValue(str, valStart, {
     isCookieHeader: COOKIE_HEADER_SET.has(norm),
     isAuthHeader: AUTH_HEADER_SET.has(norm),
+    singleCliToken: singleCliToken || leadHyphens > 0,
     tracker,
   });
 }
 
-function pushHyphenTrimmedCandidate(out, start, lower) {
-  out.push({ start, lower, leadHyphens: 0 });
+function isPrecededByCliHeaderEquals(str, wordStart) {
+  if (wordStart < 9 || str.charCodeAt(wordStart - 1) !== 61) return false;
+  const prefix = str.slice(Math.max(0, wordStart - 16), wordStart - 1).toLowerCase();
+  return prefix.endsWith('--header') || prefix.endsWith('--proxy-header');
+}
+
+function pushHyphenTrimmedCandidate(out, start, lower, cliHeaderEquals = false) {
+  out.push({ start, lower, leadHyphens: 0, singleCliToken: cliHeaderEquals });
   if (lower.charCodeAt(0) !== 45) return;
   let lead = 1;
   while (lead < lower.length && lower.charCodeAt(lead) === 45) {
     lead += 1;
   }
   if (lead < lower.length) {
-    out.push({ start: start + lead, lower: lower.slice(lead), leadHyphens: lead });
+    out.push({ start: start + lead, lower: lower.slice(lead), leadHyphens: lead, singleCliToken: true });
     if (lead === 1 && lower.charCodeAt(1) === 104 && lower.length > 4) {
-      out.push({ start: start + 2, lower: lower.slice(2), leadHyphens: 0 });
+      out.push({ start: start + 2, lower: lower.slice(2), leadHyphens: 0, singleCliToken: true });
     }
   }
 }
@@ -1958,7 +2010,8 @@ function getEscapedWhitespacePrefixLength(wordLower) {
 
 function buildUnquotedWordCandidates(str, wordStart, wordLower) {
   const candidates = [];
-  pushHyphenTrimmedCandidate(candidates, wordStart, wordLower);
+  const cliHeaderEquals = isPrecededByCliHeaderEquals(str, wordStart);
+  pushHyphenTrimmedCandidate(candidates, wordStart, wordLower, cliHeaderEquals);
   if (wordStart > 0 && str.charCodeAt(wordStart - 1) === 92) {
     const prefixLen = getEscapedWhitespacePrefixLength(wordLower);
     if (prefixLen > 0) {
@@ -2015,16 +2068,61 @@ function matchCliBasicUserFlag(str, wordEnd, wordLower, leadHyphens, tracker) {
   return tokEnd > valStart ? extractColonPasswordRange(str, valStart, tokEnd, tokEnd) : null;
 }
 
+function extractCliCookieValueRange(str, start, end, nextPos) {
+  const eqPos = findCharCodeInRange(str, start, end, 61);
+  if (eqPos <= start || eqPos + 1 >= end) return null;
+  if (
+    str.startsWith('://', start) ||
+    isSentinelRedactedValue(str.slice(eqPos + 1, end)) ||
+    isSentinelRedactedValue(str.slice(start, end))
+  ) {
+    return null;
+  }
+  return { start, end, nextPos };
+}
+
+function matchCliCookieFlag(str, candStart, wordEnd, wordLower, leadHyphens, tracker) {
+  if (leadHyphens !== 1 || str.charCodeAt(candStart) !== 98) return null;
+  if (wordLower.length > 1) {
+    const argEnd = scanCliCookieArg(str, candStart + 1, tracker);
+    return argEnd > candStart + 2 ? extractCliCookieValueRange(str, candStart + 1, argEnd, argEnd) : null;
+  }
+  const sepPos = skipHorizontalSpaces(str, wordEnd);
+  if (sepPos >= str.length) return null;
+  const sepCh = str.charCodeAt(sepPos);
+  if (sepPos === wordEnd && sepCh !== 34 && sepCh !== 39) {
+    const argEnd = scanCliCookieArg(str, wordEnd, tracker);
+    return argEnd > wordEnd + 1 ? extractCliCookieValueRange(str, wordEnd, argEnd, argEnd) : null;
+  }
+  if (sepCh === 45) return null;
+  const quoted = scanQuotedAt(str, sepPos, tracker);
+  if (quoted) {
+    return extractCliCookieValueRange(str, quoted.contentStart, quoted.contentEnd, quoted.nextPos);
+  }
+  const argEnd = scanCliCookieArg(str, sepPos, tracker);
+  return argEnd > sepPos + 1 ? extractCliCookieValueRange(str, sepPos, argEnd, argEnd) : null;
+}
+
 function matchUnquotedWordCandidates(str, wordEnd, candidates, tracker) {
   for (const cand of candidates) {
     const prefixHit = matchApiKeyPrefixToken(str, cand.start, cand.lower);
     if (prefixHit) return prefixHit;
 
-    const headerEnd = matchUnquotedHeaderAssignment(str, wordEnd, cand.lower, tracker, cand.leadHyphens);
+    const headerEnd = matchUnquotedHeaderAssignment(
+      str,
+      wordEnd,
+      cand.lower,
+      tracker,
+      cand.leadHyphens,
+      cand.singleCliToken
+    );
     if (headerEnd !== null) return { start: cand.start, end: headerEnd };
 
     const cliUserHit = matchCliBasicUserFlag(str, wordEnd, cand.lower, cand.leadHyphens, tracker);
     if (cliUserHit) return cliUserHit;
+
+    const cliCookieHit = matchCliCookieFlag(str, cand.start, wordEnd, cand.lower, cand.leadHyphens, tracker);
+    if (cliCookieHit) return cliCookieHit;
 
     const standaloneEnd = matchStandaloneBearerOrBasic(str, wordEnd, cand.lower, tracker);
     if (standaloneEnd !== null) return { start: cand.start, end: standaloneEnd };
@@ -2599,14 +2697,14 @@ function extractHttpStatusFromInput(obj) {
 }
 
 const DIAGNOSTIC_CATEGORY_RULES = Object.freeze([
-  { tokens: ['TIMEOUT', 'ABORTED'], category: 'timeout', retryable: true },
-  { tokens: ['RATE_LIMIT', 'QUOTA'], category: 'rate_limit', retryable: true },
-  { tokens: ['AUTH', 'SECRET_NOT_FOUND'], category: 'auth', retryable: false },
-  { tokens: ['FORBIDDEN', 'DENIED', 'NOT_ALLOWED', 'NOT_DECLARED'], category: 'permission', retryable: false },
-  { tokens: ['INVALID', 'MALFORMED', 'CORRUPTED', 'REQUIRED', 'TOO_LARGE'], category: 'validation', retryable: false },
-  { tokens: ['UNAVAILABLE', 'NOT_FOUND', 'OVERLOADED', 'DESKTOP_ONLY'], category: 'unavailable', retryable: true },
-  { tokens: ['ERR_FS_', 'WRITE_FAILED', 'READ_FAILED'], category: 'filesystem', retryable: true },
-  { tokens: ['ERR_NET_', 'REQUEST_FAILED'], category: 'network', retryable: true },
+  { tokens: ['TIMEOUT', 'ABORTED'], category: DIAGNOSTIC_CATEGORY.TIMEOUT, retryable: true },
+  { tokens: ['RATE_LIMIT', 'QUOTA'], category: DIAGNOSTIC_CATEGORY.RATE_LIMIT, retryable: true },
+  { tokens: ['AUTH', 'SECRET_NOT_FOUND'], category: DIAGNOSTIC_CATEGORY.AUTH, retryable: false },
+  { tokens: ['FORBIDDEN', 'DENIED', 'NOT_ALLOWED', 'NOT_DECLARED'], category: DIAGNOSTIC_CATEGORY.PERMISSION, retryable: false },
+  { tokens: ['INVALID', 'MALFORMED', 'CORRUPTED', 'REQUIRED', 'TOO_LARGE'], category: DIAGNOSTIC_CATEGORY.VALIDATION, retryable: false },
+  { tokens: ['UNAVAILABLE', 'NOT_FOUND', 'OVERLOADED', 'DESKTOP_ONLY'], category: DIAGNOSTIC_CATEGORY.UNAVAILABLE, retryable: true },
+  { tokens: ['ERR_FS_', 'WRITE_FAILED', 'READ_FAILED'], category: DIAGNOSTIC_CATEGORY.FILESYSTEM, retryable: true },
+  { tokens: ['ERR_NET_', 'REQUEST_FAILED'], category: DIAGNOSTIC_CATEGORY.NETWORK, retryable: true },
 ]);
 
 function extractCodeFromNamedFields(obj) {
@@ -2641,13 +2739,13 @@ function extractCodeFromObject(obj) {
 }
 
 function classifyHttpStatusFallback(status) {
-  if (status === 401) return { code: 'ERR_AUTH_REQUIRED', category: 'auth', retryable: false };
-  if (status === 403) return { code: 'ERR_PERMISSION_DENIED', category: 'permission', retryable: false };
-  if (status === 408 || status === 504) return { code: 'ERR_TIMEOUT', category: 'timeout', retryable: true };
-  if (status === 409 || status === 412) return { code: 'ERR_CONFLICT', category: 'conflict', retryable: true };
-  if (status === 429) return { code: 'ERR_RATE_LIMITED', category: 'rate_limit', retryable: true };
-  if (status >= 400 && status < 500) return { code: 'ERR_INVALID_REQUEST', category: 'validation', retryable: false };
-  return { code: 'ERR_SERVICE_UNAVAILABLE', category: 'unavailable', retryable: true };
+  if (status === 401) return { code: 'ERR_AUTH_REQUIRED', category: DIAGNOSTIC_CATEGORY.AUTH, retryable: false };
+  if (status === 403) return { code: 'ERR_PERMISSION_DENIED', category: DIAGNOSTIC_CATEGORY.PERMISSION, retryable: false };
+  if (status === 408 || status === 504) return { code: 'ERR_TIMEOUT', category: DIAGNOSTIC_CATEGORY.TIMEOUT, retryable: true };
+  if (status === 409 || status === 412) return { code: 'ERR_CONFLICT', category: DIAGNOSTIC_CATEGORY.CONFLICT, retryable: true };
+  if (status === 429) return { code: 'ERR_RATE_LIMITED', category: DIAGNOSTIC_CATEGORY.RATE_LIMIT, retryable: true };
+  if (status >= 400 && status < 500) return { code: 'ERR_INVALID_REQUEST', category: DIAGNOSTIC_CATEGORY.VALIDATION, retryable: false };
+  return { code: 'ERR_SERVICE_UNAVAILABLE', category: DIAGNOSTIC_CATEGORY.UNAVAILABLE, retryable: true };
 }
 
 function inferDiagnosticCategory(code) {
@@ -2656,7 +2754,7 @@ function inferDiagnosticCategory(code) {
       return { category: rule.category, retryable: rule.retryable };
     }
   }
-  return { category: 'internal', retryable: false };
+  return { category: DIAGNOSTIC_CATEGORY.INTERNAL, retryable: false };
 }
 
 function resolveSanitizeOptions(opts) {

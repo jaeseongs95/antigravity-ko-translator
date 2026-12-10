@@ -1,6 +1,6 @@
 'use strict';
 
-const { BUILTIN_PROVIDER_ID } = require('../../core/enums');
+const { BUILTIN_PROVIDER_ID, LOCAL_LLM_FORMAT, LOCAL_LLM_FORMAT_ALIAS } = require('../../core/enums');
 
 const {
   isCanonicalLoopbackHost,
@@ -29,7 +29,7 @@ const {
  */
 function buildChatUrl(baseUrl, apiFormat) {
   const cleanBase = stripTrailingSlashes(baseUrl);
-  if (apiFormat === 'ollama') {
+  if (apiFormat === LOCAL_LLM_FORMAT.OLLAMA) {
     const strippedV1 = cleanBase.replace(/\/v1$/i, '');
     return `${strippedV1}/api/chat`;
   }
@@ -84,7 +84,10 @@ function createLocalLlmAdapter({
     }
     const timeoutRaw = Number(cfg.timeoutMs);
     const timeoutMs = Number.isFinite(timeoutRaw) ? Math.min(120000, Math.max(1000, Math.trunc(timeoutRaw))) : 15000;
-    const apiFormat = cfg.apiFormat === 'openai' || cfg.apiFormat === 'openai-compat' ? 'openai' : 'ollama';
+    const apiFormat =
+      cfg.apiFormat === LOCAL_LLM_FORMAT.OPENAI || cfg.apiFormat === LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT
+        ? LOCAL_LLM_FORMAT.OPENAI
+        : LOCAL_LLM_FORMAT.OLLAMA;
     const model = typeof cfg.model === 'string' && cfg.model.trim() ? cfg.model.trim() : 'gemma3:4b';
     return {
       baseUrl: `${parsed.origin}${stripTrailingSlashes(parsed.pathname)}`,
@@ -97,7 +100,7 @@ function createLocalLlmAdapter({
   }
 
   function sendLoopbackOllamaUnloadHint(target) {
-    if (!target || target.apiFormat !== 'ollama' || !isCanonicalLoopbackHost(target.hostname)) {
+    if (!target || target.apiFormat !== LOCAL_LLM_FORMAT.OLLAMA || !isCanonicalLoopbackHost(target.hostname)) {
       return;
     }
     try {
@@ -120,7 +123,7 @@ function createLocalLlmAdapter({
         if (
           lastActiveLoopbackOllama &&
           (!isCanonicalLoopbackHost(nextCfg.hostname) ||
-            nextCfg.apiFormat !== 'ollama' ||
+            nextCfg.apiFormat !== LOCAL_LLM_FORMAT.OLLAMA ||
             nextCfg.baseUrl !== lastActiveLoopbackOllama.baseUrl ||
             nextCfg.model !== lastActiveLoopbackOllama.model)
         ) {
@@ -137,7 +140,7 @@ function createLocalLlmAdapter({
     try {
       const chatUrl = buildChatUrl(cfg.baseUrl, cfg.apiFormat);
       const payload =
-        cfg.apiFormat === 'ollama'
+        cfg.apiFormat === LOCAL_LLM_FORMAT.OLLAMA
           ? {
               model: cfg.model,
               stream: false,
@@ -217,7 +220,7 @@ function createLocalLlmAdapter({
       if (signal && signal.aborted) return '';
 
       const cfg = readValidatedConfig();
-      if (cfg.apiFormat === 'ollama' && isCanonicalLoopbackHost(cfg.hostname)) {
+      if (cfg.apiFormat === LOCAL_LLM_FORMAT.OLLAMA && isCanonicalLoopbackHost(cfg.hostname)) {
         lastActiveLoopbackOllama = cfg;
       }
 
@@ -239,7 +242,7 @@ function createLocalLlmAdapter({
         translateSingle: (singleText, singleCtx) => this.translate(singleText, singleCtx),
         sendBatch: async ({ userPrompt, signal }) => {
           const cfg = readValidatedConfig();
-          if (cfg.apiFormat === 'ollama' && isCanonicalLoopbackHost(cfg.hostname)) {
+          if (cfg.apiFormat === LOCAL_LLM_FORMAT.OLLAMA && isCanonicalLoopbackHost(cfg.hostname)) {
             lastActiveLoopbackOllama = cfg;
           }
           return sendLocalChatRequest(cfg, LLM_BATCH_SYSTEM_PROMPT, userPrompt, signal);

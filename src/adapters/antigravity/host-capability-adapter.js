@@ -1763,7 +1763,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hasStructuredDiagnostics,
     pluginId: (v3Ctx.meta && v3Ctx.meta.pluginId) || 'ko-thought-translator',
     displayName: (v3Ctx.meta && v3Ctx.meta.displayName) || 'ko-thought-translator',
-    version: (v3Ctx.meta && v3Ctx.meta.version) || '5.0.1',
+    version: (v3Ctx.meta && v3Ctx.meta.version) || '5.0.2',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,

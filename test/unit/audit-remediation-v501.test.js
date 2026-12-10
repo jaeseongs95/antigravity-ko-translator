@@ -771,3 +771,107 @@ test('v5.0.1: secret-redactor handles encoded URL userinfo, escaped whitespace b
   const rDigestEsc = redactSensitiveText('Authorization: Digest username="u", response="sec_dig_1\\n" next=ok');
   assert.equal(rDigestEsc.includes('sec_dig_1'), false);
 });
+
+// 14. v5.0.2 patch: CLI -b / --cookie redaction, -H / --header / Authorization / Cookie trailing-URL preservation, and repo-wide enum parity
+test('v5.0.2: redactSensitiveText masks attached and spaced -b / --cookie CLI flags and preserves trailing URLs on -H / Authorization', () => {
+  // Attached & spaced -b cookie flags
+  assert.equal(
+    redactSensitiveText('curl -bsession=sec_28 https://example.com'),
+    'curl -b[REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('curl -bsession=sec_28;uid=42 https://example.com'),
+    'curl -b[REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('curl -b.sid=sec_28b https://example.com'),
+    'curl -b[REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('curl -bsession="sec_28c; uid=42" https://example.com'),
+    'curl -b[REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('curl -b"session=sec_29; uid=42" https://example.com'),
+    'curl -b"[REDACTED]" https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText("curl -b'session=sec_30; uid=42' https://example.com"),
+    "curl -b'[REDACTED]' https://example.com"
+  );
+  assert.equal(
+    redactSensitiveText('curl -b session=sec_31 https://example.com'),
+    'curl -b [REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('curl -b "session=sec_32; uid=42" https://example.com'),
+    'curl -b "[REDACTED]" https://example.com'
+  );
+
+  // --cookie variants preserve trailing URL
+  const longCookie1 = redactSensitiveText('curl --cookie=session=sec_33;uid=42 https://example.com');
+  assert.equal(longCookie1.includes('sec_33'), false);
+  assert.equal(longCookie1.endsWith(' https://example.com'), true);
+
+  const longCookie2 = redactSensitiveText('curl --cookie="session=sec_34; uid=42" https://example.com');
+  assert.equal(longCookie2.includes('sec_34'), false);
+  assert.equal(longCookie2.endsWith(' https://example.com'), true);
+
+  const longCookie3 = redactSensitiveText('curl --cookie session=sec_35 https://example.com');
+  assert.equal(longCookie3.includes('sec_35'), false);
+  assert.equal(longCookie3.endsWith(' https://example.com'), true);
+
+  // Attached -H and --header= and raw Authorization / Cookie preserve trailing URL (zero over-masking)
+  assert.equal(
+    redactSensitiveText('curl -HAuthorization:Bearer_tok_16 https://example.com'),
+    'curl -H[REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('curl --header=Authorization:Bearer_tok_22 https://example.com'),
+    'curl --header=[REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('curl --proxy-header=Proxy-Authorization:Bearer_tok_23 https://example.com'),
+    'curl --proxy-header=[REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('curl -HCookie:session=sec_21;a=b https://example.com'),
+    'curl -H[REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('Authorization: Bearer_tok_16 https://example.com'),
+    '[REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('Cookie: session=sec_40; theme=dark https://example.com'),
+    '[REDACTED] https://example.com'
+  );
+  assert.equal(
+    redactSensitiveText('Cookie: sid="sec_41"; uid="42"'),
+    '[REDACTED]'
+  );
+
+  // Benign controls & idempotency
+  assert.equal(redactSensitiveText('curl -b cookiejar.txt https://example.com'), 'curl -b cookiejar.txt https://example.com');
+  assert.equal(redactSensitiveText('git checkout -b clean/main-v502'), 'git checkout -b clean/main-v502');
+  assert.equal(redactSensitiveText('npm run -build --branch=main'), 'npm run -build --branch=main');
+  assert.equal(redactSensitiveText('curl -B session=not_cookie https://example.com'), 'curl -B session=not_cookie https://example.com');
+  assert.equal(redactSensitiveText('curl -b -v https://example.com'), 'curl -b -v https://example.com');
+  assert.equal(redactSensitiveText('curl -b'), 'curl -b');
+  assert.equal(redactSensitiveText('curl -b[REDACTED] https://example.com'), 'curl -b[REDACTED] https://example.com');
+  assert.equal(redactSensitiveText('curl -b"[REDACTED]" https://example.com'), 'curl -b"[REDACTED]" https://example.com');
+});
+
+test('v5.0.2: SECRETS_PERSISTENCE_MODE includes REMOTE_BRIDGE and closed-set enums are used across modules', () => {
+  const enums = require('../../src/core/enums');
+  assert.equal(enums.SECRETS_PERSISTENCE_MODE.REMOTE_BRIDGE, 'remote-bridge');
+  assert.equal(enums.SECRETS_PERSISTENCE_MODE.SESSION_MEMORY, 'session-memory');
+
+  const localLlmSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'adapters', 'translators', 'local-llm.js'), 'utf8');
+  assert.equal(/'(?:ollama|openai|openai-compat)'/.test(localLlmSrc.replace(/\/\*[\s\S]*?\*\//g, '')), false);
+
+  const redactorTail = fs
+    .readFileSync(path.join(REPO_ROOT, 'src', 'core', 'secret-redactor.js'), 'utf8')
+    .split('const DIAGNOSTIC_CATEGORY_RULES')[1];
+  assert.equal(/category:\s*'/.test(redactorTail), false);
+});
