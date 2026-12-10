@@ -4,8 +4,10 @@ const {
   defineNullDataProperty,
   DEFAULT_PROVIDER_ID,
   LOCAL_LLM_FORMAT,
+  LOCAL_LLM_FORMAT_ALIAS,
   SNAPSHOT_STATUS,
   SECRETS_PERSISTENCE_MODE,
+  DANGEROUS_PROTO_KEYS,
   HOST_SURFACE,
   UI_THEME,
   UI_LAYOUT,
@@ -72,7 +74,7 @@ const ALLOWED_NET_HTTPS_HOSTS = new Set([
   'api.together.xyz',
 ]);
 const ALLOWED_NET_LOOPBACK_PORTS = new Set([11434]);
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const FORBIDDEN_KEYS = DANGEROUS_PROTO_KEYS;
 const SETTINGS_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const BOOLEAN_SETTING_KEYS = Object.freeze([
   'enabled',
@@ -149,14 +151,14 @@ function resolveStrictLlmApiFormat(rawFormat, fallbackFormat) {
   if (rawFormat === undefined) {
     return {
       ok: true,
-      value: fallbackFormat === LOCAL_LLM_FORMAT.OPENAI || fallbackFormat === 'openai-compat' ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA,
+      value: fallbackFormat === LOCAL_LLM_FORMAT.OPENAI || fallbackFormat === LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA,
     };
   }
   if (typeof rawFormat !== 'string') {
     return { ok: false, reason: 'INVALID_API_FORMAT' };
   }
   const fmt = rawFormat.trim().toLowerCase();
-  if (fmt === LOCAL_LLM_FORMAT.OPENAI || fmt === 'openai-compat') return { ok: true, value: LOCAL_LLM_FORMAT.OPENAI };
+  if (fmt === LOCAL_LLM_FORMAT.OPENAI || fmt === LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT) return { ok: true, value: LOCAL_LLM_FORMAT.OPENAI };
   if (fmt === LOCAL_LLM_FORMAT.OLLAMA) return { ok: true, value: LOCAL_LLM_FORMAT.OLLAMA };
   return { ok: false, reason: 'INVALID_API_FORMAT' };
 }
@@ -604,7 +606,7 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
     }
     const candidateApiFormat = srcLlm.apiFormat !== undefined ? srcLlm.apiFormat : next.llmConfig.apiFormat;
     const apiFormat =
-      candidateApiFormat === LOCAL_LLM_FORMAT.OPENAI || candidateApiFormat === 'openai-compat' ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA;
+      candidateApiFormat === LOCAL_LLM_FORMAT.OPENAI || candidateApiFormat === LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA;
     const rawTimeout = Number(srcLlm.timeoutMs !== undefined ? srcLlm.timeoutMs : next.llmConfig.timeoutMs);
     const timeoutMs =
       Number.isFinite(rawTimeout) && rawTimeout >= 1000 && rawTimeout <= 120000
@@ -1761,7 +1763,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hasStructuredDiagnostics,
     pluginId: (v3Ctx.meta && v3Ctx.meta.pluginId) || 'ko-thought-translator',
     displayName: (v3Ctx.meta && v3Ctx.meta.displayName) || 'ko-thought-translator',
-    version: (v3Ctx.meta && v3Ctx.meta.version) || '5.0.0',
+    version: (v3Ctx.meta && v3Ctx.meta.version) || '5.0.1',
     trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
     hasSettingsBridge: true,
     secrets: secretsFacade,

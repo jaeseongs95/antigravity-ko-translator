@@ -33,10 +33,21 @@ const LOCAL_LLM_FORMAT = Object.freeze({
   OPENAI: 'openai',
 });
 
+const LOCAL_LLM_FORMAT_ALIAS = Object.freeze({
+  OPENAI_COMPAT: 'openai-compat',
+});
+
 const CLOUD_API_PROTOCOL = Object.freeze({
   OPENAI: 'openai',
   ANTHROPIC: 'anthropic',
   GEMINI: 'gemini',
+});
+
+const CLOUD_API_PRESET = Object.freeze({
+  OPENAI: 'openai',
+  ANTHROPIC: 'anthropic',
+  GEMINI: 'gemini',
+  OPENAI_COMPAT: 'openai-compat',
 });
 
 const HOST_SURFACE = Object.freeze({
@@ -66,7 +77,20 @@ const SNAPSHOT_STATUS = Object.freeze({
 const SECRETS_PERSISTENCE_MODE = Object.freeze({
   OS_ENCRYPTED: 'os-encrypted',
   MEMORY: 'memory',
+  SESSION_MEMORY: 'session-memory',
   NONE: 'none',
+});
+
+const UI_DATA_STATE = Object.freeze({
+  ON: 'on',
+  OFF: 'off',
+  OK: 'ok',
+  SAVED: 'saved',
+  WARN: 'warn',
+  ERROR: 'error',
+  NONE: 'none',
+  CONNECTED: 'connected',
+  DISCONNECTED: 'disconnected',
 });
 
 const DANGEROUS_PROTO_KEY = Object.freeze({
@@ -129,12 +153,15 @@ module.exports = {
   BUILTIN_PROVIDER_IDS,
   PROVIDER_ALIAS_MAP,
   LOCAL_LLM_FORMAT,
+  LOCAL_LLM_FORMAT_ALIAS,
   CLOUD_API_PROTOCOL,
+  CLOUD_API_PRESET,
   HOST_SURFACE,
   UI_THEME,
   UI_LAYOUT,
   SNAPSHOT_STATUS,
   SECRETS_PERSISTENCE_MODE,
+  UI_DATA_STATE,
   DANGEROUS_PROTO_KEY,
   DANGEROUS_PROTO_KEYS,
   DIAGNOSTIC_CATEGORY,

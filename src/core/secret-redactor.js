@@ -1925,6 +1925,9 @@ function pushHyphenTrimmedCandidate(out, start, lower) {
   }
   if (lead < lower.length) {
     out.push({ start: start + lead, lower: lower.slice(lead), leadHyphens: lead });
+    if (lead === 1 && lower.charCodeAt(1) === 104 && lower.length > 4) {
+      out.push({ start: start + 2, lower: lower.slice(2), leadHyphens: 0 });
+    }
   }
 }
 

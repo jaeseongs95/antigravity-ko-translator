@@ -456,7 +456,7 @@ test('v4.0.1: all 6 CLI/script entrypoints fail fast with ERR_UNSUPPORTED_NODE_V
       encoding: 'utf8',
     });
     const parsedStatus = JSON.parse(statusJson);
-    assert.equal(parsedStatus.version, '5.0.0');
+    assert.equal(parsedStatus.version, '5.0.1');
     const helpOut = execFileSync(process.execPath, [path.join(REPO_ROOT, 'host', 'cli.js'), '--help'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',

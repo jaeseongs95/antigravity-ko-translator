@@ -17,6 +17,8 @@ const { resolveHostPaths, PLUGIN_ID } = require('./paths');
 const {
   DEFAULT_PROVIDER_ID,
   PROVIDER_ALIAS_MAP,
+  LOCAL_LLM_FORMAT,
+  LOCAL_LLM_FORMAT_ALIAS,
   DANGEROUS_PROTO_KEYS,
   hasOwn,
 } = require('../src/core/enums');
@@ -316,16 +318,16 @@ function sanitizeLlmConfig(raw, existing = DEFAULT_LLM_CONFIG, { strict = false 
       ? raw.model.trim().slice(0, 128)
       : base.model;
 
-  let apiFormat = base.apiFormat === 'openai-compat' ? 'openai' : base.apiFormat;
+  let apiFormat = base.apiFormat === LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT ? LOCAL_LLM_FORMAT.OPENAI : base.apiFormat;
   if (raw.apiFormat !== undefined) {
     if (typeof raw.apiFormat !== 'string') {
       if (strict) throw new Error('INVALID_API_FORMAT');
     } else {
       const rawFormat = raw.apiFormat.trim().toLowerCase();
-      if (rawFormat === 'openai' || rawFormat === 'openai-compat') {
-        apiFormat = 'openai';
-      } else if (rawFormat === 'ollama') {
-        apiFormat = 'ollama';
+      if (rawFormat === LOCAL_LLM_FORMAT.OPENAI || rawFormat === LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT) {
+        apiFormat = LOCAL_LLM_FORMAT.OPENAI;
+      } else if (rawFormat === LOCAL_LLM_FORMAT.OLLAMA) {
+        apiFormat = LOCAL_LLM_FORMAT.OLLAMA;
       } else if (strict) {
         throw new Error(`INVALID_API_FORMAT:${raw.apiFormat}`);
       }

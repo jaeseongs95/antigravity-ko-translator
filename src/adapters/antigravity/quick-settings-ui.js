@@ -4,10 +4,12 @@ const {
   BUILTIN_PROVIDER_ID,
   DEFAULT_PROVIDER_ID,
   LOCAL_LLM_FORMAT,
+  LOCAL_LLM_FORMAT_ALIAS,
   HOST_SURFACE,
   UI_THEME,
   UI_LAYOUT,
   SECRETS_PERSISTENCE_MODE,
+  UI_DATA_STATE,
   DIAGNOSTIC_CATEGORY,
   hasOwn,
 } = require('../../core/enums');
@@ -1865,25 +1867,25 @@ function createQuickSettingsUi({
     if (badgeEl) {
       if (status.lastError && !status.enabled) {
         badgeEl.textContent = '설정 오류';
-        badgeEl.setAttribute('data-state', 'error');
+        badgeEl.setAttribute('data-state', UI_DATA_STATE.ERROR);
       } else if (!status.enabled) {
         badgeEl.textContent = '꺼짐';
-        badgeEl.setAttribute('data-state', 'off');
+        badgeEl.setAttribute('data-state', UI_DATA_STATE.OFF);
       } else if (!isTranslationActiveStatus(status)) {
         badgeEl.textContent = '번역 꺼짐';
-        badgeEl.setAttribute('data-state', 'off');
+        badgeEl.setAttribute('data-state', UI_DATA_STATE.OFF);
       } else if (status.provider === BUILTIN_PROVIDER_ID.LOCAL_LLM) {
         badgeEl.textContent = '활성 · 로컬 LLM';
-        badgeEl.setAttribute('data-state', 'on');
+        badgeEl.setAttribute('data-state', UI_DATA_STATE.ON);
       } else if (status.provider === BUILTIN_PROVIDER_ID.CLOUD_API) {
         badgeEl.textContent = '활성 · 외부 API';
-        badgeEl.setAttribute('data-state', 'on');
+        badgeEl.setAttribute('data-state', UI_DATA_STATE.ON);
       } else if (status.provider === BUILTIN_PROVIDER_ID.GOOGLE_TRANSLATE) {
         badgeEl.textContent = '활성 · 구글 번역';
-        badgeEl.setAttribute('data-state', 'on');
+        badgeEl.setAttribute('data-state', UI_DATA_STATE.ON);
       } else {
         badgeEl.textContent = `활성 · ${status.provider || '커스텀'}`;
-        badgeEl.setAttribute('data-state', 'on');
+        badgeEl.setAttribute('data-state', UI_DATA_STATE.ON);
       }
     }
     if (cacheLabelEl) {
@@ -2090,11 +2092,11 @@ function createQuickSettingsUi({
       bridgeBar.hidden = false;
       if (bridgeState.connected) {
         bridgeStatusEl.textContent = '원격 호스트 브리지 연결됨 · 로컬 LLM·시크릿 연동 활성';
-        bridgeStatusEl.setAttribute('data-state', 'connected');
+        bridgeStatusEl.setAttribute('data-state', UI_DATA_STATE.CONNECTED);
         bridgeConnectBtn.hidden = true;
       } else {
         bridgeStatusEl.textContent = '원격 호스트 브리지 미연결 · 로컬 LLM/시크릿 사용 시 연결 필요';
-        bridgeStatusEl.setAttribute('data-state', 'disconnected');
+        bridgeStatusEl.setAttribute('data-state', UI_DATA_STATE.DISCONNECTED);
         bridgeConnectBtn.hidden = !remoteBridgeFacade.canOpenDialog;
       }
     }
@@ -2252,7 +2254,7 @@ function createQuickSettingsUi({
       o.textContent = text;
       formatSelect.appendChild(o);
     }
-    formatSelect.value = llmCfg.apiFormat === LOCAL_LLM_FORMAT.OPENAI || llmCfg.apiFormat === 'openai-compat' ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA;
+    formatSelect.value = llmCfg.apiFormat === LOCAL_LLM_FORMAT.OPENAI || llmCfg.apiFormat === LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA;
     formatField.appendChild(formatLbl);
     formatField.appendChild(formatSelect);
 
@@ -2729,7 +2731,7 @@ function createQuickSettingsUi({
       const seq = ++keyStatusSeq;
       if (!secretsFacade.available) {
         apiKeyStatusPill.textContent = 'Extenra v5.0.0+ 필요';
-        apiKeyStatusPill.setAttribute('data-state', 'warn');
+        apiKeyStatusPill.setAttribute('data-state', UI_DATA_STATE.WARN);
         apiKeyDelBtn.disabled = true;
         return false;
       }
@@ -2741,7 +2743,7 @@ function createQuickSettingsUi({
         const mode = secretsFacade.getPersistenceMode();
         if (exists) {
           apiKeyStatusPill.textContent = `저장됨 · ${formatPersistenceLabel(mode)}`;
-          apiKeyStatusPill.setAttribute('data-state', mode === 'session-memory' ? 'warn' : 'saved');
+          apiKeyStatusPill.setAttribute('data-state', mode === SECRETS_PERSISTENCE_MODE.SESSION_MEMORY ? UI_DATA_STATE.WARN : UI_DATA_STATE.SAVED);
           apiKeyDelBtn.disabled = false;
           const activeBaseUrl = String(cloudUrlInput.value || '').trim() || getCloudPreset(activePresetId).baseUrl;
           let presetUrlValid = true;
@@ -2756,14 +2758,14 @@ function createQuickSettingsUi({
           }
         } else {
           apiKeyStatusPill.textContent = `미등록 · ${formatPersistenceLabel(mode)}`;
-          apiKeyStatusPill.setAttribute('data-state', 'none');
+          apiKeyStatusPill.setAttribute('data-state', UI_DATA_STATE.NONE);
           apiKeyDelBtn.disabled = true;
         }
         return exists;
       } catch (_err) {
         if (seq === keyStatusSeq) {
           apiKeyStatusPill.textContent = '확인 실패';
-          apiKeyStatusPill.setAttribute('data-state', 'warn');
+          apiKeyStatusPill.setAttribute('data-state', UI_DATA_STATE.WARN);
           apiKeyDelBtn.disabled = true;
         }
         return false;

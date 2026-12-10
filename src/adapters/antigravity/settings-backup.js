@@ -11,7 +11,7 @@
  *   reserved built-in provider aliases, duplicate custom provider IDs, and > 16 custom providers.
  */
 
-const { DANGEROUS_PROTO_KEYS, LOCAL_LLM_FORMAT } = require('../../core/enums');
+const { DANGEROUS_PROTO_KEYS, LOCAL_LLM_FORMAT, LOCAL_LLM_FORMAT_ALIAS } = require('../../core/enums');
 const { DEFAULT_PROVIDER_ID, BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('../translators/provider-constants');
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../translators/default-providers');
 const { resolveKnownCloudPresetId, validateCloudApiConfig } = require('../translators/cloud-api');
@@ -110,7 +110,7 @@ function validateImportedLlmConfig(rawLlm) {
   }
   const rawFormat = src.apiFormat === undefined ? LOCAL_LLM_FORMAT.OLLAMA : src.apiFormat.trim().toLowerCase();
   let apiFormat = LOCAL_LLM_FORMAT.OLLAMA;
-  if (rawFormat === LOCAL_LLM_FORMAT.OPENAI || rawFormat === 'openai-compat') {
+  if (rawFormat === LOCAL_LLM_FORMAT.OPENAI || rawFormat === LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT) {
     apiFormat = LOCAL_LLM_FORMAT.OPENAI;
   } else if (rawFormat !== LOCAL_LLM_FORMAT.OLLAMA) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
@@ -233,7 +233,7 @@ function sanitizeExportableLlmConfig(rawLlm) {
     llm.model.trim().length <= 128
       ? llm.model.trim()
       : DEFAULT_LLM_CONFIG.model;
-  const apiFormat = llm.apiFormat === LOCAL_LLM_FORMAT.OPENAI || llm.apiFormat === 'openai-compat' ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA;
+  const apiFormat = llm.apiFormat === LOCAL_LLM_FORMAT.OPENAI || llm.apiFormat === LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT ? LOCAL_LLM_FORMAT.OPENAI : LOCAL_LLM_FORMAT.OLLAMA;
   const rawTimeout = Number(llm.timeoutMs);
   const timeoutMs =
     Number.isFinite(rawTimeout) && rawTimeout >= 1000 && rawTimeout <= 120000

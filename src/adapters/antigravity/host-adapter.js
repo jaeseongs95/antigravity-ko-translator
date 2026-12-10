@@ -8,7 +8,7 @@
  * HostUiAdapter port consumed by `src/runtime/bootstrap.js`.
  */
 
-const { DEFAULT_PROVIDER_ID, HOST_SURFACE } = require('../../core/enums');
+const { DEFAULT_PROVIDER_ID, HOST_SURFACE, UI_THEME } = require('../../core/enums');
 const { createAntigravityDictionaryCatalog } = require('./dictionaries');
 const { createStoragePort, STORAGE_KEYS } = require('./storage-port');
 const { createAntigravityUiLocalizer } = require('./ui-localizer');
@@ -65,9 +65,9 @@ const ANTIGRAVITY_SELECTORS = Object.freeze({
  * @param {'dark' | 'light'} [themeMode='dark']
  * @returns {string}
  */
-function buildMinimalOverlayCss(themeMode = 'dark') {
-  const isLight = themeMode === 'light';
-  const colorScheme = isLight ? 'light' : 'dark';
+function buildMinimalOverlayCss(themeMode = UI_THEME.DARK) {
+  const isLight = themeMode === UI_THEME.LIGHT;
+  const colorScheme = isLight ? UI_THEME.LIGHT : UI_THEME.DARK;
   const codeBg = isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.08)';
   const quoteBorder = isLight ? 'rgba(37, 99, 235, 0.35)' : 'rgba(125, 168, 255, 0.4)';
   return `

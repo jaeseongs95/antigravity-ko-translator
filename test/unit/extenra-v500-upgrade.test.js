@@ -72,12 +72,12 @@ function resolveExtenraRoot() {
 // TC-V500-01: AddonManifest.v3-only schema & Extenra >= 5.0.0 contract
 // ============================================================================
 test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v3-only schema and Extenra >= 5.0.0', () => {
-  assert.equal(PLUGIN_VERSION, '5.0.0');
+  assert.equal(PLUGIN_VERSION, '5.0.1');
 
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
   assert.equal(manifest.schemaVersion, 3);
   assert.equal(manifest.apiVersion, 3);
-  assert.equal(manifest.version, '5.0.0');
+  assert.equal(manifest.version, '5.0.1');
   assert.equal(manifest.compatibility.minHostVersion, '5.0.0');
   assert.equal(manifest.settingsBridge.rejectSecrets, true);
 
@@ -131,7 +131,7 @@ test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v3-only sche
       SETTINGS_PATH: path.join(tmpDir, 'settings.json'),
     };
     const oldReport = buildStatusReport(overrides);
-    assert.equal(oldReport.version, '5.0.0');
+    assert.equal(oldReport.version, '5.0.1');
     assert.equal(oldReport.manifestSchema, 'AddonManifest.v3');
     assert.equal(oldReport.addonHostCompatible, false);
 
@@ -430,7 +430,7 @@ test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payl
   });
   assert.equal(minimalCtx.TextEncoder, undefined);
   vm.runInContext(bundleCode, minimalCtx, { filename: 'dist/renderer.js' });
-  assert.equal(mod.exports.PLUGIN_VERSION, '5.0.0');
+  assert.equal(mod.exports.PLUGIN_VERSION, '5.0.1');
   const vmWin = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const vmTranslator = mod.exports.createKoTranslator({
@@ -439,7 +439,7 @@ test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payl
       settings: { enabled: true, translateStaticUi: true, translateThinking: true, showThinking: true, provider: 'google-translate' },
       fetchFn: async () => ({ ok: true, json: async () => [[['안녕하세요']]] }),
     });
-    assert.equal(vmTranslator.start().version, '5.0.0');
+    assert.equal(vmTranslator.start().version, '5.0.1');
     vmTranslator.dispose();
   } finally {
     vmWin.happyDOM.close();

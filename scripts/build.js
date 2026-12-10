@@ -37,7 +37,7 @@ function getPluginVersion(repoRoot = REPO_ROOT) {
   }
   const targetPkgPath = lstatNoFollow(pkgPath) ? pkgPath : path.join(REPO_ROOT, 'package.json');
   return (
-    JSON.parse(readRegularFileNoSymlink(targetPkgPath, { label: 'packageJson' }).toString('utf8')).version || '5.0.0'
+    JSON.parse(readRegularFileNoSymlink(targetPkgPath, { label: 'packageJson' }).toString('utf8')).version || '5.0.1'
   );
 }
 

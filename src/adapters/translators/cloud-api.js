@@ -1,6 +1,6 @@
 'use strict';
 
-const { BUILTIN_PROVIDER_ID, CLOUD_API_PROTOCOL, hasOwn, defineNullDataProperty } = require('../../core/enums');
+const { BUILTIN_PROVIDER_ID, CLOUD_API_PROTOCOL, CLOUD_API_PRESET, hasOwn, defineNullDataProperty } = require('../../core/enums');
 
 /**
  * External Cloud LLM Translation Adapter (OpenAI · Anthropic Claude · Google Gemini · OpenAI-Compatible)
@@ -53,14 +53,14 @@ function getNormalizedBaseModel(validated) {
 
 function supportsOpenAiZeroTemperature(validated) {
   const baseModel = getNormalizedBaseModel(validated);
-  if (validated && validated.preset === 'openai') {
+  if (validated && validated.preset === CLOUD_API_PRESET.OPENAI) {
     return LEGACY_OPENAI_TEMP_MODEL_RE.test(baseModel);
   }
   return !REASONING_OR_MODERN_OPENAI_MODEL_RE.test(baseModel) && !CLAUDE_MODEL_RE.test(baseModel);
 }
 
 function resolveOpenAiReasoningEffort(validated) {
-  if (!validated || validated.preset !== 'openai') return null;
+  if (!validated || validated.preset !== CLOUD_API_PRESET.OPENAI) return null;
   const baseModel = getNormalizedBaseModel(validated);
   if (MODERN_OPENAI_GPT_MODEL_RE.test(baseModel)) return 'minimal';
   if (OPENAI_O_SERIES_MODEL_RE.test(baseModel)) return 'low';
@@ -68,7 +68,7 @@ function resolveOpenAiReasoningEffort(validated) {
 }
 
 function resolveGeminiThinkingBudget(validated) {
-  if (!validated || validated.protocol !== 'gemini') return null;
+  if (!validated || validated.protocol !== CLOUD_API_PROTOCOL.GEMINI) return null;
   const baseModel = getNormalizedBaseModel(validated);
   if (!GEMINI_THINKING_MODEL_RE.test(baseModel)) return null;
   return GEMINI_PRO_MODEL_RE.test(baseModel) ? 128 : 0;
@@ -77,7 +77,7 @@ function resolveGeminiThinkingBudget(validated) {
 function needsThinkingTokenHeadroom(validated) {
   if (!validated) return false;
   if (validated.protocol === CLOUD_API_PROTOCOL.ANTHROPIC || validated.protocol === CLOUD_API_PROTOCOL.GEMINI) return true;
-  return validated.protocol === 'openai' && !supportsOpenAiZeroTemperature(validated);
+  return validated.protocol === CLOUD_API_PROTOCOL.OPENAI && !supportsOpenAiZeroTemperature(validated);
 }
 
 function isTemperatureUnsupportedError(status, detail) {
@@ -112,10 +112,10 @@ function detectUnsupportedRequestParam(status, detail, bodyStr) {
 }
 
 const CLOUD_API_PRESETS = Object.freeze({
-  openai: Object.freeze({
-    id: 'openai',
+  [CLOUD_API_PRESET.OPENAI]: Object.freeze({
+    id: CLOUD_API_PRESET.OPENAI,
     label: 'OpenAI',
-    protocol: 'openai',
+    protocol: CLOUD_API_PROTOCOL.OPENAI,
     baseUrl: 'https://api.openai.com/v1',
     allowedHosts: Object.freeze(['api.openai.com']),
     defaultModel: '',
@@ -124,10 +124,10 @@ const CLOUD_API_PRESETS = Object.freeze({
     headerPrefix: 'Bearer ',
     keyPlaceholder: 'sk-...',
   }),
-  anthropic: Object.freeze({
-    id: 'anthropic',
+  [CLOUD_API_PRESET.ANTHROPIC]: Object.freeze({
+    id: CLOUD_API_PRESET.ANTHROPIC,
     label: 'Anthropic (Claude)',
-    protocol: 'anthropic',
+    protocol: CLOUD_API_PROTOCOL.ANTHROPIC,
     baseUrl: 'https://api.anthropic.com',
     allowedHosts: Object.freeze(['api.anthropic.com']),
     defaultModel: '',
@@ -136,10 +136,10 @@ const CLOUD_API_PRESETS = Object.freeze({
     headerPrefix: '',
     keyPlaceholder: 'sk-ant-...',
   }),
-  gemini: Object.freeze({
-    id: 'gemini',
+  [CLOUD_API_PRESET.GEMINI]: Object.freeze({
+    id: CLOUD_API_PRESET.GEMINI,
     label: 'Google Gemini',
-    protocol: 'gemini',
+    protocol: CLOUD_API_PROTOCOL.GEMINI,
     baseUrl: 'https://generativelanguage.googleapis.com',
     allowedHosts: Object.freeze(['generativelanguage.googleapis.com']),
     defaultModel: '',
@@ -148,10 +148,10 @@ const CLOUD_API_PRESETS = Object.freeze({
     headerPrefix: '',
     keyPlaceholder: 'AIza...',
   }),
-  'openai-compat': Object.freeze({
-    id: 'openai-compat',
+  [CLOUD_API_PRESET.OPENAI_COMPAT]: Object.freeze({
+    id: CLOUD_API_PRESET.OPENAI_COMPAT,
     label: 'OpenAI 호환 (OpenRouter · DeepSeek · Groq 등)',
-    protocol: 'openai',
+    protocol: CLOUD_API_PROTOCOL.OPENAI,
     baseUrl: 'https://openrouter.ai/api/v1',
     allowedHosts: null,
     defaultModel: '',
@@ -183,23 +183,23 @@ function getAllowedHostsForCloudSecretKey(secretKey) {
 }
 
 const PRESET_ALIAS_MAP = Object.freeze({
-  openai: 'openai',
-  gpt: 'openai',
-  anthropic: 'anthropic',
-  claude: 'anthropic',
-  gemini: 'gemini',
-  google: 'gemini',
-  'google-gemini': 'gemini',
-  'openai-compat': 'openai-compat',
-  compat: 'openai-compat',
-  openrouter: 'openai-compat',
-  deepseek: 'openai-compat',
-  groq: 'openai-compat',
-  custom: 'openai-compat',
+  openai: CLOUD_API_PRESET.OPENAI,
+  gpt: CLOUD_API_PRESET.OPENAI,
+  anthropic: CLOUD_API_PRESET.ANTHROPIC,
+  claude: CLOUD_API_PRESET.ANTHROPIC,
+  gemini: CLOUD_API_PRESET.GEMINI,
+  google: CLOUD_API_PRESET.GEMINI,
+  'google-gemini': CLOUD_API_PRESET.GEMINI,
+  [CLOUD_API_PRESET.OPENAI_COMPAT]: CLOUD_API_PRESET.OPENAI_COMPAT,
+  compat: CLOUD_API_PRESET.OPENAI_COMPAT,
+  openrouter: CLOUD_API_PRESET.OPENAI_COMPAT,
+  deepseek: CLOUD_API_PRESET.OPENAI_COMPAT,
+  groq: CLOUD_API_PRESET.OPENAI_COMPAT,
+  custom: CLOUD_API_PRESET.OPENAI_COMPAT,
 });
 
 const DEFAULT_CLOUD_API_CONFIG = Object.freeze({
-  preset: 'openai',
+  preset: CLOUD_API_PRESET.OPENAI,
   baseUrl: CLOUD_API_PRESETS.openai.baseUrl,
   model: CLOUD_API_PRESETS.openai.defaultModel,
   timeoutMs: 20000,
@@ -215,7 +215,7 @@ function resolveKnownCloudPresetId(rawPreset) {
 }
 
 function normalizeCloudPresetId(rawPreset) {
-  return resolveKnownCloudPresetId(rawPreset) || 'openai';
+  return resolveKnownCloudPresetId(rawPreset) || CLOUD_API_PRESET.OPENAI;
 }
 
 function getCloudPreset(rawPreset) {
@@ -374,10 +374,10 @@ function buildCloudApiRequest(
         bodyObj.reasoning_effort = effort;
       }
     }
-    if (jsonMode && !omitJsonMode && validated.preset === 'openai') {
+    if (jsonMode && !omitJsonMode && validated.preset === CLOUD_API_PRESET.OPENAI) {
       bodyObj.response_format = { type: 'json_object' };
     }
-    if (validated.preset === 'openai') {
+    if (validated.preset === CLOUD_API_PRESET.OPENAI) {
       bodyObj.max_completion_tokens = maxTokens;
     } else {
       bodyObj.max_tokens = maxTokens;
@@ -395,7 +395,7 @@ function buildCloudApiRequest(
 
 function extractCloudApiResponseText(protocol, data) {
   if (!data || typeof data !== 'object') return '';
-  if (protocol === 'anthropic') {
+  if (protocol === CLOUD_API_PROTOCOL.ANTHROPIC) {
     if (!Array.isArray(data.content)) return '';
     return data.content
       .filter((part) => part && part.type === 'text' && typeof part.text === 'string')
@@ -403,7 +403,7 @@ function extractCloudApiResponseText(protocol, data) {
       .join('\n')
       .trim();
   }
-  if (protocol === 'gemini') {
+  if (protocol === CLOUD_API_PROTOCOL.GEMINI) {
     const first = Array.isArray(data.candidates) ? data.candidates[0] : null;
     const parts = first && first.content && Array.isArray(first.content.parts) ? first.content.parts : [];
     return parts
@@ -673,7 +673,7 @@ function parseCloudApiModelsResponse(protocol, data, { preset = null, nowMs = Da
   const seen = new Set();
   const rawItems = [];
 
-  if (protocol === 'gemini') {
+  if (protocol === CLOUD_API_PROTOCOL.GEMINI) {
     const list = data && Array.isArray(data.models) ? data.models : [];
     for (const item of list) {
       if (isInactiveModelMetadata(item, nowMs)) continue;
@@ -698,7 +698,7 @@ function parseCloudApiModelsResponse(protocol, data, { preset = null, nowMs = Da
         created: 0,
       });
     }
-  } else if (protocol === 'anthropic') {
+  } else if (protocol === CLOUD_API_PROTOCOL.ANTHROPIC) {
     const list = data && Array.isArray(data.data) ? data.data : [];
     for (const item of list) {
       if (isInactiveModelMetadata(item, nowMs)) continue;
@@ -730,11 +730,11 @@ function parseCloudApiModelsResponse(protocol, data, { preset = null, nowMs = Da
   }
 
   let filtered = rawItems;
-  if (preset === 'openai') {
+  if (preset === CLOUD_API_PRESET.OPENAI) {
     const chatOnly = rawItems.filter((m) => !OPENAI_NON_CHAT_OR_RETIRED_MODEL_RE.test(m.id));
     const undated = chatOnly.filter((m) => !OPENAI_DATED_SNAPSHOT_RE.test(m.id));
     filtered = undated.length > 0 ? undated : chatOnly;
-  } else if (protocol === 'gemini') {
+  } else if (protocol === CLOUD_API_PROTOCOL.GEMINI) {
     const idSet = new Set(rawItems.map((m) => m.id));
     filtered = rawItems.filter(
       (m) => !(GEMINI_NUMBERED_REV_RE.test(m.id) && idSet.has(m.id.replace(GEMINI_NUMBERED_REV_RE, '')))

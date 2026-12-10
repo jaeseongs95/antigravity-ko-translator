@@ -76,7 +76,7 @@ function resolveExtenraRoot() {
 // ============================================================================
 test('TC-V410-01: addon-manifest.v3.json declares settingsBridge.rejectSecrets: true and addon-registry rejects non-boolean values', () => {
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
-  assert.equal(manifest.version, '5.0.0');
+  assert.equal(manifest.version, '5.0.1');
   assert.equal(manifest.compatibility.minHostVersion, '5.0.0');
   assert.equal(manifest.settingsBridge.rejectSecrets, true);
 

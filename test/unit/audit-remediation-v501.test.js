@@ -655,3 +655,119 @@ test('v5.0.2: hygiene checker blocks spaced IDs and R8/R9 markers, uses parseArg
   assert.equal(defaultProvSrc.includes('hostRedactFn'), false);
   assert.equal(bootstrapSrc.includes('hostRedactFn'), false);
 });
+
+// 13. v5.0.1 patch: attached -H CLI header redaction, R<n>: hygiene rule, enums parity, and secret-redactor branch coverage
+test('v5.0.1: redactSensitiveText masks attached -H CLI headers without false positives', () => {
+  const attachedApiKey = redactSensitiveText('curl -Hx-api-key:sk_attached_13 https://example.com');
+  assert.equal(attachedApiKey.includes('sk_attached_13'), false);
+  assert.equal(attachedApiKey, 'curl -H[REDACTED] https://example.com');
+
+  const attachedAuth = redactSensitiveText('curl -HAuthorization:Bearer tok_attached_99 https://example.com');
+  assert.equal(attachedAuth.includes('tok_attached_99'), false);
+
+  const attachedCookie = redactSensitiveText('curl -Hcookie:session=sec_cookie_42 https://example.com');
+  assert.equal(attachedCookie.includes('sec_cookie_42'), false);
+
+  // Non-secret flags must remain untouched
+  assert.equal(redactSensitiveText('curl -help -host:8080 https://example.com'), 'curl -help -host:8080 https://example.com');
+});
+
+test('v5.0.1: public text hygiene detects R<n>: colon wave references', () => {
+  const { scanPublicText } = require('../../scripts/check-public-text-hygiene');
+  const v1 = scanPublicText('R8: fixed in patch', { kind: 'commit', source: 'test' });
+  assert.equal(v1.some((x) => x.rule === 'internal-wave-ref' || x.id === 'internal-wave-ref'), true);
+
+  const v2 = scanPublicText('R9: pass', { kind: 'commit', source: 'test' });
+  assert.equal(v2.some((x) => x.rule === 'internal-wave-ref' || x.id === 'internal-wave-ref'), true);
+
+  const v3 = scanPublicText('R8: 감사 완료', { kind: 'commit', source: 'test' });
+  assert.equal(v3.some((x) => x.rule === 'internal-wave-ref' || x.id === 'internal-wave-ref'), true);
+
+  // Normal benign text must pass
+  const ok = scanPublicText('Antigravity 2.0 번역 캐시 개선', { kind: 'commit', source: 'test' });
+  assert.equal(ok.length, 0);
+});
+
+test('v5.0.1: extended enums (CLOUD_API_PRESET, LOCAL_LLM_FORMAT_ALIAS, UI_DATA_STATE) are frozen', () => {
+  const enums = require('../../src/core/enums');
+  for (const e of [enums.CLOUD_API_PRESET, enums.LOCAL_LLM_FORMAT_ALIAS, enums.UI_DATA_STATE]) {
+    assert.equal(Object.isFrozen(e), true);
+  }
+  assert.equal(enums.CLOUD_API_PRESET.OPENAI_COMPAT, 'openai-compat');
+  assert.equal(enums.LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT, 'openai-compat');
+  assert.equal(enums.UI_DATA_STATE.NONE, 'none');
+});
+
+test('v5.0.1: secret-redactor handles encoded URL userinfo, escaped whitespace boundaries, CLI basic user flags, and custom auth', () => {
+  // Percent-encoded and double-encoded URL scheme + userinfo
+  const enc1 = redactSensitiveText('redirect=https%3A%2F%2Falice%3AsecretPass1%40example.com%2Fapi');
+  assert.equal(enc1.includes('secretPass1'), false);
+
+  const enc2 = redactSensitiveText('redirect=https%253A%252F%252Falice%253AsecretPass2%2540example.com%252Fapi');
+  assert.equal(enc2.includes('secretPass2'), false);
+
+  const encBadHex = redactSensitiveText('https%3A%2F%2Fuser%ZZ%3Apass3%40example.com%2Fapi');
+  assert.equal(typeof encBadHex, 'string');
+
+  const encStop = redactSensitiveText('https%3A%2F%2Fuser%3Apass4%40example.com%20tail&x=1');
+  assert.equal(encStop.includes('pass4'), false);
+
+  // Authority subdelim edge cases (port range, domain prefix, subdelim before/after colon)
+  const sub1 = redactSensitiveText('https://a;b:secretSub1@example.com/path');
+  assert.equal(sub1.includes('secretSub1'), false);
+
+  const sub2 = redactSensitiveText('https://localhost;x:secretSub2@example.com');
+  assert.equal(typeof sub2, 'string');
+
+  const sub3 = redactSensitiveText('https://user:notport;x@example.com');
+  assert.equal(sub3.includes('notport'), false);
+
+  const sub4 = redactSensitiveText('https://user:8080;x@example.com/path');
+  assert.equal(sub4.includes('8080'), false);
+
+  const sub5 = redactSensitiveText('https://user:8080&k=v@example.com');
+  assert.equal(typeof sub5, 'string');
+
+  const sub6 = redactSensitiveText('https://a)b:pass@example.com/path');
+  assert.equal(typeof sub6, 'string');
+
+  // Escaped whitespace boundaries in form params and unquoted headers (\x0a, \u000a, %20, %2520)
+  for (const sep of ['\\x0a', '\\x0d', '\\x09', '\\x20', '\\u000a', '\\u000d', '\\u0009', '\\u0020']) {
+    const rForm = redactSensitiveText(`foo${sep}api_key%3Dsec_form_99`);
+    assert.equal(rForm.includes('sec_form_99'), false, `failed for form sep ${sep}`);
+    const rHdr = redactSensitiveText(`foo${sep}x-api-key:sec_hdr_99`);
+    assert.equal(rHdr.includes('sec_hdr_99'), false, `failed for header sep ${sep}`);
+  }
+  const rPctWs = redactSensitiveText(')%20api_key%3Dsec_pct_1 )%2520api_key%3Dsec_pct_2');
+  assert.equal(rPctWs.includes('sec_pct_1'), false);
+  assert.equal(rPctWs.includes('sec_pct_2'), false);
+
+  // Quoted URL param value + bracketed param key with escaped quote
+  const rQParam = redactSensitiveText('?api_key="sec_quoted_param_1"&cfg[\"token\"]=sec_br_2');
+  assert.equal(rQParam.includes('sec_quoted_param_1'), false);
+  assert.equal(rQParam.includes('sec_br_2'), false);
+
+  // CLI basic user flags (--user=, --user, -u"...", -ualice:pass, --proxy-user=)
+  assert.equal(redactSensitiveText('curl --user=alice:cli_pw_1 https://example.com').includes('cli_pw_1'), false);
+  assert.equal(redactSensitiveText('curl --user alice:cli_pw_2 https://example.com').includes('cli_pw_2'), false);
+  assert.equal(redactSensitiveText('curl -u"alice:cli_pw_3" https://example.com').includes('cli_pw_3'), false);
+  assert.equal(redactSensitiveText('curl -ualice:cli_pw_4 https://example.com').includes('cli_pw_4'), false);
+  assert.equal(redactSensitiveText('curl --proxy-user=bob:cli_pw_5 https://example.com').includes('cli_pw_5'), false);
+  assert.equal(redactSensitiveText('curl --user -v https://example.com'), 'curl --user -v https://example.com');
+
+  // Space-surrounded quote parity in quote tracker + custom auth multi-part / param-list
+  const rSpaceQuote = redactSensitiveText('log " note " x-api-key: "sec_after_spq_1"');
+  assert.equal(rSpaceQuote.includes('sec_after_spq_1'), false);
+
+  const rOddQuote = redactSensitiveText('log " x-api-key: sec_after_odd_q');
+  assert.equal(rOddQuote.includes('sec_after_odd_q'), false);
+
+  const rCustomAuth1 = redactSensitiveText('Authorization: CustomScheme realm="api", token="sec_custom_1"');
+  assert.equal(rCustomAuth1.includes('sec_custom_1'), false);
+
+  const rCustomAuth2 = redactSensitiveText('Authorization: CustomScheme tok_part_1 tok_part_2 status=200');
+  assert.equal(rCustomAuth2.includes('tok_part_1'), false);
+
+  const rDigestEsc = redactSensitiveText('Authorization: Digest username="u", response="sec_dig_1\\n" next=ok');
+  assert.equal(rDigestEsc.includes('sec_dig_1'), false);
+});

@@ -94,7 +94,7 @@ function buildInternalModuleRegex(repoRoot = REPO_ROOT) {
 const COMMON_HYGIENE_RULES = Object.freeze([
   { id: 'control-char', re: /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g },
   { id: 'internal-audit-id', re: /\b(?:[IDTS]\s*-\s*\d{4}|i\d{4}|SEC\s*-\s*\d+|W\d+\s*-\s*\d+|Rev\d+\s*-\s*F\d+|TC-SEC-\d+|KO-BUG-\d+|KOTRANS-[A-Z]\d+)\b/gi },
-  { id: 'internal-wave-ref', re: /\bWave\s+\d+\b|\bRule\s+[67]\b|\bR\d+\s+(?:(?:audit|review|round|pass|fail|fix|remediation|gate|verify|verification|check|finding|findings|defect|defects|wave)\b|(?:감사|검수|라운드|통과|실패))|\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]/gi },
+  { id: 'internal-wave-ref', re: /\bWave\s+\d+\b|\bRule\s+[67]\b|\bR\d+(?:\s*:\s*|\s+)(?:(?:audit|review|round|pass|passed|fail|failed|fix|fixed|remediation|gate|verify|verified|verification|check|finding|findings|defect|defects|wave|reopen|reopened|resolved|done)\b|(?:감사|검수|라운드|통과|실패|수정|조치))|\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]/gi },
   { id: 'scanner-suppression', re: new RegExp('\\b(?:' + 'NO' + 'SONAR|eslint-' + 'disable|@SuppressWarnings|S(?:1523|1529|1848|2871|3358|3776|4036|5852|6544|7773|8786|9383))\\b', 'gi') },
   { id: 'local-or-internal-infra', re: /[a-zA-Z]:\\(?:gemini|Users)\\|\b(?:sonar|ledger-mcp)\.[a-z0-9-]+\.[a-z]{2,}\b/gi },
   { id: 'exploit-or-bypass-syntax', re: /\b(?:ReDoS|XSS|SSRF|TOCTOU|PoC|vm\.Script)\b|raw\s+@\s*userinfo|non-canonical\s+slash|dangling\s+symlink|64:ff9b:1|169\.254\.169\.254|localhost\.localdomain|data-agy-orig-attr|cloud_api_key_|Blocking\s+Remediation|Security\s*\(D\s*[→>-]/gi },

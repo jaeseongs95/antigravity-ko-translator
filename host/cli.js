@@ -39,7 +39,7 @@ const {
 let cachedPkgVersion = null;
 function getPkgVersion() {
   if (!cachedPkgVersion) {
-    cachedPkgVersion = require('../package.json').version || '5.0.0';
+    cachedPkgVersion = require('../package.json').version || '5.0.1';
   }
   return cachedPkgVersion;
 }
