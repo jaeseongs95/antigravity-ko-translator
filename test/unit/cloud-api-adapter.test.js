@@ -35,7 +35,7 @@ const {
 } = require('../../host/config-store');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const EXTENRA_SDK_PATH = path.resolve(REPO_ROOT, '..', 'extenra', 'packages', 'sdk', 'src', 'test-host.js');
 const HAS_EXTENRA_SDK = fs.existsSync(EXTENRA_SDK_PATH);
 

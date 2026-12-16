@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
 const { execFileSync } = require('node:child_process');
+const { deepFreeze } = require('../src/core/enums');
 const { lstatNoFollow, readRegularFileNoSymlink } = require('./fs-safety');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -34,14 +35,14 @@ const HYGIENE_TEXT_KIND = Object.freeze({
 });
 const ALLOWED_HYGIENE_KINDS = new Set(Object.values(HYGIENE_TEXT_KIND));
 
-const FIXED_GIT_CANDIDATES =
-  process.platform === 'win32'
-    ? Object.freeze([
-        'C:\\Program Files\\Git\\cmd\\git.exe',
-        'C:\\Program Files\\Git\\bin\\git.exe',
-        'C:\\Program Files (x86)\\Git\\cmd\\git.exe',
-      ])
-    : Object.freeze(['/usr/bin/git', '/usr/local/bin/git', '/opt/homebrew/bin/git']);
+const FIXED_GIT_CANDIDATES = Object.freeze([
+  '/usr/bin/git',
+  '/usr/local/bin/git',
+  '/opt/homebrew/bin/git',
+  'C:\\Program Files\\Git\\cmd\\git.exe',
+  'C:\\Program Files\\Git\\bin\\git.exe',
+  'C:\\Program Files (x86)\\Git\\cmd\\git.exe',
+]);
 
 function resolveFixedGitBinary() {
   for (const candidate of FIXED_GIT_CANDIDATES) {
@@ -91,7 +92,7 @@ function buildInternalModuleRegex(repoRoot = REPO_ROOT) {
   return new RegExp(`(?<!ko-translator-)\\b(?:${combined})\\b`, 'gi');
 }
 
-const COMMON_HYGIENE_RULES = Object.freeze([
+const COMMON_HYGIENE_RULES = deepFreeze([
   { id: 'control-char', re: /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g },
   { id: 'internal-audit-id', re: /\b(?:[IDTS]\s*-\s*\d{4}|i\d{4}|SEC\s*-\s*\d+|W\d+\s*-\s*\d+|Rev\d+\s*-\s*F\d+|TC-SEC-\d+|KO-BUG-\d+|KOTRANS-[A-Z]\d+)\b/gi },
   { id: 'internal-wave-ref', re: /\bWave\s+\d+\b|\bRule\s+[67]\b|\bR\d+(?:\s*:\s*|\s+)(?:(?:audit|review|round|pass|passed|fail|failed|fix|fixed|remediation|gate|verify|verified|verification|check|finding|findings|defect|defects|wave|reopen|reopened|resolved|done)\b|(?:감사|검수|라운드|통과|실패|수정|조치))|\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]/gi },
@@ -104,7 +105,7 @@ let cachedInternalDisclosureRules = null;
 
 function getInternalDisclosureRules() {
   if (!cachedInternalDisclosureRules) {
-    cachedInternalDisclosureRules = Object.freeze([
+    cachedInternalDisclosureRules = deepFreeze([
       {
         id: 'internal-source-path',
         re: /\b(?:src|host|scripts)\/[A-Za-z0-9_./-]+\.js(?::\d+(?:-\d+)?)?\b/g,
@@ -126,7 +127,7 @@ function getInternalDisclosureRules() {
   return cachedInternalDisclosureRules;
 }
 
-const RELEASE_NOTE_ONLY_RULES = Object.freeze([
+const RELEASE_NOTE_ONLY_RULES = deepFreeze([
   { id: 'internal-scanner-brand', re: /\bSonar(?:Qube|Cloud)\b/gi },
   { id: 'raw-audit-severity', re: /\b(?:CRITICAL|HIGH)\b/g },
   {
@@ -135,7 +136,7 @@ const RELEASE_NOTE_ONLY_RULES = Object.freeze([
   },
 ]);
 
-const PR_ONLY_RULES = Object.freeze([
+const PR_ONLY_RULES = deepFreeze([
   { id: 'unfinished-verification', re: /검증\s*진행|\b(?:WIP|TBD)\b/g },
 ]);
 

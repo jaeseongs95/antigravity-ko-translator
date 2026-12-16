@@ -56,18 +56,21 @@ test('Clean-Slate Zero-Interference & AddonManifest.v1: zero legacy patch, app.a
   }
 });
 
-test('AddonManifest.v3 invariant: legacy host/dropin-loader.js, host/main-hook.js, dist/main-hook.js, addon-manifest.v1/v2.json, and Sidecar AUX_PANE are removed', () => {
+test('AddonManifest.v4 invariant: legacy host/dropin-loader.js, host/main-hook.js, dist/main-hook.js, dist/renderer.js, addon-manifest.v1/v2/v3.json, esbuild, ipaddr.js, and Sidecar AUX_PANE are removed', () => {
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'host', 'dropin-loader.js')), false);
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'host', 'main-hook.js')), false);
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'dist', 'main-hook.js')), false);
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'dist', 'renderer.js')), false);
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'addon-manifest.v1.json')), false);
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'addon-manifest.v2.json')), false);
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'addon-manifest.v3.json')), false);
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'sidecars')), false);
-  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'addon-manifest.v3.json')), true);
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'addon-manifest.v4.json')), true);
   const pluginJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));
   assert.equal(pluginJson.sidecars, undefined, 'plugin.json must not declare legacy Sidecar AUX_PANE');
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  assert.equal(Boolean(pkg.dependencies && pkg.dependencies['@electron/asar']), false);
+  assert.equal(Object.keys(pkg.dependencies || {}).length, 0, 'v6.0.0 must have zero runtime dependencies');
+  assert.equal(Boolean(pkg.devDependencies && pkg.devDependencies.esbuild), false, 'v6.0.0 must not depend on esbuild');
 });
 
 test('Hexagonal boundary: src/core/ has zero DOM, window, or vendor Antigravity dependencies', () => {

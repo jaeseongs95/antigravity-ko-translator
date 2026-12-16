@@ -29,7 +29,7 @@ const {
 } = require('../../src/index');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const SIBLING_EXTENRA = path.resolve(REPO_ROOT, '..', 'extenra');
 const SDK_TEST_HOST_PATH = path.join(SIBLING_EXTENRA, 'packages', 'sdk', 'src', 'test-host.js');
 const HAS_SIBLING_HOST = fs.existsSync(SDK_TEST_HOST_PATH);
@@ -755,7 +755,7 @@ test(
 
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '3.5.0',
+      hostVersion: '6.0.0',
       uiAnchors: {
         'conversation-view': ['[data-anchor-conv="1"]'],
         'active-composer': ['[data-anchor-composer="1"]'],
@@ -803,7 +803,7 @@ test(
     });
 
     assert.ok(ctx);
-    assert.equal(adapted.hostVersion, '3.5.0');
+    assert.equal(adapted.hostVersion, '6.0.0');
     assert.ok(adapted.getNoTranslateSelector().includes('[data-addon-host-ignore]'));
     assert.equal(adapted.queryAnchor('conversation-view'), conv);
     assert.equal(typeof ctx.net.canFetch, 'function');

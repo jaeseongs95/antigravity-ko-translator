@@ -21,8 +21,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 
-const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const BUNDLE_PATH = path.join(REPO_ROOT, 'dist', 'renderer.js');
+const { emitModularBundleForBrowser } = require('../../scripts/build');
 
 function findChromiumBinary() {
   const candidates = [
@@ -82,14 +81,14 @@ const CHROME_SKIP_REASON = CHROME_BIN
     : 'Chrome/Chromium binary not available in this local environment';
 
 test(
-  'Defect-1+F2 (Real Chromium Blink CSS + V8): dist/renderer.js translates Thinking + UI while preserving ALL 11 D-0042 selectors',
+  'Defect-1+F2 (Real Chromium Blink CSS + V8): modular src/ bundle translates Thinking + UI while preserving ALL 11 D-0042 selectors',
   { skip: CHROME_SKIP_REASON },
   async () => {
     assert.ok(
       CHROME_BIN,
       'Chrome/Chromium binary is required in CI (fail-closed: set CHROME_PATH or install chromium)'
     );
-    const bundleSrc = fs.readFileSync(BUNDLE_PATH, 'utf8');
+    const bundleSrc = `(function(){\nvar module = { exports: {} }; var exports = module.exports;\n${emitModularBundleForBrowser().source}\nif (typeof module.exports.mountIfBrowser === 'function') { module.exports.mountIfBrowser(); }\n})();\n`;
     const html = `<!doctype html>
 <html>
 <head><meta charset="utf-8"><title>Workbench E2E</title></head>
@@ -178,14 +177,14 @@ test(
   });
 
   test(
-    'Defect-1+F2 (Real Chromium): Built dist/renderer.js statusbar button, Shadow DOM quick modal saveSettings, and Shift+click instant toggle',
+    'Defect-1+F2 (Real Chromium): Modular src/ bundle setup(ctx) statusbar button, Shadow DOM quick modal saveSettings, and Shift+click instant toggle',
     { skip: CHROME_SKIP_REASON },
     async () => {
     assert.ok(
       CHROME_BIN,
       'Chrome/Chromium binary is required in CI (fail-closed: set CHROME_PATH or install chromium)'
     );
-    const bundleSrc = fs.readFileSync(BUNDLE_PATH, 'utf8');
+    const bundleSrc = emitModularBundleForBrowser().source;
     const html = `<!doctype html>
 <html>
 <head><meta charset="utf-8"><title>Quick Settings E2E</title><style>*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }</style></head>
@@ -218,13 +217,13 @@ test(
       meta: {
         pluginId: 'ko-thought-translator',
         displayName: 'ko-thought-translator',
-        version: '5.0.0',
+        version: '6.0.0',
         trustLevel: 'trusted',
-        sourceSchemaVersion: 3
+        sourceSchemaVersion: 4
       },
       env: {
         surface: 'desktop',
-        hostVersion: '5.0.0',
+        hostVersion: '6.0.0',
         capabilities: { hasSettingsBridge: true }
       },
       settingsBridge: {
@@ -356,7 +355,7 @@ test(
 </body>
 </html>`;
 
-    const wrappedBundle = `(function(addonHost){\n${bundleSrc}\n})(window.__mockAddonHost);\n`;
+    const wrappedBundle = `(function(addonHost){\nvar module = { exports: {} }; var exports = module.exports;\n${bundleSrc}\nif (typeof module.exports.setup === 'function') { module.exports.setup(addonHost); }\n})(window.__mockAddonHost);\n`;
     const server = http.createServer((req, res) => {
       if (req.url === '/renderer-wrapped.js') {
         res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' });

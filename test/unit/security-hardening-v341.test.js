@@ -76,13 +76,13 @@ test('createHostAwareFetch passes single-pass validated targetUrl string on fall
   assert.equal(Object.getPrototypeOf(seenSource[0].init.headers), null);
   assert.deepEqual({ ...seenSource[0].init.headers }, { 'X-Client': 'ok' });
 
-  // Built dist/renderer.js check
-  const distCode = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
+  // Modular src/ bundle VM check
+  const { emitModularBundleForBrowser } = require('../../scripts/build');
+  const distCode = emitModularBundleForBrowser().source;
   const mod = { exports: {} };
-  vm.runInContext(
-    distCode,
-    vm.createContext({ module: mod, exports: mod.exports, console, URL, AbortController, setTimeout, clearTimeout, setInterval, clearInterval })
-  );
+  const vmSandbox = { module: mod, exports: mod.exports, console, URL, AbortController, setTimeout, clearTimeout, setInterval, clearInterval };
+  vmSandbox.globalThis = vmSandbox;
+  vm.runInContext(distCode, vm.createContext(vmSandbox));
   const seenDist = [];
   const distFetch = mod.exports.createHostAwareFetch({
     hostCapability: remoteV3Ctx,
@@ -220,8 +220,8 @@ test('scripts/pack-release.js fails closed on top-level symlink/junction, missin
     for (const rootFile of STATIC_ROOT_FILES) {
       fs.copyFileSync(path.join(REPO_ROOT, rootFile), path.join(fakeRepo, rootFile));
     }
-    fs.mkdirSync(path.join(fakeRepo, 'dist'), { recursive: true });
-    fs.copyFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), path.join(fakeRepo, 'dist', 'renderer.js'));
+    fs.mkdirSync(path.join(fakeRepo, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(fakeRepo, 'src', 'index.js'), 'module.exports = {};\n', 'utf8');
     fs.mkdirSync(path.join(fakeRepo, 'scripts'), { recursive: true });
     fs.writeFileSync(path.join(fakeRepo, 'scripts', 'build.js'), '// ok\n', 'utf8');
     fs.mkdirSync(path.join(fakeRepo, 'skills'), { recursive: true });
@@ -253,19 +253,19 @@ test('scripts/pack-release.js fails closed on top-level symlink/junction, missin
     fs.mkdirSync(hostPath, { recursive: true });
     fs.writeFileSync(path.join(hostPath, 'cli.js'), '// ok\n', 'utf8');
 
-    // 4. Symlink/junction, missing, or non-directory at `dist/` -> fail closed
-    fs.rmSync(path.join(fakeRepo, 'dist'), { recursive: true, force: true });
+    // 4. Symlink/junction, missing, or non-directory at `src/` -> fail closed
+    fs.rmSync(path.join(fakeRepo, 'src'), { recursive: true, force: true });
     assert.throws(
       () => packRelease({ repoRoot: fakeRepo, outDir, includeUserscript: false, verifyBundle: false }),
       /ERR_RELEASE_MISSING_DIR/
     );
-    fs.writeFileSync(path.join(fakeRepo, 'dist'), 'not-a-dir', 'utf8');
+    fs.writeFileSync(path.join(fakeRepo, 'src'), 'not-a-dir', 'utf8');
     assert.throws(
       () => packRelease({ repoRoot: fakeRepo, outDir, includeUserscript: false, verifyBundle: false }),
       /ERR_RELEASE_NON_DIRECTORY/
     );
-    fs.unlinkSync(path.join(fakeRepo, 'dist'));
-    makeLiveJunctionOrSymlink(externalDir, path.join(fakeRepo, 'dist'));
+    fs.unlinkSync(path.join(fakeRepo, 'src'));
+    makeLiveJunctionOrSymlink(externalDir, path.join(fakeRepo, 'src'));
     assert.throws(
       () => packRelease({ repoRoot: fakeRepo, outDir, includeUserscript: false, verifyBundle: false }),
       /ERR_RELEASE_SYMLINK_FORBIDDEN/
@@ -292,9 +292,9 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
   assert.match(notes340, /^## 업그레이드 및 호환성 변경$/m);
   assert.match(notes340, /Extenra 3\.7\.0 이상/);
 
-  // Verify zero stale 3.3.0 minimum host version references in README, SECURITY, SKILL, and active docs
+  // Verify zero stale pre-6.0.0 minimum host version references in README, SECURITY, SKILL, and active docs
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v3.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v4.json'), 'utf8'));
   const currentMinorLine = pkg.version.split('.').slice(0, 2).join('.') + '.x';
   const currentMinorFloor = pkg.version.split('.').slice(0, 2).join('.') + '.0';
   const checkedDocs = [
@@ -312,9 +312,9 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
   for (const rel of checkedDocs) {
     const content = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
     assert.equal(
-      /(?:>=|older than|미만|minHostVersion.*?|Extenra\s+v)\s*`?v?(?:3\.3\.0|3\.7\.0|3\.8\.3|3\.9\.0|3\.9\.2|3\.9\.3|3\.9\.5|3\.10\.3|4\.0\.0|4\.1\.0)`?/i.test(content),
+      /(?:>=|older than|미만|minHostVersion.*?|Extenra\s+v)\s*`?v?(?:3\.3\.0|3\.7\.0|3\.8\.3|3\.9\.0|3\.9\.2|3\.9\.3|3\.9\.5|3\.10\.3|4\.0\.0|4\.1\.0|5\.0\.0)`?/i.test(content),
       false,
-      `stale pre-5.0.0 minimum host version found in ${rel}`
+      `stale pre-6.0.0 minimum host version found in ${rel}`
     );
   }
 

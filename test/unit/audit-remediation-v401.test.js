@@ -399,7 +399,7 @@ test('v4.0.1: all 6 CLI/script entrypoints fail fast with ERR_UNSUPPORTED_NODE_V
       copyDirSync(path.join(REPO_ROOT, dirName), path.join(tmpCopy, dirName));
     }
     fs.copyFileSync(path.join(REPO_ROOT, 'package.json'), path.join(tmpCopy, 'package.json'));
-    fs.copyFileSync(path.join(REPO_ROOT, 'addon-manifest.v3.json'), path.join(tmpCopy, 'addon-manifest.v3.json'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'addon-manifest.v4.json'), path.join(tmpCopy, 'addon-manifest.v4.json'));
     assert.equal(fs.existsSync(path.join(tmpCopy, 'node_modules')), false);
 
     // Preload script spoofs Node 22.18.0 and records any disk I/O beyond CJS loading the entrypoint + node-version-guard
@@ -456,7 +456,7 @@ test('v4.0.1: all 6 CLI/script entrypoints fail fast with ERR_UNSUPPORTED_NODE_V
       encoding: 'utf8',
     });
     const parsedStatus = JSON.parse(statusJson);
-    assert.equal(parsedStatus.version, '5.0.2');
+    assert.equal(parsedStatus.version, '6.0.0');
     const helpOut = execFileSync(process.execPath, [path.join(REPO_ROOT, 'host', 'cli.js'), '--help'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
@@ -518,8 +518,9 @@ test('v4.0.1: translation-service hydrateCache restores durable cache on ES2020 
     });
   }
 
-  // (b) Built dist/renderer.js VM verification with Array.prototype.toSorted deleted in realm
-  const bundleSrc = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
+  // (b) Modular CJS bundle VM verification with Array.prototype.toSorted deleted in realm
+  const { emitModularBundleForBrowser } = require('../../scripts/build');
+  const bundleSrc = emitModularBundleForBrowser().source;
   const vmWin = new Window({ url: 'https://antigravity.local/' });
   try {
     vmWin.localStorage.setItem(

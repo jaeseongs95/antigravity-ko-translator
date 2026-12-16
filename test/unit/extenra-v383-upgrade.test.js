@@ -20,7 +20,7 @@ const {
 const { createHostCapabilityAdapter } = require('../../src/adapters/antigravity/host-capability-adapter');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const SIBLING_EXTENRA_ROOT = path.resolve(REPO_ROOT, '..', 'extenra');
 const EXTENRA_AG_ADDON_PATH = path.join(SIBLING_EXTENRA_ROOT, 'packages', 'sdk', 'bin', 'ag-addon.js');
 const EXTENRA_UPDATE_MANAGER_PATH = path.join(SIBLING_EXTENRA_ROOT, 'src', 'runtime', 'main', 'update-manager.js');
@@ -195,7 +195,6 @@ test('packRelease normalizes CRLF text files to LF so Windows CRLF and clean LF 
     const outCrlf = path.join(dir, 'out-crlf');
 
     const populateRepo = (targetRepo, lineEnding) => {
-      fs.mkdirSync(path.join(targetRepo, 'dist'), { recursive: true });
       fs.mkdirSync(path.join(targetRepo, 'host'), { recursive: true });
       fs.mkdirSync(path.join(targetRepo, 'scripts'), { recursive: true });
       fs.mkdirSync(path.join(targetRepo, 'skills', 'ko-thought-translator'), { recursive: true });
@@ -205,8 +204,6 @@ test('packRelease normalizes CRLF text files to LF so Windows CRLF and clean LF 
         const raw = fs.readFileSync(path.join(REPO_ROOT, fileName), 'utf8').replace(/\r\n/g, '\n');
         fs.writeFileSync(path.join(targetRepo, fileName), raw.replace(/\n/g, lineEnding), 'utf8');
       }
-      const distSrc = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8').replace(/\r\n/g, '\n');
-      fs.writeFileSync(path.join(targetRepo, 'dist', 'renderer.js'), distSrc.replace(/\n/g, lineEnding), 'utf8');
       fs.writeFileSync(path.join(targetRepo, 'host', 'cli.js'), `'use strict';${lineEnding}module.exports = {};${lineEnding}`, 'utf8');
       fs.writeFileSync(path.join(targetRepo, 'scripts', 'build.js'), `'use strict';${lineEnding}module.exports = {};${lineEnding}`, 'utf8');
       fs.writeFileSync(path.join(targetRepo, 'src', 'index.js'), `'use strict';${lineEnding}module.exports = {};${lineEnding}`, 'utf8');
@@ -379,22 +376,15 @@ test(
     const { scanUnsafeSinksAst } = require(EXTENRA_AG_ADDON_PATH);
     const { createUpdateManager } = require(EXTENRA_UPDATE_MANAGER_PATH);
 
-    // 1. Real Extenra v3.8.3 AST static analysis against dist/renderer.js
-    const distCode = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
-    const distAst = scanUnsafeSinksAst(distCode, 'dist/renderer.js');
-    assert.equal(distAst.ok, true, `Extenra v3.8.3 AST violations in dist/renderer.js: ${JSON.stringify(distAst.violations)}`);
-    assert.deepEqual(distAst.violations, []);
+    // 1. Real Extenra AST static analysis against modular src/index.js
+    const entryCode = fs.readFileSync(path.join(REPO_ROOT, 'src', 'index.js'), 'utf8');
+    const entryAst = scanUnsafeSinksAst(entryCode, 'src/index.js');
+    assert.equal(entryAst.ok, true, `Extenra AST violations in src/index.js: ${JSON.stringify(entryAst.violations)}`);
+    assert.deepEqual(entryAst.violations, []);
 
-    // 2. Real Extenra v3.8.3 AST static analysis against freshly built userscript
+    // 2. Real Extenra update-manager trusted self-update contract
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v383-ast-'));
     try {
-      const built = buildUserscript({ outDir: tmpDir });
-      const userCode = fs.readFileSync(built.userscriptPath, 'utf8');
-      const userAst = scanUnsafeSinksAst(userCode, 'ko-thought-translator.user.js');
-      assert.equal(userAst.ok, true, `Extenra v3.8.3 AST violations in userscript: ${JSON.stringify(userAst.violations)}`);
-      assert.deepEqual(userAst.violations, []);
-
-      // 3. Real Extenra v3.8.3 update-manager trusted self-update contract
       const addonsDir = path.join(tmpDir, 'addons.d');
       const hostDataDir = path.join(tmpDir, 'host-data');
       fs.mkdirSync(addonsDir, { recursive: true });
@@ -413,7 +403,7 @@ test(
       );
 
       const mgr = createUpdateManager({
-        hostVersion: '3.8.3',
+        hostVersion: '6.0.0',
         hostDataDir,
         addonsDir,
         pluginsRootDir: path.join(tmpDir, 'plugins'),

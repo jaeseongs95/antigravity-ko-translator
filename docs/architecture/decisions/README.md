@@ -6,6 +6,7 @@
 
 | ID | 날짜 | 상태 | 제목 |
 | --- | --- | --- | --- |
-| [ADR-0001](0001-addon-manifest-v3-renderer-only.md) | 2026-11-28 | Accepted | 호스트 패치를 Extenra에 위임하는 렌더러 전용 `AddonManifest.v3` 아키텍처 |
+| [ADR-0001](0001-addon-manifest-v3-renderer-only.md) | 2026-11-28 | Superseded by ADR-0004 | 호스트 패치를 Extenra에 위임하는 렌더러 전용 `AddonManifest.v3` 아키텍처 |
 | [ADR-0002](0002-host-secrets-isolation.md) | 2026-11-29 | Accepted | 외부 Cloud API용 쓰기 전용 호스트 시크릿 격리(`ctx.secrets` + `secretHeaders`) |
 | [ADR-0003](0003-live-model-discovery.md) | 2026-11-29 | Accepted | 하드코딩 모델 프리셋 없는 라이브 벤더 `/models` 조회 |
+| [ADR-0004](0004-addon-manifest-v4-modular-bundle.md) | 2026-12-16 | Accepted | `AddonManifest.v4` 네이티브 다중 파일 CJS 번들 및 런타임 의존성 0개 전환 |

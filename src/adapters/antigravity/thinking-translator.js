@@ -393,9 +393,9 @@ function createAntigravityThinkingTranslator({
                     return;
                   }
                   let listTranslated = true;
-                  for (const res of itemResults) {
-                    if (!res.translated) listTranslated = false;
-                    listClone.appendChild(res.node);
+                  for (const itemRes of itemResults) {
+                    if (!itemRes.translated) listTranslated = false;
+                    listClone.appendChild(itemRes.node);
                   }
                   listClone.setAttribute('data-agy-src', src);
                   listClone.__agySlotTranslated = listTranslated;

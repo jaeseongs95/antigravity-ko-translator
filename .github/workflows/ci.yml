@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout antigravity-ko-translator
@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: jaeseongs95/extenra
-          ref: cf5ad056472f429139abf709a83a8021748298b4 # main (Extenra v5.0.0)
+          ref: 10842a10cba5e2a33b1b8fde147fe561f3c4cf2b # v6.0.1
           path: extenra
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -64,12 +64,12 @@ jobs:
         env:
           NEXUS_NPM_TOKEN: ${{ secrets.NEXUS_NPM_TOKEN }}
         run: npm ci
-      - name: Verify deterministic bundle and run full test suite (0 skipped)
+      - name: Verify modular bundle integrity and run full test suite (0 skipped)
         working-directory: ko-thought-translator
         run: npm test
-      - name: Verify AddonManifest.v3 & Acorn AST via Extenra v5.0.0 SDK
+      - name: Verify AddonManifest.v4 & Acorn AST via Extenra v6.0.1 SDK
         working-directory: ko-thought-translator
-        run: node ../extenra/packages/sdk/bin/ag-addon.js check --manifest addon-manifest.v3.json
+        run: node ../extenra/packages/sdk/bin/ag-addon.js check --manifest addon-manifest.v4.json
       - name: Verify release-note and public-doc text security hygiene
         working-directory: ko-thought-translator
         run: npm run hygiene:check

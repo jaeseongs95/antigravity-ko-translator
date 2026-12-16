@@ -25,15 +25,15 @@ function makeTempEnv() {
   const pluginsDir = path.join(cfgDir, 'plugins');
   const pluginDir = path.join(pluginsDir, 'ko-thought-translator');
   fs.mkdirSync(agyDir, { recursive: true });
-  fs.mkdirSync(path.join(pluginDir, 'dist'), { recursive: true });
-  fs.writeFileSync(path.join(pluginDir, 'dist', 'renderer.js'), '// renderer\n', 'utf8');
+  fs.cpSync(path.join(REPO_ROOT, 'src'), path.join(pluginDir, 'src'), { recursive: true });
   return {
     dir,
     pluginDir,
     paths: {
       PLUGIN_ID: 'ko-thought-translator',
-      SOURCE_MANIFEST_PATH: path.join(REPO_ROOT, 'addon-manifest.v3.json'),
-      RENDERER_BUNDLE_PATH: path.join(pluginDir, 'dist', 'renderer.js'),
+      SOURCE_MANIFEST_PATH: path.join(REPO_ROOT, 'addon-manifest.v4.json'),
+      RENDERER_BUNDLE_ROOT_DIR: path.join(pluginDir, 'src'),
+      RENDERER_BUNDLE_PATH: path.join(pluginDir, 'src', 'index.js'),
       ADDONS_DIR: path.join(agyDir, 'addons.d'),
       MANIFEST_PATH: path.join(agyDir, 'addons.d', 'ko-thought-translator.json'),
       ADDONS_LOCK_PATH: path.join(agyDir, 'addon-host-addons.lock'),
@@ -144,29 +144,29 @@ test('isPluginEnabled reads config.json read-only without mutating it', () => {
   }
 });
 
-test('host CLI --status is 100% read-only and --install/--uninstall/--rollback manage AddonManifest.v3 cleanly without touching app.asar', async () => {
+test('host CLI --status is 100% read-only and --install/--uninstall/--rollback manage AddonManifest.v4 cleanly without touching app.asar', async () => {
   const { dir, pluginDir, paths } = makeTempEnv();
   try {
     const before = buildStatusReport(paths);
-    assert.equal(before.version, '5.0.2');
-    assert.equal(before.manifestSchema, 'AddonManifest.v3');
+    assert.equal(before.version, '6.0.0');
+    assert.equal(before.manifestSchema, 'AddonManifest.v4');
     assert.equal(before.manifestRegistered, false);
     assert.equal(before.addonHostInstalled, false);
     assert.equal(fs.existsSync(paths.MANIFEST_PATH), false);
 
-    // Simulate installed shared host loader with older vs compatible hostVersion (Extenra v5.0.0)
-    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"4.1.0"};\n', 'utf8');
+    // Simulate installed shared host loader with older vs compatible hostVersion (Extenra v6.0.0)
+    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"5.0.0"};\n', 'utf8');
     const oldStatus = buildStatusReport(paths);
     assert.equal(oldStatus.addonHostInstalled, true);
-    assert.equal(oldStatus.addonHostVersion, '4.1.0');
+    assert.equal(oldStatus.addonHostVersion, '5.0.0');
     assert.equal(oldStatus.addonHostCompatible, false);
 
-    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"5.0.0"};\n', 'utf8');
+    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.0.0"};\n', 'utf8');
 
     const inst = await runCli(['--install'], paths);
     assert.equal(inst.status, 'INSTALLED');
     assert.equal(inst.addonHostInstalled, true);
-    assert.equal(inst.addonHostVersion, '5.0.0');
+    assert.equal(inst.addonHostVersion, '6.0.0');
     assert.equal(inst.addonHostCompatible, true);
     assert.equal(inst.settingsInitialized, true);
     assert.equal(fs.existsSync(paths.MANIFEST_PATH), true);
@@ -198,7 +198,7 @@ test('host CLI --status is 100% read-only and --install/--uninstall/--rollback m
     assert.equal(fs.existsSync(paths.LOADER_SCRIPT_PATH), true);
 
     // Missing confined renderer entry inside PLUGINS_ROOT_DIR/<pluginId> MUST fail closed
-    fs.unlinkSync(path.join(pluginDir, 'dist', 'renderer.js'));
+    fs.unlinkSync(path.join(pluginDir, 'src', 'index.js'));
     const prevExitCode = process.exitCode;
     const failedInst = await runCli(['--install'], paths);
     assert.equal(failedInst.status, 'FAILED');

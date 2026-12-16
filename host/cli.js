@@ -1,15 +1,15 @@
 'use strict';
 
 /**
- * Explicit, Zero-Daemon Addon CLI for `ko-thought-translator` (AddonManifest.v3).
+ * Explicit, Zero-Daemon Addon CLI for `ko-thought-translator` (AddonManifest.v4).
  *
  * Zero `app.asar` mutation: `app.asar` install/rollback belongs solely to
- * Extenra (`>= v5.0.0`). This CLI manages ONLY this plugin's
+ * Extenra (`>= v6.0.0`). This CLI manages ONLY this plugin's
  * manifest registration in `<appDir>/addons.d/ko-thought-translator.json` and isolated settings.
  *
  * Commands:
  *   --status     Read-only JSON status report (0 file mutations)
- *   --install    Register `addons.d/ko-thought-translator.json` (AddonManifest.v3) and initialize missing settings
+ *   --install    Register `addons.d/ko-thought-translator.json` (AddonManifest.v4) and initialize missing settings
  *   --uninstall  Unregister manifest & clean `ko_translator_settings.json`
  *   --rollback   Unregister this plugin's manifest & settings (delegates `app.asar` rollback to Extenra addon-host)
  *   --help, -h   Print CLI usage summary and exit 0
@@ -17,6 +17,7 @@
 
 const { assertSupportedNodeVersion, assertCliMainNodeVersion } = require('./node-version-guard');
 if (require.main === module) assertCliMainNodeVersion('[ko-thought-translator]');
+const { CLI_STATUS } = require('./enums');
 const { resolveHostPaths } = require('./paths');
 const { ANTIGRAVITY_HOST_PROFILE } = require('./profiles/antigravity');
 const {
@@ -39,15 +40,16 @@ const {
 let cachedPkgVersion = null;
 function getPkgVersion() {
   if (!cachedPkgVersion) {
-    cachedPkgVersion = require('../package.json').version || '5.0.2';
+    cachedPkgVersion = require('../package.json').version || '6.0.0';
   }
   return cachedPkgVersion;
 }
-const MIN_REQUIRED_HOST_VERSION = '5.0.0';
+const MIN_REQUIRED_HOST_VERSION = '6.0.0';
+const MANIFEST_SCHEMA_LABEL = 'AddonManifest.v4';
 const HOST_INSTALL_HINT =
-  'Install/upgrade Extenra (>= v5.0.0) via `addon-host --upgrade` and approve trust via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
+  'Install/upgrade Extenra (>= v6.0.0) via `addon-host --upgrade` and approve trust-policy v2 via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
 const TRUST_APPROVE_HINT =
-  'Run `addon-host trust approve ko-thought-translator` after installing/updating real copied files in `~/.gemini/config/plugins/ko-thought-translator/`.';
+  'Run `addon-host trust approve ko-thought-translator` after installing/updating real copied files in `~/.gemini/config/plugins/ko-thought-translator/` (required once for Extenra v6 trust-policy v2 modular bundle pinning).';
 
 function evaluateHostCompatibility(loaderScriptPath, minVersion = MIN_REQUIRED_HOST_VERSION) {
   const addonHostInstalled = isAddonHostLoaderPresent(loaderScriptPath);
@@ -60,7 +62,7 @@ function evaluateHostCompatibility(loaderScriptPath, minVersion = MIN_REQUIRED_H
 /**
  * @typedef {object} HostStatusReport
  * @property {string} version
- * @property {'AddonManifest.v3'} manifestSchema
+ * @property {'AddonManifest.v4'} manifestSchema
  * @property {string} patchMarker
  * @property {boolean} pluginEnabled
  * @property {boolean} manifestRegistered
@@ -114,7 +116,7 @@ function buildStatusReport(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROF
   }
   return {
     version: getPkgVersion(),
-    manifestSchema: 'AddonManifest.v3',
+    manifestSchema: MANIFEST_SCHEMA_LABEL,
     patchMarker: activeProfile.patchMarker,
     pluginEnabled: isPluginEnabled(p.CONFIG_JSON_PATH, activeProfile.pluginId),
     manifestRegistered: Boolean(manifestValidation.ok),
@@ -133,7 +135,7 @@ function runInstallCommand(p, activeProfile) {
   const reg = registerAddonManifest(p, activeProfile);
   if (!reg.ok) {
     const out = {
-      status: 'FAILED',
+      status: CLI_STATUS.FAILED,
       error: reg.reason || 'INVALID_MANIFEST',
       manifest: reg.manifest || null,
       manifestValidation: reg.manifestValidation || { ok: false, reason: reg.reason },
@@ -158,7 +160,7 @@ function runInstallCommand(p, activeProfile) {
     minHostVer
   );
   const out = {
-    status: 'INSTALLED',
+    status: CLI_STATUS.INSTALLED,
     manifestPath: reg.manifestPath,
     manifest: reg.manifest,
     manifestValidation: reg.manifestValidation,
@@ -195,7 +197,7 @@ async function runCli(
   assertSupportedNodeVersion(options ? options.nodeVersion : undefined);
   if (argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(CLI_USAGE);
-    return { status: 'HELP', usage: CLI_USAGE };
+    return { status: CLI_STATUS.HELP, usage: CLI_USAGE };
   }
   const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
@@ -213,7 +215,7 @@ async function runCli(
   if (argv.includes('--uninstall') || argv.includes('--unregister')) {
     const manifestRemoved = unregisterAddonManifest(p, activeProfile);
     const settingsRemoved = removeTranslatorSettings(p);
-    const out = { status: 'UNINSTALLED', manifestRemoved, settingsRemoved };
+    const out = { status: CLI_STATUS.UNINSTALLED, manifestRemoved, settingsRemoved };
     process.stdout.write(JSON.stringify(out, null, 2) + '\n');
     return out;
   }
@@ -222,7 +224,7 @@ async function runCli(
     const manifestRemoved = unregisterAddonManifest(p, activeProfile);
     const settingsRemoved = removeTranslatorSettings(p);
     const out = {
-      status: 'MANIFEST_REMOVED_HOST_PRESERVED',
+      status: CLI_STATUS.MANIFEST_REMOVED_HOST_PRESERVED,
       manifestRemoved,
       settingsRemoved,
       note: 'To roll back app.asar itself, run `addon-host --rollback` in Extenra.',
@@ -242,6 +244,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  MIN_REQUIRED_HOST_VERSION,
+  MANIFEST_SCHEMA_LABEL,
   buildStatusReport,
   runCli,
 };

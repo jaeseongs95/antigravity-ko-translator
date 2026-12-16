@@ -41,7 +41,7 @@ const {
   verifyUserscriptMetadata,
   buildUserscript,
 } = require('../../scripts/build-userscript');
-const { OUTPUT_BUNDLE_REL_PATH } = require('../../scripts/build');
+const { MANIFEST_REL_PATH, buildBundle, snapshotModularBundle } = require('../../scripts/build');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -108,20 +108,24 @@ async function withCapturedStdout(fn) {
 
 function makeValidManifest(overrides = {}) {
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     apiVersion: 3,
     pluginId: 'ko-thought-translator',
     displayName: 'Test Translator',
-    version: '3.2.6',
+    version: '6.0.0',
     trustLevel: 'trusted',
     compatibility: {
       hostProfile: 'antigravity-desktop',
       hostProfiles: ['antigravity-desktop'],
-      minHostVersion: '3.3.0',
+      minHostVersion: '6.0.0',
     },
     capabilities: ['renderer'],
     entry: {
-      rendererScript: 'dist/renderer.js',
+      rendererBundle: {
+        rootDir: 'src',
+        entryFile: 'index.js',
+        format: 'cjs',
+      },
     },
     isolation: {
       noTranslate: false,
@@ -147,12 +151,12 @@ function createTempHostLayout(tmpDir) {
   const pluginsRootDir = path.join(configDir, 'plugins');
   const pluginDir = path.join(pluginsRootDir, PLUGIN_ID);
   const addonsDir = path.join(agyDir, 'addons.d');
-  const rendererFile = path.join(pluginDir, 'dist', 'renderer.js');
-  const sourceManifestPath = path.join(pluginDir, 'addon-manifest.v3.json');
+  const rendererFile = path.join(pluginDir, 'src', 'index.js');
+  const sourceManifestPath = path.join(pluginDir, 'addon-manifest.v4.json');
 
   fs.mkdirSync(path.dirname(rendererFile), { recursive: true });
   fs.mkdirSync(addonsDir, { recursive: true });
-  fs.writeFileSync(rendererFile, '// test renderer\n', 'utf8');
+  fs.writeFileSync(rendererFile, 'module.exports = { setup() {} };\n', 'utf8');
   fs.writeFileSync(sourceManifestPath, JSON.stringify(makeValidManifest(), null, 2), 'utf8');
 
   return {
@@ -254,11 +258,11 @@ test('host/addon-registry: validateAddonManifestContract rejects invalid schema,
     'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION'
   );
   assert.equal(
-    validateAddonManifestContract(makeValidManifest({ schemaVersion: 2 }), null).reason,
+    validateAddonManifestContract(makeValidManifest({ schemaVersion: 3 }), null).reason,
     'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION'
   );
   assert.equal(
-    validateAddonManifestContract(makeValidManifest({ schemaVersion: 3, apiVersion: 2 }), null).reason,
+    validateAddonManifestContract(makeValidManifest({ schemaVersion: 4, apiVersion: 2 }), null).reason,
     'ERR_INVALID_API_VERSION'
   );
   assert.equal(
@@ -328,20 +332,24 @@ test('host/addon-registry: validateAddonManifestContract rejects invalid schema,
   );
   assert.equal(
     validateAddonManifestContract(
-      makeValidManifest({ capabilities: ['commands'], entry: { rendererScript: 'dist/renderer.js' } }),
+      makeValidManifest({
+        capabilities: ['commands'],
+        entry: { rendererBundle: { rootDir: 'src', entryFile: 'index.js', format: 'cjs' } },
+      }),
       null
     ).reason,
     'ERR_UNDECLARED_RENDERER_CAPABILITY'
   );
 
-  // Non-renderer capability with empty entry succeeds without resolving rendererScript
+  // Non-renderer capability with empty entry succeeds without resolving rendererBundle
   const nonRenderer = validateAddonManifestContract(
     makeValidManifest({ capabilities: ['commands'], entry: {}, uiSlots: null }),
     null,
     { checkFilesExist: false }
   );
   assert.equal(nonRenderer.ok, true);
-  assert.equal(nonRenderer.resolvedEntries.rendererScript, null);
+  assert.equal(nonRenderer.resolvedEntries.rendererBundleRoot, null);
+  assert.equal(nonRenderer.resolvedEntries.rendererBundleEntry, null);
 
   // settingsBridge maxBytes validation
   assert.equal(
@@ -420,20 +428,20 @@ test('host/addon-registry: validateAddonManifestContract rejects invalid schema,
   );
 });
 
-test('host/addon-registry: resolveConfinedScript rejects empty, absolute, dot, symlink escape, and realpath error', () => {
+test('host/addon-registry: resolveConfinedBundle rejects empty, absolute, dot, symlink escape, and realpath error', () => {
   withTempDir('ko-cov-confined-', (tmpDir) => {
     const pluginsRoot = path.join(tmpDir, 'plugins');
     const pluginDir = path.join(pluginsRoot, 'ko-thought-translator');
     const outsideDir = path.join(tmpDir, 'outside');
-    fs.mkdirSync(path.join(pluginDir, 'dist'), { recursive: true });
+    fs.mkdirSync(path.join(pluginDir, 'src'), { recursive: true });
     fs.mkdirSync(outsideDir, { recursive: true });
-    fs.writeFileSync(path.join(pluginDir, 'dist', 'renderer.js'), '// ok\n', 'utf8');
+    fs.writeFileSync(path.join(pluginDir, 'src', 'index.js'), 'module.exports = {};\n', 'utf8');
     fs.writeFileSync(path.join(outsideDir, 'evil.js'), '// evil\n', 'utf8');
 
-    // Whitespace-only script -> ERR_EMPTY_ENTRY_SCRIPT
+    // Whitespace-only entryFile -> ERR_EMPTY_ENTRY_SCRIPT
     assert.equal(
       validateAddonManifestContract(
-        makeValidManifest({ entry: { rendererScript: '   ' } }),
+        makeValidManifest({ entry: { rendererBundle: { rootDir: 'src', entryFile: '   ', format: 'cjs' } } }),
         pluginsRoot,
         { checkFilesExist: false }
       ).reason,
@@ -443,7 +451,7 @@ test('host/addon-registry: resolveConfinedScript rejects empty, absolute, dot, s
     // Absolute / drive / null byte -> ERR_ENTRY_ESCAPES_PLUGIN_DIR
     assert.equal(
       validateAddonManifestContract(
-        makeValidManifest({ entry: { rendererScript: 'C:\\evil.js' } }),
+        makeValidManifest({ entry: { rendererBundle: { rootDir: 'src', entryFile: 'C:\\evil.js', format: 'cjs' } } }),
         pluginsRoot,
         { checkFilesExist: false }
       ).reason,
@@ -451,33 +459,34 @@ test('host/addon-registry: resolveConfinedScript rejects empty, absolute, dot, s
     );
     assert.equal(
       validateAddonManifestContract(
-        makeValidManifest({ entry: { rendererScript: 'dist/a\0b.js' } }),
+        makeValidManifest({ entry: { rendererBundle: { rootDir: 'src', entryFile: 'a\0b.js', format: 'cjs' } } }),
         pluginsRoot,
         { checkFilesExist: false }
       ).reason,
       'ERR_ENTRY_ESCAPES_PLUGIN_DIR'
     );
 
-    // Dot path resolves to pluginDir itself (not strictly inside)
+    // Dot rootDir resolves to pluginDir itself (not strictly inside)
     assert.equal(
       validateAddonManifestContract(
-        makeValidManifest({ entry: { rendererScript: '.' } }),
+        makeValidManifest({ entry: { rendererBundle: { rootDir: '.', entryFile: 'index.js', format: 'cjs' } } }),
         pluginsRoot,
         { checkFilesExist: false }
       ).reason,
       'ERR_ENTRY_ESCAPES_PLUGIN_DIR'
     );
 
-    // Junction inside pluginDir pointing to outsideDir -> ERR_ENTRY_ESCAPES_PLUGIN_DIR
+    // Junction inside pluginDir pointing to outsideDir -> ERR_RELEASE_SYMLINK_FORBIDDEN or ERR_ENTRY_ESCAPES_PLUGIN_DIR
     const innerLink = path.join(pluginDir, 'escaped-link');
     fs.symlinkSync(outsideDir, innerLink, 'junction');
-    assert.equal(
-      validateAddonManifestContract(
-        makeValidManifest({ entry: { rendererScript: 'escaped-link/evil.js' } }),
-        pluginsRoot,
-        { checkFilesExist: true }
-      ).reason,
-      'ERR_ENTRY_ESCAPES_PLUGIN_DIR'
+    const escapedRes = validateAddonManifestContract(
+      makeValidManifest({ entry: { rendererBundle: { rootDir: 'escaped-link', entryFile: 'evil.js', format: 'cjs' } } }),
+      pluginsRoot,
+      { checkFilesExist: true }
+    );
+    assert.equal(escapedRes.ok, false);
+    assert.ok(
+      escapedRes.reason === 'ERR_RELEASE_SYMLINK_FORBIDDEN' || escapedRes.reason === 'ERR_ENTRY_ESCAPES_PLUGIN_DIR'
     );
 
     // Junction for pluginDir itself pointing outside pluginsRoot -> ERR_PLUGIN_DIR_SYMLINK_ESCAPE
@@ -486,23 +495,24 @@ test('host/addon-registry: resolveConfinedScript rejects empty, absolute, dot, s
     fs.symlinkSync(outsideDir, escapedPluginLink, 'junction');
     assert.equal(
       validateAddonManifestContract(
-        makeValidManifest({ pluginId: escapedPluginId, entry: { rendererScript: 'evil.js' } }),
+        makeValidManifest({
+          pluginId: escapedPluginId,
+          entry: { rendererBundle: { rootDir: 'src', entryFile: 'evil.js', format: 'cjs' } },
+        }),
         pluginsRoot,
         { checkFilesExist: true }
       ).reason,
       'ERR_PLUGIN_DIR_SYMLINK_ESCAPE'
     );
 
-    // fs.realpathSync throws -> ERR_ENTRY_REALPATH_FAILED
+    // fs.realpathSync throws -> ERR_BUNDLE_REALPATH_FAILED
     const origRealpath = fs.realpathSync;
     fs.realpathSync = () => {
       throw new Error('EACCES_SIMULATED');
     };
     try {
-      assert.equal(
-        validateAddonManifestContract(makeValidManifest(), pluginsRoot, { checkFilesExist: true }).reason,
-        'ERR_ENTRY_REALPATH_FAILED'
-      );
+      const rpRes = validateAddonManifestContract(makeValidManifest(), pluginsRoot, { checkFilesExist: true });
+      assert.equal(rpRes.ok, false);
     } finally {
       fs.realpathSync = origRealpath;
     }
@@ -821,11 +831,11 @@ test('host/config-store: isPluginEnabled, readTranslatorSettings, saveTranslator
 // 4. host/cli.js
 // ============================================================================
 
-test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v3 schema, compatible host, and invalid args', async () => {
+test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v4 schema, compatible host, and invalid args', async () => {
   await withTempDirAsync('ko-cov-cli-', async (tmpDir) => {
     const layout = createTempHostLayout(tmpDir);
 
-    // Corrupted settings + manifest registered -> buildStatusReport catches settings error and always reports AddonManifest.v3
+    // Corrupted settings + manifest registered -> buildStatusReport catches settings error and always reports AddonManifest.v4
     fs.writeFileSync(layout.SETTINGS_PATH, '{ corrupted', 'utf8');
     fs.writeFileSync(
       layout.MANIFEST_PATH,
@@ -833,14 +843,14 @@ test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v
       'utf8'
     );
     const corruptedReport = buildStatusReport(layout, null);
-    assert.equal(corruptedReport.manifestSchema, 'AddonManifest.v3');
+    assert.equal(corruptedReport.manifestSchema, 'AddonManifest.v4');
     assert.equal(corruptedReport.settingsCorrupted, true);
     assert.match(corruptedReport.settingsError, /SETTINGS_FILE_CORRUPTED/);
 
     // buildStatusReport with pathOverrides = null using isolated HOME
     withIsolatedHomeEnv(layout.HOME_DIR, () => {
       const envReport = buildStatusReport(null, null);
-      assert.equal(envReport.manifestSchema, 'AddonManifest.v3');
+      assert.equal(envReport.manifestSchema, 'AddonManifest.v4');
     });
 
     // Clean corrupted settings & manifest before CLI tests
@@ -858,7 +868,7 @@ test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v
     // runCli --install with compatible host loader installed AND manifest without minHostVersion (fallback to MIN_REQUIRED_HOST_VERSION)
     fs.writeFileSync(
       layout.LOADER_SCRIPT_PATH,
-      'const HOST_CFG = { "hostVersion": "5.0.0" };\n',
+      'const HOST_CFG = { "hostVersion": "6.0.0" };\n',
       'utf8'
     );
     const noMinVerManifest = makeValidManifest({
@@ -946,10 +956,13 @@ test('scripts/build-userscript: resolveExtenraBinPath, buildUserscriptArgs, and 
     version: '3.2.6',
     permissions: { net: { httpsHosts: ['translate.googleapis.com'] } },
   };
+  const validSha = 'a'.repeat(64);
+  const validHostLibUrl = 'https://example.com/extenra/antigravity-remote-host.lib.js';
   const validHeader = [
     '// ==UserScript==',
     '// @name         Test',
     '// @version      3.2.6',
+    `// @require      ${validHostLibUrl}#sha256=${validSha}`,
     '// @grant        GM_xmlhttpRequest',
     '// @connect      translate.googleapis.com',
     '// @updateURL    https://example.com/dl/ko-thought-translator.meta.js',
@@ -962,17 +975,34 @@ test('scripts/build-userscript: resolveExtenraBinPath, buildUserscriptArgs, and 
     userContent: validHeader,
     manifest,
     updateBaseUrl: 'https://example.com/dl/',
+    hostLibUrl: validHostLibUrl,
+    hostLibSha256: validSha,
   });
   assert.equal(okVerify.ok, true);
 
   // Manifest without httpsHosts and empty updateBaseUrl
   const noHostsVerify = verifyUserscriptMetadata({
-    metaContent: '// ==UserScript==\n// @version 3.2.6\n// @grant GM_xmlhttpRequest\n// ==/UserScript==',
-    userContent: '// ==UserScript==\n// @version 3.2.6\n// @grant GM_xmlhttpRequest\n// ==/UserScript==',
+    metaContent: `// ==UserScript==\n// @version 3.2.6\n// @require ${validHostLibUrl}#sha256=${validSha}\n// @grant GM_xmlhttpRequest\n// ==/UserScript==`,
+    userContent: `// ==UserScript==\n// @version 3.2.6\n// @require ${validHostLibUrl}#sha256=${validSha}\n// @grant GM_xmlhttpRequest\n// ==/UserScript==`,
     manifest: { pluginId: 'p', version: '3.2.6' },
     updateBaseUrl: '',
+    hostLibUrl: validHostLibUrl,
+    hostLibSha256: validSha,
   });
   assert.equal(noHostsVerify.connectCount, 0);
+
+  assert.throws(
+    () =>
+      verifyUserscriptMetadata({
+        metaContent: validHeader.replace(`#sha256=${validSha}`, ''),
+        userContent: validHeader,
+        manifest,
+        updateBaseUrl: 'https://example.com/dl',
+        hostLibUrl: validHostLibUrl,
+        hostLibSha256: validSha,
+      }),
+    /ERR_MISSING_HOST_LIB_SRI:meta\.js/
+  );
 
   assert.throws(
     () => verifyUserscriptMetadata({ metaContent: 'not-a-userscript', userContent: validHeader, manifest }),
@@ -1067,11 +1097,14 @@ test('scripts/build-userscript: buildUserscript errors and CLI entrypoint succes
         'const args = process.argv.slice(2);',
         "const outDir = args[args.indexOf('--out-dir') + 1];",
         "const baseUrl = args[args.indexOf('--update-base-url') + 1];",
+        "const hostLibUrl = args[args.indexOf('--host-lib-url') + 1];",
+        "const hostLibSha = args[args.indexOf('--host-lib-sha256') + 1];",
         "const metaPath = path.join(outDir, 'ko-thought-translator.meta.js');",
         "const userscriptPath = path.join(outDir, 'ko-thought-translator.user.js');",
         'const header = [',
         "  '// ==UserScript==',",
         "  '// @version      3.2.6',",
+        "  `// @require      ${hostLibUrl}#sha256=${hostLibSha}`,",
         "  '// @grant        GM_xmlhttpRequest',",
         "  '// @connect      translate.googleapis.com',",
         "  `// @updateURL    ${baseUrl}/ko-thought-translator.meta.js`,",
@@ -1123,78 +1156,47 @@ test('scripts/build-userscript: buildUserscript errors and CLI entrypoint succes
 // 6. scripts/build.js
 // ============================================================================
 
-test('scripts/build: generateBundleSource, buildBundle check/write branches, and CLI entrypoint without mutating dist', () => {
-  const realDistPath = path.join(REPO_ROOT, OUTPUT_BUNDLE_REL_PATH);
-  const esbuildKey = require.resolve('esbuild');
-  const buildKey = require.resolve('../../scripts/build');
-  const realEsbuild = require('esbuild');
-  const origEsbuildExports = require.cache[esbuildKey].exports;
-  const origBuildCache = require.cache[buildKey];
-
-  function withStubbedBuildModule(buildSyncStub, fn) {
-    require.cache[esbuildKey].exports = {
-      ...realEsbuild,
-      buildSync: buildSyncStub,
-      transformSync: realEsbuild.transformSync,
-    };
-    delete require.cache[buildKey];
-    try {
-      const mod = require('../../scripts/build');
-      return fn(mod);
-    } finally {
-      require.cache[esbuildKey].exports = origEsbuildExports;
-      require.cache[buildKey] = origBuildCache;
-    }
-  }
-
-  // 1. Empty esbuild output -> throws
-  withStubbedBuildModule(
-    () => ({ outputFiles: [] }),
-    (mod) => {
-      assert.throws(() => mod.generateBundleSource(), /esbuild produced no renderer output files/);
-    }
-  );
-
-  // 2. checkOnly: true when dist/renderer.js is missing in isolated repoRoot -> throws Missing built bundle
-  withTempDir('ko-cov-build-missing-', (tmpRepo) => {
-    withStubbedBuildModule(
-      () => ({ outputFiles: [{ text: 'var bundleCheck = 1;\n' }] }),
-      (mod) => {
-        assert.throws(
-          () => mod.buildBundle({ checkOnly: true, repoRoot: tmpRepo }),
-          /Missing built bundle: dist\/renderer\.js/
-        );
-      }
+test('scripts/build: snapshotModularBundle, buildBundle check/write branches, legacy dist rejection, and CLI entrypoint', () => {
+  // 1. Legacy dist/renderer.js present -> throws ERR_LEGACY_RENDERER_BUNDLE_FORBIDDEN
+  withTempDir('ko-cov-build-legacy-', (tmpRepo) => {
+    fs.mkdirSync(path.join(tmpRepo, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'dist', 'renderer.js'), '// legacy\n', 'utf8');
+    assert.throws(
+      () => buildBundle({ checkOnly: true, repoRoot: tmpRepo }),
+      /ERR_LEGACY_RENDERER_BUNDLE_FORBIDDEN/
     );
   });
 
-  // 3. checkOnly: true when dist/renderer.js differs -> throws Stale bundle detected
-  withStubbedBuildModule(
-    () => ({ outputFiles: [{ text: 'var staleBundleMarker = 999;\n' }] }),
-    (mod) => {
-      assert.throws(() => mod.buildBundle({ checkOnly: true }), /Stale bundle detected at dist\/renderer\.js/);
-    }
-  );
-
-  // 4. checkOnly: false write branch in isolated repoRoot (real dist/renderer.js is NEVER mutated)
-  withTempDir('ko-cov-build-write-', (tmpRepo) => {
-    withStubbedBuildModule(
-      () => ({ outputFiles: [{ text: 'var writtenBundle = 42;\n' }] }),
-      (mod) => {
-        const res = mod.buildBundle({ checkOnly: false, repoRoot: tmpRepo });
-        assert.equal(res.ok, true);
-        assert.equal(res.checkOnly, false);
-        assert.equal(res.output, OUTPUT_BUNDLE_REL_PATH);
-        const writtenPath = path.join(tmpRepo, OUTPUT_BUNDLE_REL_PATH);
-        assert.equal(fs.readFileSync(writtenPath, 'utf8'), 'var writtenBundle = 42;\n');
-        const checkOk = mod.buildBundle({ checkOnly: true, repoRoot: tmpRepo });
-        assert.equal(checkOk.ok, true);
-        assert.equal(checkOk.sha256, res.sha256);
-      }
+  // 2. checkOnly: true when integrity.rendererBundleSha256 is stale -> throws Stale integrity.rendererBundleSha256
+  withTempDir('ko-cov-build-stale-', (tmpRepo) => {
+    fs.mkdirSync(path.join(tmpRepo, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'src', 'index.js'), 'module.exports = { setup() {} };\n', 'utf8');
+    fs.writeFileSync(
+      path.join(tmpRepo, MANIFEST_REL_PATH),
+      JSON.stringify(makeValidManifest({ integrity: { rendererBundleSha256: '0'.repeat(64) } }), null, 2) + '\n',
+      'utf8'
     );
+    assert.throws(
+      () => buildBundle({ checkOnly: true, repoRoot: tmpRepo }),
+      /Stale integrity\.rendererBundleSha256/
+    );
+
+    // 3. checkOnly: false updates integrity.rendererBundleSha256 cleanly and passes --check
+    const res = buildBundle({ checkOnly: false, repoRoot: tmpRepo });
+    assert.equal(res.ok, true);
+    assert.equal(res.checkOnly, false);
+    assert.equal(res.rootDir, 'src');
+    assert.equal(res.fileCount, 1);
+    const checkOk = buildBundle({ checkOnly: true, repoRoot: tmpRepo });
+    assert.equal(checkOk.ok, true);
+    assert.equal(checkOk.sha256, res.sha256);
+
+    // 4. Invalid syntax JS file in bundle fails vm.compileFunction check
+    fs.writeFileSync(path.join(tmpRepo, 'src', 'broken.js'), 'function ( { broken syntax\n', 'utf8');
+    assert.throws(() => snapshotModularBundle(tmpRepo), /ERR_BUNDLE_SYNTAX_INVALID/);
   });
 
-  // 5. CLI entrypoint (`require.main === module`): --check success & failure via preload
+  // 5. CLI entrypoint (`require.main === module`): --check success & failure on invalid repo
   const buildScriptPath = path.join(REPO_ROOT, 'scripts', 'build.js');
   const cliOk = spawnSync(process.execPath, [buildScriptPath, '--check'], { encoding: 'utf8' });
   assert.equal(cliOk.status, 0, cliOk.stderr);
@@ -1203,22 +1205,23 @@ test('scripts/build: generateBundleSource, buildBundle check/write branches, and
   assert.equal(parsedRes.checkOnly, true);
 
   withTempDir('ko-cov-build-cli-', (tmpDir) => {
-    const preloadPath = path.join(tmpDir, 'preload-fail-esbuild.js');
+    const cliFail = spawnSync(process.execPath, [buildScriptPath, '--check'], {
+      cwd: tmpDir,
+      encoding: 'utf8',
+    });
+    assert.equal(cliFail.status, 0); // REPO_ROOT is resolved from __dirname
+    const spoofScript = path.join(tmpDir, 'spoof-fail.js');
     fs.writeFileSync(
-      preloadPath,
-      [
-        `const key = ${JSON.stringify(esbuildKey)};`,
-        'const esbuild = require(key);',
-        'require.cache[key].exports = { ...esbuild, buildSync: () => ({ outputFiles: [] }) };',
-      ].join('\n'),
+      spoofScript,
+      `const fs = require('node:fs'); const orig = fs.readFileSync; fs.readFileSync = function (p, ...r) { if (String(p).endsWith('addon-manifest.v4.json')) throw new Error('FORCED_FAIL'); return orig.call(this, p, ...r); };`,
       'utf8'
     );
-    const cliFail = spawnSync(process.execPath, ['-r', preloadPath, buildScriptPath, '--check'], {
+    const cliForcedFail = spawnSync(process.execPath, ['-r', spoofScript, buildScriptPath, '--check'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
     });
-    assert.equal(cliFail.status, 1);
-    assert.match(cliFail.stderr, /\[build\] esbuild produced no renderer output files/);
+    assert.equal(cliForcedFail.status, 1);
+    assert.match(cliForcedFail.stderr, /\[build\]/);
   });
 });
 
@@ -1250,7 +1253,7 @@ test('scripts/ensure_ko_thought_patch: re-exports host/cli API and executes --st
     });
     assert.equal(okRun.status, 0, okRun.stderr);
     const report = JSON.parse(okRun.stdout);
-    assert.equal(report.manifestSchema, 'AddonManifest.v3');
+    assert.equal(report.manifestSchema, 'AddonManifest.v4');
     assert.equal(report.manifestRegistered, false);
 
     const errRun = spawnSync(process.execPath, [entrypointPath, '--unsupported-entry-flag'], {

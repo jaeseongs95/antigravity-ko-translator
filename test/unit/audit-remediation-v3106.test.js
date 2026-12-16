@@ -838,17 +838,17 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
     assert.equal(isAddonHostLoaderPresent(junctionManifestPath), false);
     assert.equal(readInstalledAddonHostVersion(junctionManifestPath), null);
 
-    // 6. validateAddonManifestContract rejects dangling symlink entry script and junction pluginsRootDir
+    // 6. validateAddonManifestContract rejects dangling symlink bundle entry and junction pluginsRootDir
     const pluginsRoot = path.join(tmpBase, 'plugins');
     const pluginDir = path.join(pluginsRoot, 'ko-thought-translator');
-    fs.mkdirSync(path.join(pluginDir, 'dist'), { recursive: true });
-    const danglingEntry = path.join(pluginDir, 'dist', 'renderer.js');
+    fs.mkdirSync(path.join(pluginDir, 'src'), { recursive: true });
+    const danglingEntry = path.join(pluginDir, 'src', 'index.js');
     const goneEntryDir = path.join(tmpBase, 'gone-entry');
     fs.mkdirSync(goneEntryDir, { recursive: true });
     fs.symlinkSync(goneEntryDir, danglingEntry, linkType);
     fs.rmdirSync(goneEntryDir);
 
-    const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v3.json'));
+    const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v4.json'));
     const danglingRes = validateAddonManifestContract(srcManifest, pluginsRoot, { checkFilesExist: true });
     assert.equal(danglingRes.ok, false);
     assert.equal(danglingRes.reason, 'ERR_ENTRY_ESCAPES_PLUGIN_DIR');
@@ -863,7 +863,7 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
     const fileAsParentDir = path.join(pluginDir, 'not-a-dir');
     fs.writeFileSync(fileAsParentDir, 'file', 'utf8');
     const enotdirRes = validateAddonManifestContract(
-      { ...srcManifest, entry: { rendererScript: 'not-a-dir/renderer.js' } },
+      { ...srcManifest, entry: { rendererBundle: { rootDir: 'not-a-dir', entryFile: 'index.js', format: 'cjs' } } },
       pluginsRoot,
       { checkFilesExist: true }
     );
@@ -873,8 +873,7 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
     // Also reject junction pluginsRootDir
     const junctionPluginsRoot = path.join(tmpBase, 'junction-plugins-root');
     const realPluginsRoot = path.join(tmpBase, 'real-plugins-root');
-    fs.mkdirSync(path.join(realPluginsRoot, 'ko-thought-translator', 'dist'), { recursive: true });
-    fs.writeFileSync(path.join(realPluginsRoot, 'ko-thought-translator', 'dist', 'renderer.js'), '// ok\n', 'utf8');
+    fs.cpSync(path.join(REPO_ROOT, 'src'), path.join(realPluginsRoot, 'ko-thought-translator', 'src'), { recursive: true });
     fs.symlinkSync(realPluginsRoot, junctionPluginsRoot, linkType);
     try {
       const rootLinkRes = validateAddonManifestContract(srcManifest, junctionPluginsRoot, { checkFilesExist: true });
@@ -890,7 +889,7 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
     const regFail = (() => {
       try {
         return registerAddonManifest({
-          SOURCE_MANIFEST_PATH: path.join(REPO_ROOT, 'addon-manifest.v3.json'),
+          SOURCE_MANIFEST_PATH: path.join(REPO_ROOT, 'addon-manifest.v4.json'),
           PLUGINS_ROOT_DIR: realPluginsRoot,
           ADDONS_DIR: junctionAddonsDir,
           MANIFEST_PATH: junctionManifestPath,

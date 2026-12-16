@@ -1,12 +1,12 @@
 'use strict';
 
 const {
-  defineNullDataProperty,
   DEFAULT_PROVIDER_ID,
   LOCAL_LLM_FORMAT,
   LOCAL_LLM_FORMAT_ALIAS,
   SNAPSHOT_STATUS,
   SECRETS_PERSISTENCE_MODE,
+  TRUST_LEVEL,
   DANGEROUS_PROTO_KEYS,
   HOST_SURFACE,
   UI_THEME,
@@ -15,11 +15,11 @@ const {
 } = require('../../core/enums');
 
 /**
- * Antigravity Host Capability Adapter (Pure `AddonContextV3` — Extenra v5.0.0+ / AddonManifest.v3).
+ * Antigravity Host Capability Adapter (Pure `AddonContextV3` — Extenra v6.0.0+ / AddonManifest.v4).
  *
  * Isolates Extenra `AddonContextV3` capability facades behind a normalized adapter so
  * vendor-neutral `src/runtime/bootstrap.js` and `quick-settings-ui.js` work identically across:
- * - Antigravity Desktop (Extenra v5.0.0+ `AddonContextV3`)
+ * - Antigravity Desktop (Extenra v6.0.0+ `AddonContextV3`)
  * - Antigravity Remote Web (`AddonContextV3` via Userscript / extension / SDK test host)
  * - Standalone tests without a host capability handle (`null`)
  *
@@ -115,12 +115,12 @@ function sanitizeDeepPlain(value, depth = 0) {
     return value.map((item) => sanitizeDeepPlain(item, depth + 1));
   }
   if (t === 'object') {
-    const out = {};
-    for (const k of Object.keys(value)) {
+    const entries = [];
+    for (const [k, v] of Object.entries(value)) {
       if (FORBIDDEN_KEYS.has(k)) continue;
-      out[k] = sanitizeDeepPlain(value[k], depth + 1);
+      entries.push([k, sanitizeDeepPlain(v, depth + 1)]);
     }
-    return out;
+    return Object.fromEntries(entries);
   }
   return undefined;
 }
@@ -628,11 +628,9 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
     };
   }
   if (clean.cloudApiConfig && typeof clean.cloudApiConfig === 'object' && !Array.isArray(clean.cloudApiConfig)) {
-    const strippedCloud = {};
-    for (const k of Object.keys(clean.cloudApiConfig)) {
-      if (isForbiddenSecretFieldName(k)) continue;
-      strippedCloud[k] = clean.cloudApiConfig[k];
-    }
+    const strippedCloud = Object.fromEntries(
+      Object.entries(clean.cloudApiConfig).filter(([k]) => !isForbiddenSecretFieldName(k))
+    );
     try {
       const presetChanged =
         strippedCloud.preset !== undefined &&
@@ -714,16 +712,15 @@ function snapshotSecretHeaders(rawSecretHeaders) {
   if (typeof rawSecretHeaders !== 'object' || Array.isArray(rawSecretHeaders)) {
     return { requested: true, valid: false, snapshot: null };
   }
-  const keys = Object.keys(rawSecretHeaders);
-  if (keys.length === 0) {
+  const rawEntries = Object.entries(rawSecretHeaders);
+  if (rawEntries.length === 0) {
     return { requested: false, valid: true, snapshot: null };
   }
-  const snapshot = Object.create(null);
-  for (const headerName of keys) {
+  const entries = [];
+  for (const [headerName, desc] of rawEntries) {
     if (!HEADER_NAME_RE.test(headerName) || FORBIDDEN_KEYS.has(headerName.toLowerCase())) {
       return { requested: true, valid: false, snapshot: null };
     }
-    const desc = rawSecretHeaders[headerName];
     if (!desc || typeof desc !== 'object' || Array.isArray(desc)) {
       return { requested: true, valid: false, snapshot: null };
     }
@@ -740,8 +737,9 @@ function snapshotSecretHeaders(rawSecretHeaders) {
     if (rawPrefix !== undefined) {
       entry.prefix = rawPrefix;
     }
-    defineNullDataProperty(snapshot, headerName, Object.freeze(entry), { writable: false, configurable: false });
+    entries.push([headerName, Object.freeze(entry)]);
   }
+  const snapshot = { __proto__: null, ...Object.fromEntries(entries) };
   return { requested: true, valid: true, snapshot: Object.freeze(snapshot) };
 }
 
@@ -839,20 +837,19 @@ function sanitizeRequestHeaders(rawHeaders) {
   if (typeof rawHeaders !== 'object' || Array.isArray(rawHeaders)) {
     throw new Error('ERR_INVALID_NET_HEADER');
   }
-  const cleanHeaders = Object.create(null);
-  for (const k of Object.keys(rawHeaders)) {
+  const entries = [];
+  for (const [k, rawVal] of Object.entries(rawHeaders)) {
     if (FORBIDDEN_KEYS.has(k.toLowerCase())) continue;
     if (!HEADER_NAME_RE.test(k)) {
       throw new Error('ERR_INVALID_NET_HEADER');
     }
-    const rawVal = rawHeaders[k];
     const strVal = rawVal === undefined || rawVal === null ? '' : String(rawVal);
     if (/[\r\n\0]/.test(strVal)) {
       throw new Error('ERR_INVALID_NET_HEADER');
     }
-    defineNullDataProperty(cleanHeaders, k, strVal);
+    entries.push([k, strVal]);
   }
-  return cleanHeaders;
+  return { __proto__: null, ...Object.fromEntries(entries) };
 }
 
 function buildV3NetInit(opts, secretState) {
@@ -1678,7 +1675,7 @@ function createDomCapabilityMethods(v3Ctx) {
 }
 
 /**
- * Adapts a raw Extenra v5.0.0+ `AddonContextV3` handle into the plugin's normalized host capability facade.
+ * Adapts a raw Extenra v6.0.0+ `AddonContextV3` handle into the plugin's normalized host capability facade.
  * Non-v3 / legacy v2 handles fail closed by returning `null`.
  *
  * @param {Record<string, unknown> | null} rawHostCapability
@@ -1737,7 +1734,7 @@ function createHostCapabilityAdapter(rawHostCapability) {
     };
   }
 
-  // Pure AddonContextV3 (`schemaVersion: 3`, Extenra v5.0.0+)
+  // Pure AddonContextV3 (`schemaVersion: 4`, Extenra v6.0.0+)
   const nativeSettingsBridge =
     v3Ctx.settingsBridge &&
     typeof v3Ctx.settingsBridge.get === 'function' &&
@@ -1763,8 +1760,9 @@ function createHostCapabilityAdapter(rawHostCapability) {
     hasStructuredDiagnostics,
     pluginId: (v3Ctx.meta && v3Ctx.meta.pluginId) || 'ko-thought-translator',
     displayName: (v3Ctx.meta && v3Ctx.meta.displayName) || 'ko-thought-translator',
-    version: (v3Ctx.meta && v3Ctx.meta.version) || '5.0.2',
-    trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || 'trusted',
+    version: (v3Ctx.meta && v3Ctx.meta.version) || '6.0.0',
+    sourceSchemaVersion: (v3Ctx.meta && v3Ctx.meta.sourceSchemaVersion) || 4,
+    trustLevel: (rawHostCapability.meta && rawHostCapability.meta.trustLevel) || TRUST_LEVEL.TRUSTED,
     hasSettingsBridge: true,
     secrets: secretsFacade,
     lifecycle: lifecycleFacade,

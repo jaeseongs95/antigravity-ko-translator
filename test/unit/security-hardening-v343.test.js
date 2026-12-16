@@ -21,7 +21,7 @@ const {
 } = require('../../scripts/fs-safety');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 
 function makeLiveJunctionOrDirSymlink(targetDir, linkPath) {
   fs.symlinkSync(targetDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
@@ -44,17 +44,21 @@ function createFakeUserscriptExtenraBin(binPath, mode = 'ok') {
     'const args = process.argv.slice(2);',
     "const outDir = args[args.indexOf('--out-dir') + 1];",
     "const baseUrl = args[args.indexOf('--update-base-url') + 1];",
+    "const hostLibUrl = args.includes('--host-lib-url') ? args[args.indexOf('--host-lib-url') + 1] : '';",
+    "const hostLibSha = args.includes('--host-lib-sha256') ? args[args.indexOf('--host-lib-sha256') + 1] : '';",
+    "const requireUrl = hostLibUrl ? (hostLibSha ? `${hostLibUrl}#sha256=${hostLibSha}` : hostLibUrl) : '';",
     "const manifestPath = args[args.indexOf('--manifest') + 1];",
     "const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));",
     'const header = [',
     "  '// ==UserScript==',",
     "  `// @version      ${manifest.version}`,",
+    "  requireUrl ? `// @require      ${requireUrl}` : null,",
     "  '// @grant        GM_xmlhttpRequest',",
     "  '// @connect      translate.googleapis.com',",
     "  `// @updateURL    ${baseUrl}/${manifest.pluginId}.meta.js`,",
     "  `// @downloadURL  ${baseUrl}/${manifest.pluginId}.user.js`,",
     "  '// ==/UserScript==',",
-    "].join('\\n');",
+    "].filter(Boolean).join('\\n');",
   ];
   if (mode === 'escape-sibling') {
     lines.push(

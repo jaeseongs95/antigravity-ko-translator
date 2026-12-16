@@ -493,10 +493,9 @@ test('host/config-store and host/cli eliminate existsSync and reject NTFS juncti
     const safePluginsDir = path.join(tmpBase, 'plugins');
     const safeAddonsDir = path.join(tmpBase, 'addons.d');
     const safePluginDir = path.join(safePluginsDir, 'ko-thought-translator');
-    fs.mkdirSync(path.join(safePluginDir, 'dist'), { recursive: true });
+    fs.cpSync(path.join(REPO_ROOT, 'src'), path.join(safePluginDir, 'src'), { recursive: true });
     fs.mkdirSync(safeAddonsDir, { recursive: true });
-    fs.copyFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), path.join(safePluginDir, 'dist', 'renderer.js'));
-    fs.copyFileSync(path.join(REPO_ROOT, 'addon-manifest.v3.json'), path.join(safePluginDir, 'addon-manifest.v3.json'));
+    fs.copyFileSync(path.join(REPO_ROOT, 'addon-manifest.v4.json'), path.join(safePluginDir, 'addon-manifest.v4.json'));
 
     await assert.rejects(
       () =>

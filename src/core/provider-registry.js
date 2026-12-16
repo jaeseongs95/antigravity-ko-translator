@@ -16,10 +16,9 @@ function normalizeProviderId(rawId, aliasMap = null) {
   if (typeof rawId !== 'string') return null;
   const trimmed = rawId.trim().toLowerCase();
   if (!trimmed || FORBIDDEN_KEYS.has(trimmed)) return null;
-  const mapped =
-    aliasMap && typeof aliasMap === 'object' && hasOwn(aliasMap, trimmed)
-      ? String(aliasMap[trimmed]).trim().toLowerCase()
-      : trimmed;
+  const aliasHit =
+    aliasMap && typeof aliasMap === 'object' ? Object.entries(aliasMap).find(([k]) => k === trimmed) : null;
+  const mapped = aliasHit ? String(aliasHit[1]).trim().toLowerCase() : trimmed;
   if (!mapped || FORBIDDEN_KEYS.has(mapped) || !PROVIDER_ID_PATTERN.test(mapped)) {
     return null;
   }

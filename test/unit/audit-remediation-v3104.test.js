@@ -57,7 +57,7 @@ const {
 } = require('../../scripts/build-userscript');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 
 function resolveExtenraRoot() {
   const candidates = [
@@ -176,7 +176,7 @@ test('createSafeStyleElement fails closed when host createStyleElementSafe rejec
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '5.0.0',
+      hostVersion: '6.0.0',
       initialSettings: {
         'ko-thought-translator': {
           status: 'ok',

@@ -1,11 +1,11 @@
 'use strict';
 
-const { BUILTIN_PROVIDER_ID, CLOUD_API_PROTOCOL, CLOUD_API_PRESET, hasOwn, defineNullDataProperty } = require('../../core/enums');
+const { BUILTIN_PROVIDER_ID, CLOUD_API_PROTOCOL, CLOUD_API_PRESET, LLM_MESSAGE_ROLE, hasOwn } = require('../../core/enums');
 
 /**
  * External Cloud LLM Translation Adapter (OpenAI · Anthropic Claude · Google Gemini · OpenAI-Compatible)
  *
- * Security Invariants (Extenra v5.0.0 `ctx.secrets` + `net.fetch secretHeaders` + Zero-Raw-Echo):
+ * Security Invariants (Extenra v6.0.0+ `ctx.secrets` + `net.fetch secretHeaders` + Zero-Raw-Echo):
  * - Strictly HTTPS non-loopback endpoints ONLY (blocks HTTP, loopback, RFC1918, link-local, IMDS, userinfo, secret queries).
  * - NEVER accepts or stores plaintext API keys inside config objects or `localStorage`.
  * - Passes ONLY declarative `secretHeaders` descriptors (`{ HeaderName: { secretKey, prefix? } }`) to `fetchFn`,
@@ -168,6 +168,9 @@ const FIRST_PARTY_SECRET_ALLOWED_HOSTS = Object.freeze({
   cloud_api_key_gemini: CLOUD_API_PRESETS.gemini.allowedHosts,
 });
 
+const FIRST_PARTY_SECRET_ALLOWED_HOSTS_MAP = new Map(Object.entries(FIRST_PARTY_SECRET_ALLOWED_HOSTS));
+const CLOUD_API_PRESET_MAP = new Map(Object.entries(CLOUD_API_PRESETS));
+
 /**
  * Returns the frozen 1st-party allowed hostnames for a cloud API secret key, or `null` for custom/unknown keys.
  *
@@ -176,10 +179,10 @@ const FIRST_PARTY_SECRET_ALLOWED_HOSTS = Object.freeze({
  */
 function getAllowedHostsForCloudSecretKey(secretKey) {
   const key = typeof secretKey === 'string' ? secretKey.trim() : '';
-  if (!key || !hasOwn(FIRST_PARTY_SECRET_ALLOWED_HOSTS, key)) {
+  if (!key) {
     return null;
   }
-  return FIRST_PARTY_SECRET_ALLOWED_HOSTS[key];
+  return FIRST_PARTY_SECRET_ALLOWED_HOSTS_MAP.get(key) || null;
 }
 
 const PRESET_ALIAS_MAP = Object.freeze({
@@ -198,6 +201,8 @@ const PRESET_ALIAS_MAP = Object.freeze({
   custom: CLOUD_API_PRESET.OPENAI_COMPAT,
 });
 
+const PRESET_ALIAS_LOOKUP = new Map(Object.entries(PRESET_ALIAS_MAP));
+
 const DEFAULT_CLOUD_API_CONFIG = Object.freeze({
   preset: CLOUD_API_PRESET.OPENAI,
   baseUrl: CLOUD_API_PRESETS.openai.baseUrl,
@@ -208,10 +213,7 @@ const DEFAULT_CLOUD_API_CONFIG = Object.freeze({
 function resolveKnownCloudPresetId(rawPreset) {
   if (typeof rawPreset !== 'string') return null;
   const key = rawPreset.trim().toLowerCase();
-  if (hasOwn(PRESET_ALIAS_MAP, key)) {
-    return PRESET_ALIAS_MAP[key];
-  }
-  return null;
+  return PRESET_ALIAS_LOOKUP.get(key) || null;
 }
 
 function normalizeCloudPresetId(rawPreset) {
@@ -220,7 +222,7 @@ function normalizeCloudPresetId(rawPreset) {
 
 function getCloudPreset(rawPreset) {
   const id = normalizeCloudPresetId(rawPreset);
-  return CLOUD_API_PRESETS[id] || CLOUD_API_PRESETS.openai;
+  return CLOUD_API_PRESET_MAP.get(id) || CLOUD_API_PRESETS.openai;
 }
 
 function getCloudSecretKeyForPreset(rawPreset) {
@@ -230,7 +232,7 @@ function getCloudSecretKeyForPreset(rawPreset) {
 function validateCloudApiConfig(rawCfg = {}, { requireModel = false } = {}) {
   const src = rawCfg && typeof rawCfg === 'object' && !Array.isArray(rawCfg) ? rawCfg : {};
   const presetId = normalizeCloudPresetId(src.preset);
-  const preset = CLOUD_API_PRESETS[presetId];
+  const preset = CLOUD_API_PRESET_MAP.get(presetId) || CLOUD_API_PRESETS.openai;
 
   const rawUrl =
     typeof src.baseUrl === 'string' && src.baseUrl.trim() ? src.baseUrl.trim() : preset.baseUrl;
@@ -290,6 +292,18 @@ function buildCloudApiUrl(validated) {
   return `${cleanBase}/v1/chat/completions`;
 }
 
+function buildCloudSecretHeadersRecord(headerName, secretSpec) {
+  const secretHeaders = Object.create(null);
+  if (headerName === 'x-api-key') {
+    secretHeaders['x-api-key'] = secretSpec;
+  } else if (headerName === 'x-goog-api-key') {
+    secretHeaders['x-goog-api-key'] = secretSpec;
+  } else {
+    secretHeaders.Authorization = secretSpec;
+  }
+  return secretHeaders;
+}
+
 function buildCloudApiRequest(
   validated,
   userPrompt,
@@ -313,8 +327,7 @@ function buildCloudApiRequest(
   if (validated.headerPrefix) {
     secretDesc.prefix = validated.headerPrefix;
   }
-  const secretHeaders = Object.create(null);
-  secretHeaders[validated.headerName] = secretDesc;
+  const secretHeaders = buildCloudSecretHeadersRecord(validated.headerName, secretDesc);
   const effectiveSystemPrompt = typeof systemPrompt === 'string' && systemPrompt ? systemPrompt : LLM_SYSTEM_PROMPT;
 
   let bodyObj;
@@ -326,7 +339,7 @@ function buildCloudApiRequest(
       model: validated.model,
       max_tokens: maxTokens,
       system: effectiveSystemPrompt,
-      messages: [{ role: 'user', content: userPrompt }],
+      messages: [{ role: LLM_MESSAGE_ROLE.USER, content: userPrompt }],
     };
   } else if (validated.protocol === CLOUD_API_PROTOCOL.GEMINI) {
     const generationConfig = {
@@ -350,7 +363,7 @@ function buildCloudApiRequest(
       },
       contents: [
         {
-          role: 'user',
+          role: LLM_MESSAGE_ROLE.USER,
           parts: [{ text: userPrompt }],
         },
       ],
@@ -361,8 +374,8 @@ function buildCloudApiRequest(
     bodyObj = {
       model: validated.model,
       messages: [
-        { role: 'system', content: effectiveSystemPrompt },
-        { role: 'user', content: userPrompt },
+        { role: LLM_MESSAGE_ROLE.SYSTEM, content: effectiveSystemPrompt },
+        { role: LLM_MESSAGE_ROLE.USER, content: userPrompt },
       ],
     };
     if (allowZeroTemp) {
@@ -457,6 +470,7 @@ const CLOUD_API_PROVIDER_ERROR_CODE_MAP = Object.freeze({
 });
 
 const CLOUD_API_PROVIDER_CODE_SET = Object.freeze(new Set(Object.values(CLOUD_API_PROVIDER_ERROR_CODE_MAP)));
+const CLOUD_API_PROVIDER_ERROR_CODE_LOOKUP = new Map(Object.entries(CLOUD_API_PROVIDER_ERROR_CODE_MAP));
 
 const CLOUD_API_KOREAN_ERROR_MESSAGES = Object.freeze({
   ERR_CLOUD_API_MODEL_REQUIRED:
@@ -465,9 +479,11 @@ const CLOUD_API_KOREAN_ERROR_MESSAGES = Object.freeze({
   ERR_CLOUD_API_SECRET_QUERY_FORBIDDEN: '외부 API 주소에 비밀 쿼리 파라미터를 넣을 수 없습니다.',
   ERR_CLOUD_API_HTTPS_REQUIRED: '외부 API 주소는 공개 HTTPS 엔드포인트만 허용됩니다.',
   ERR_SECRET_NOT_FOUND: 'API 키가 등록되지 않았습니다. 설정에서 API 키를 입력하고 저장해 주세요.',
-  ERR_SECRETS_NOT_DECLARED: 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.',
-  ERR_SECRETS_NET_BRIDGE_REQUIRED: 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.',
-  ERR_SECRETS_UNAVAILABLE: 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.',
+  ERR_SECRETS_NOT_DECLARED: 'Extenra v6.0.0 이상 호스트의 시크릿 저장소가 필요합니다.',
+  ERR_SECRETS_NET_BRIDGE_REQUIRED: 'Extenra v6.0.0 이상 호스트의 시크릿 저장소가 필요합니다.',
+  ERR_SECRETS_UNAVAILABLE: 'Extenra v6.0.0 이상 호스트의 시크릿 저장소가 필요합니다.',
+  ERR_SECRETS_QUOTA_EXCEEDED: '시크릿 저장소 용량 한도를 초과했습니다. 사용하지 않는 API 키를 삭제해 주세요.',
+  ERR_SECRETS_VALUE_TOO_LARGE: '입력한 API 키 길이가 시크릿 저장소 허용 한도를 초과했습니다.',
   ERR_CLOUD_API_PRESET_HOST_MISMATCH:
     '선택한 API 프리셋의 공식 HTTPS 도메인과 입력된 주소가 일치하지 않습니다. 기본 주소를 사용하거나 OpenAI 호환 프리셋을 선택해 주세요.',
   ERR_SECRET_HOST_MISMATCH:
@@ -501,16 +517,16 @@ const CLOUD_API_KOREAN_ERROR_MESSAGES = Object.freeze({
   ERR_FETCH_UNAVAILABLE: 'fetch API를 사용할 수 없습니다.',
 });
 
+const CLOUD_API_KOREAN_ERROR_MESSAGE_MAP = new Map(Object.entries(CLOUD_API_KOREAN_ERROR_MESSAGES));
+
 function normalizeCloudProviderErrorCode(rawCode) {
   if (typeof rawCode !== 'string') return '';
   const trimmed = rawCode.trim();
   if (!trimmed) return '';
   if (CLOUD_API_PROVIDER_CODE_SET.has(trimmed)) return trimmed;
   const lower = trimmed.toLowerCase();
-  if (hasOwn(CLOUD_API_PROVIDER_ERROR_CODE_MAP, lower)) {
-    return CLOUD_API_PROVIDER_ERROR_CODE_MAP[lower];
-  }
-  return '';
+  const mapped = CLOUD_API_PROVIDER_ERROR_CODE_LOOKUP.get(lower);
+  return mapped || '';
 }
 
 function extractAllowlistedProviderCodeFromJson(parsed) {
@@ -560,16 +576,17 @@ async function extractCloudApiErrorDetail(res) {
   return providerCode;
 }
 
-const PROVIDER_HTTP_ERROR_TEMPLATES = Object.freeze({
-  ERR_CLOUD_API_QUOTA_EXCEEDED: (s) => `API 사용 한도/잔액 부족 (HTTP ${s}) — 결제 한도를 확인해 주세요`,
-  ERR_CLOUD_API_MODEL_NOT_FOUND: (s) => `선택한 모델을 찾을 수 없습니다 (HTTP ${s}) — 모델 목록을 다시 불러와 주세요`,
-  ERR_CLOUD_API_CONTEXT_TOO_LONG: (s) => `요청 텍스트 길이 초과 (HTTP ${s}) — 짧은 구간으로 다시 시도해 주세요`,
-  ERR_CLOUD_API_OVERLOADED: (s) => `외부 API 서버 일시 혼잡 (HTTP ${s}) — 잠시 후 다시 시도해 주세요`,
-});
+const PROVIDER_HTTP_ERROR_TEMPLATES = new Map([
+  ['ERR_CLOUD_API_QUOTA_EXCEEDED', (s) => `API 사용 한도/잔액 부족 (HTTP ${s}) — 결제 한도를 확인해 주세요`],
+  ['ERR_CLOUD_API_MODEL_NOT_FOUND', (s) => `선택한 모델을 찾을 수 없습니다 (HTTP ${s}) — 모델 목록을 다시 불러와 주세요`],
+  ['ERR_CLOUD_API_CONTEXT_TOO_LONG', (s) => `요청 텍스트 길이 초과 (HTTP ${s}) — 짧은 구간으로 다시 시도해 주세요`],
+  ['ERR_CLOUD_API_OVERLOADED', (s) => `외부 API 서버 일시 혼잡 (HTTP ${s}) — 잠시 후 다시 시도해 주세요`],
+]);
 
 function formatHttpStatusCloudError(status, providerCode) {
-  if (hasOwn(PROVIDER_HTTP_ERROR_TEMPLATES, providerCode)) {
-    return PROVIDER_HTTP_ERROR_TEMPLATES[providerCode](status);
+  const tpl = PROVIDER_HTTP_ERROR_TEMPLATES.get(providerCode);
+  if (typeof tpl === 'function') {
+    return tpl(status);
   }
   if (status === 401 || status === 403 || providerCode === 'ERR_CLOUD_API_AUTH_FAILED' || providerCode === 'ERR_CLOUD_API_PERMISSION_DENIED') {
     return `API 인증 실패 (HTTP ${status}) — API 키와 권한을 확인해 주세요`;
@@ -610,8 +627,9 @@ function formatCloudApiError(errOrStatus, detail = '') {
   const sanitized = sanitizeErrorLocal(errOrStatus, { fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED' });
   const mappedProvider = normalizeCloudProviderErrorCode(sanitized.code);
   const effectiveCode = mappedProvider || sanitized.code;
-  if (hasOwn(CLOUD_API_KOREAN_ERROR_MESSAGES, effectiveCode)) {
-    return CLOUD_API_KOREAN_ERROR_MESSAGES[effectiveCode];
+  const knownMessage = CLOUD_API_KOREAN_ERROR_MESSAGE_MAP.get(effectiveCode);
+  if (knownMessage) {
+    return knownMessage;
   }
   if (sanitized.httpStatus !== null) {
     return formatHttpStatusCloudError(sanitized.httpStatus, providerCode);
@@ -660,9 +678,9 @@ function isInactiveModelMetadata(item, nowMs = Date.now()) {
   }
   if (typeof item.deprecated_at === 'string' && item.deprecated_at.trim()) return true;
   if (typeof item.deprecatedAt === 'string' && item.deprecatedAt.trim()) return true;
-  for (const field of ['retires_at', 'retired_at', 'shutdown_date', 'sunset_date']) {
-    if (typeof item[field] === 'string' && item[field].trim()) {
-      const ts = Date.parse(item[field]);
+  for (const rawDate of [item.retires_at, item.retired_at, item.shutdown_date, item.sunset_date]) {
+    if (typeof rawDate === 'string' && rawDate.trim()) {
+      const ts = Date.parse(rawDate);
       if (Number.isFinite(ts) && ts <= nowMs) return true;
     }
   }
@@ -778,17 +796,16 @@ async function buildCloudModelsHttpErrorResult(res) {
 
 function buildCloudModelsRequestHeaders(validated) {
   const headers = Object.create(null);
-  defineNullDataProperty(headers, 'Accept', 'application/json');
+  headers.Accept = 'application/json';
   if (validated.protocol === CLOUD_API_PROTOCOL.ANTHROPIC) {
-    defineNullDataProperty(headers, 'anthropic-version', '2023-06-01');
+    headers['anthropic-version'] = '2023-06-01';
   }
-  const secretHeaders = Object.create(null);
   const secretSpec = Object.create(null);
-  defineNullDataProperty(secretSpec, 'secretKey', validated.secretKey);
+  secretSpec.secretKey = validated.secretKey;
   if (validated.headerPrefix) {
-    defineNullDataProperty(secretSpec, 'prefix', validated.headerPrefix);
+    secretSpec.prefix = validated.headerPrefix;
   }
-  defineNullDataProperty(secretHeaders, validated.headerName, secretSpec);
+  const secretHeaders = buildCloudSecretHeadersRecord(validated.headerName, secretSpec);
   return { headers, secretHeaders };
 }
 

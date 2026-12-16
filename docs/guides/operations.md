@@ -5,18 +5,20 @@
 이 가이드는 플러그인 업그레이드, 설정 백업·복구, 손상 설정 복구, 제거·롤백 및 런타임 장애 진단 절차를 안내합니다.
 
 ## 사전 요구사항
-- Antigravity 데스크톱(`Node.js >= 24.0.0`, `Extenra >= 5.0.0`) 또는 원격 웹에 플러그인 설치 완료.
+- Antigravity 데스크톱(`Node.js >= 24.0.0`, `Extenra >= 6.0.0`) 또는 원격 웹에 플러그인 설치 완료.
 - 플러그인 디렉터리 및 `addon-host` 실행 터미널 접근 권한.
 
 ## 절차 1: 새 버전으로 업그레이드
 
-### 방법 A: 호스트 명시 승인 기반 신뢰 업데이트 (데스크톱, Extenra >= 5.0.0)
+> **`v5.x`에서 `v6.0.0`으로 업그레이드하는 경우**: Extenra `v6.0.0+`로 먼저 업그레이드한 뒤 `addon-manifest.v4.json`을 재등록하고 `trust-policy.json` v2 기준의 머클 SHA-256 신뢰 승인(`addon-host trust approve ko-thought-translator`)을 1회 다시 실행해야 합니다.
+
+### 방법 A: 호스트 명시 승인 기반 신뢰 업데이트 (데스크톱, Extenra >= 6.0.0)
 1. 빠른 설정 모달 하단 업데이트 바에서 **업데이트 확인**을 클릭해 새 릴리즈 여부를 확인합니다.
-2. 무결성이 검증된 새 릴리즈(`antigravity-ko-translator-v<version>.tar.gz` + `SHA256SUMS.txt`)가 감지되면 Extenra 설정 화면(**애드온 관리**)에서 업데이트를 명시적으로 승인·적용합니다(Extenra `>= 3.8.2`부터 `trusted` 플러그인 업데이트는 호스트 승인이 필수입니다).
-3. Extenra 설정 화면에서 새 `dist/renderer.js` SHA-256 해시 신뢰 승인을 확인해 활성화합니다.
+2. 무결성이 검증된 새 릴리즈(`antigravity-ko-translator-v<version>.tar.gz` + `SHA256SUMS.txt`)가 감지되면 Extenra 설정 화면(**애드온 관리**)에서 업데이트를 명시적으로 승인·적용합니다(`trusted` 플러그인 업데이트는 호스트 승인이 필수입니다).
+3. Extenra 설정 화면에서 새 `src/` 모듈 번들 머클 SHA-256(`rendererBundleSha256`) 신뢰 승인을 확인해 활성화합니다.
 
 ### 방법 B: 소스에서 수동 업그레이드
-1. 대상 릴리즈 태그 또는 커밋을 체크아웃하고 결정적 번들을 다시 빌드합니다.
+1. 대상 릴리즈 태그 또는 커밋을 체크아웃하고 네이티브 모듈 번들 무결성을 검증합니다.
 
 ```bash
 git fetch --tags
@@ -27,10 +29,10 @@ npm test
 ```
 
 2. 심볼릭 링크 없이 갱신된 실제 파일을 `~/.gemini/config/plugins/ko-thought-translator/`에 미러링합니다([설치 가이드](installation.md) 참고).
-3. Extenra에서 매니페스트 재등록 및 새 SHA-256 해시 신뢰 승인을 실행합니다.
+3. Extenra에서 `AddonManifest.v4` 재등록 및 새 머클 SHA-256 신뢰 승인을 실행합니다.
 
 ```bash
-addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manifest.v3.json
+addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manifest.v4.json
 addon-host trust approve ko-thought-translator
 ```
 

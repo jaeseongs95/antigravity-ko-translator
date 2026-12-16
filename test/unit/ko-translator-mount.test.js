@@ -9,8 +9,7 @@ const { Window } = require('happy-dom');
 
 const { createKoTranslator, createTranslatorRuntime, STYLE_ID, mountIfBrowser } = require('../../src/index');
 const { createObserverScheduler } = require('../../src/runtime/observer-scheduler');
-
-const BUNDLE_PATH = path.resolve(__dirname, '..', '..', 'dist', 'renderer.js');
+const { emitModularBundleForBrowser } = require('../../scripts/build');
 
 function createHappyDomEnv() {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
@@ -145,7 +144,7 @@ test('F4 (D-0042): real built dist/renderer.js bundle localizes UI while strictl
   diffLine.appendChild(codeSpan);
   doc.body.appendChild(diffLine);
 
-  const bundleSrc = fs.readFileSync(BUNDLE_PATH, 'utf8');
+  const bundleSrc = emitModularBundleForBrowser().source;
   const sandbox = {
     window: win,
     document: doc,
@@ -164,8 +163,10 @@ test('F4 (D-0042): real built dist/renderer.js bundle localizes UI while strictl
   sandbox.globalThis = sandbox;
   sandbox.self = sandbox;
   vm.runInNewContext(bundleSrc, sandbox);
+  assert.ok(sandbox.__agyKoTranslatorBundleExports);
+  sandbox.__agyKoTranslatorBundleExports.mountIfBrowser(sandbox.window, null);
   assert.equal(typeof sandbox.window.__agyCreateKoTranslator, 'function');
-  assert.ok(sandbox.window.__agyKoTranslator, 'dist/renderer.js must auto-mount window.__agyKoTranslator');
+  assert.ok(sandbox.window.__agyKoTranslator, 'modular bundle mountIfBrowser must mount window.__agyKoTranslator');
 
   try {
     const st = sandbox.window.__agyKoTranslator.getStatus();
@@ -655,8 +656,8 @@ test('AddonManifest.v3 capability handle: settingsBridge push, fail-closed missi
   });
 
   const fetchedUrls = [];
-  const bundleCode = fs.readFileSync(BUNDLE_PATH, 'utf8');
-  const wrapped = `(function(addonHost){\n${bundleCode}\n})(addonHost);`;
+  const bundleCode = emitModularBundleForBrowser().source;
+  const wrapped = `(function(addonHost){\nvar module = { exports: {} }; var exports = module.exports;\n${bundleCode}\nif (typeof module.exports.setup === 'function') { module.exports.setup(addonHost); }\n})(addonHost);`;
   const ctx = vm.createContext({
     window: win,
     document: doc,
@@ -677,7 +678,7 @@ test('AddonManifest.v3 capability handle: settingsBridge push, fail-closed missi
   });
 
   try {
-    vm.runInContext(wrapped, ctx, { filename: 'dist/renderer.js' });
+    vm.runInContext(wrapped, ctx, { filename: 'src/index.js' });
 
     // V2: ZERO mutable globals exposed on shared World 998 window
     assert.equal(win.__agyKoTranslator, undefined, 'World 998 window.__agyKoTranslator must NOT be exposed under addonHost');

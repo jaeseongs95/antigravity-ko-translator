@@ -39,20 +39,26 @@ function isSuspiciouslyAmplifiedTranslation(candidate, sourceText) {
   return cand.length > maxAllowed;
 }
 
+const TRANSLATION_LABEL_PREFIX_RE = /^(?:Translate to Korean[^:\n]*:|한국어\s*번역\s*:|번역\s*:)\s*/i;
+const PLACEHOLDER_JP_PARTICLE_RE = /((?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】))([がはをのにで])/g;
+const LEADING_KANJI_MAIN_RE = /^主\s+/g;
+
+function mapJpParticleToKo(jpParticle) {
+  if (jpParticle === 'が') return '가';
+  if (jpParticle === 'は') return '는';
+  if (jpParticle === 'を') return '를';
+  if (jpParticle === 'の') return '의';
+  if (jpParticle === 'に') return '에';
+  return '에서';
+}
+
 function sanitizeLlmOutput(raw) {
   const str = String(raw || '');
   if (str.length > MAX_LLM_RESPONSE_CHARS) return '';
-  let out = str
-    .replace(THINK_BLOCK_RE, '')
-    .replace(/^(?:Translate to Korean[^:\n]*:|한국어\s*번역\s*:|번역\s*:)\s*/i, '')
-    .replace(/((?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】))が/g, '$1가')
-    .replace(/((?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】))は/g, '$1는')
-    .replace(/((?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】))を/g, '$1를')
-    .replace(/((?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】))の/g, '$1의')
-    .replace(/((?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】))に/g, '$1에')
-    .replace(/((?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】))で/g, '$1에서')
-    .replace(/^主\s+/g, '주요 ')
-    .trim();
+  let out = str.replace(THINK_BLOCK_RE, '');
+  out = out.replace(TRANSLATION_LABEL_PREFIX_RE, '');
+  out = out.replace(PLACEHOLDER_JP_PARTICLE_RE, (_m, tok, particle) => `${tok}${mapJpParticleToKo(particle)}`);
+  out = out.replace(LEADING_KANJI_MAIN_RE, '주요 ').trim();
   if ((out.startsWith('"') && out.endsWith('"')) || (out.startsWith("'") && out.endsWith("'"))) {
     out = out.slice(1, -1).trim();
   }

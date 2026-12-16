@@ -24,7 +24,7 @@ const {
 } = require('../../scripts/pack-release');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const SIBLING_EXTENRA_ROOT = path.resolve(REPO_ROOT, '..', 'extenra');
 const SDK_TEST_HOST_PATH = path.join(SIBLING_EXTENRA_ROOT, 'packages', 'sdk', 'src', 'test-host.js');
 const GITHUB_INSTALLER_PATH = path.join(SIBLING_EXTENRA_ROOT, 'src', 'runtime', 'main', 'github-addon-installer.js');
@@ -95,7 +95,7 @@ function makeMinimalV3Ctx(overrides = {}) {
 
 test('host/addon-registry validates optional AddonManifest.v3.update metadata and rejects unsafe shapes', () => {
   const base = loadSourceAddonManifest(MANIFEST_V3_PATH);
-  const okRes = validateAddonManifestContract(base, null, { hostVersion: '5.0.0', checkFilesExist: false });
+  const okRes = validateAddonManifestContract(base, null, { hostVersion: '6.0.0', checkFilesExist: false });
   assert.equal(okRes.ok, true);
 
   const okWithAsset = validateAddonManifestContract(
@@ -109,7 +109,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
       },
     },
     null,
-    { hostVersion: '5.0.0', checkFilesExist: false }
+    { hostVersion: '6.0.0', checkFilesExist: false }
   );
   assert.equal(okWithAsset.ok, true);
 
@@ -126,7 +126,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
   ];
   for (const badUpdate of invalidCases) {
     const res = validateAddonManifestContract({ ...base, update: badUpdate }, null, {
-      hostVersion: '5.0.0',
+      hostVersion: '6.0.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, false, `must reject update=${JSON.stringify(badUpdate)}`);
@@ -550,10 +550,10 @@ test('scripts/pack-release.js builds deterministic tar.gz + SHA256SUMS.txt and v
 
     // Mismatched version, mismatched pluginId, invalid manifest, and missing files must fail closed
     const badRepo = path.join(dir2, 'bad-repo');
-    fs.mkdirSync(path.join(badRepo, 'dist'), { recursive: true });
+    fs.mkdirSync(path.join(badRepo, 'src'), { recursive: true });
     fs.writeFileSync(path.join(badRepo, 'package.json'), JSON.stringify({ name: 'x', version: '9.9.9' }), 'utf8');
     const validManifest = loadSourceAddonManifest(MANIFEST_V3_PATH);
-    fs.writeFileSync(path.join(badRepo, 'addon-manifest.v3.json'), JSON.stringify(validManifest), 'utf8');
+    fs.writeFileSync(path.join(badRepo, 'addon-manifest.v4.json'), JSON.stringify(validManifest), 'utf8');
     assert.throws(
       () => packRelease({ repoRoot: badRepo, outDir: path.join(dir2, 'bad-out'), includeUserscript: false, verifyBundle: false }),
       /ERR_RELEASE_VERSION_MISMATCH/
@@ -561,7 +561,7 @@ test('scripts/pack-release.js builds deterministic tar.gz + SHA256SUMS.txt and v
 
     fs.writeFileSync(path.join(badRepo, 'package.json'), JSON.stringify({ name: 'x', version: validManifest.version }), 'utf8');
     fs.writeFileSync(
-      path.join(badRepo, 'addon-manifest.v3.json'),
+      path.join(badRepo, 'addon-manifest.v4.json'),
       JSON.stringify({ ...validManifest, pluginId: 'other-plugin' }),
       'utf8'
     );
@@ -571,7 +571,7 @@ test('scripts/pack-release.js builds deterministic tar.gz + SHA256SUMS.txt and v
     );
 
     fs.writeFileSync(
-      path.join(badRepo, 'addon-manifest.v3.json'),
+      path.join(badRepo, 'addon-manifest.v4.json'),
       JSON.stringify({ ...validManifest, update: { channel: 'invalid' } }),
       'utf8'
     );
@@ -580,7 +580,7 @@ test('scripts/pack-release.js builds deterministic tar.gz + SHA256SUMS.txt and v
       /ERR_RELEASE_MANIFEST_INVALID/
     );
 
-    fs.writeFileSync(path.join(badRepo, 'addon-manifest.v3.json'), JSON.stringify(validManifest), 'utf8');
+    fs.writeFileSync(path.join(badRepo, 'addon-manifest.v4.json'), JSON.stringify(validManifest), 'utf8');
     assert.throws(
       () => packRelease({ repoRoot: badRepo, outDir: path.join(dir2, 'bad-out'), includeUserscript: false, verifyBundle: false }),
       /ERR_RELEASE_NON_REGULAR_OR_MISSING/
@@ -666,7 +666,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '5.0.0',
+        hostVersion: '6.0.0',
         minVersionExclusive: '3.3.0',
         fetchJson,
         fetchBuffer,
@@ -678,8 +678,8 @@ test(
       assert.equal(installed.verifiedTier, 'release-checksum-verified');
       assert.equal(installed.requiresTrustApproval, true);
       assert.equal(
-        installed.liveRendererSha256,
-        sha256Hex(fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js')))
+        installed.liveRendererBundleSha256,
+        manifest.integrity.rendererBundleSha256
       );
       assert.equal(fs.readFileSync(path.join(existingDataDir, 'keep.txt'), 'utf8'), 'preserve-me');
 
@@ -694,7 +694,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '5.0.0',
+        hostVersion: '6.0.0',
         minVersionExclusive: packed.version,
         fetchJson,
         fetchBuffer,
@@ -714,7 +714,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '5.0.0',
+        hostVersion: '6.0.0',
         fetchJson: async () => ({
           ok: true,
           status: 200,
@@ -742,7 +742,7 @@ test(
     let updateApplyCalls = 0;
     const desktopHost = createTestHost({
       surface: 'desktop',
-      hostVersion: '5.0.0',
+      hostVersion: '6.0.0',
       initialSettings: {
         'ko-thought-translator': {
           status: 'ok',
@@ -810,7 +810,7 @@ test(
 
     const remoteHost = createTestHost({
       surface: 'remote-web',
-      hostVersion: '5.0.0',
+      hostVersion: '6.0.0',
     });
     let remoteTranslator = null;
     let remoteUi = null;

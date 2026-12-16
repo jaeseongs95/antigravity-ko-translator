@@ -1,6 +1,6 @@
 'use strict';
 
-const { DANGEROUS_PROTO_KEY, DANGEROUS_PROTO_KEYS, hasOwn, defineNullDataProperty } = require('../../core/enums');
+const { DANGEROUS_PROTO_KEY, DANGEROUS_PROTO_KEYS, hasOwn } = require('../../core/enums');
 
 const { normalizeProviderId } = require('../../core/provider-registry');
 const { BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('./provider-constants');
@@ -152,11 +152,12 @@ function interpolateTemplateNode(node, vars) {
     return node.map((item) => interpolateTemplateNode(item, vars));
   }
   if (node && typeof node === 'object') {
-    const out = Object.create(null);
-    for (const k of Object.keys(node)) {
-      out[k] = interpolateTemplateNode(node[k], vars);
+    const entries = [];
+    for (const [k, v] of Object.entries(node)) {
+      if (FORBIDDEN_PATH_SEGMENTS.has(k)) continue;
+      entries.push([k, interpolateTemplateNode(v, vars)]);
     }
-    return out;
+    return Object.fromEntries(entries);
   }
   return node;
 }
@@ -171,7 +172,9 @@ function extractResponseValue(rootObj, responsePath) {
     if (FORBIDDEN_PATH_SEGMENTS.has(seg) || !hasOwn(cur, seg)) {
       return '';
     }
-    cur = cur[seg];
+    const found = Object.entries(cur).find(([k]) => k === seg);
+    if (!found) return '';
+    cur = found[1];
   }
   return typeof cur === 'string' ? cur.trim() : '';
 }
@@ -301,13 +304,14 @@ function createCustomProviderAdapter(rawSpec, {
         targetLang: (ctx && ctx.targetLang) || 'ko',
       };
       const requestBody = interpolateTemplateNode(spec.bodyTemplate, vars);
-      const reqHeaders = Object.create(null);
+      const headerEntries = [];
       if (spec.headers && typeof spec.headers === 'object') {
         for (const [k, v] of Object.entries(spec.headers)) {
-          defineNullDataProperty(reqHeaders, k, v);
+          headerEntries.push([k, v]);
         }
       }
-      defineNullDataProperty(reqHeaders, 'Content-Type', 'application/json');
+      headerEntries.push(['Content-Type', 'application/json']);
+      const reqHeaders = { __proto__: null, ...Object.fromEntries(headerEntries) };
 
       const linked = createLinkedAbort(signal, spec.timeoutMs, setTimer, clearTimer);
       try {

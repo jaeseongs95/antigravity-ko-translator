@@ -9,8 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-// Reject Windows reserved device names including space-padded variants (`CON `, `NUL `, `AUX .txt`).
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:[\s.]|$)/i;
+// Reject Windows reserved device names including space-padded variants (`CON `, `NUL `, `AUX .txt`, `CONIN$`, `CONOUT$`).
+const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9]|lpt[0-9])(?:[\s.]|$)/i;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 
 /**

@@ -64,8 +64,8 @@ function createTranslationService({
   const memCache = isExternalMemCache ? sharedMemCache : new Map();
   const inflightMap = new Map();
   const activeBatchControllers = new Set();
-  const queue = [];
-  let queueHead = 0;
+  const queue = new Map();
+  let queueSeq = 0;
   const subscribers = new Set();
   const lruThreshold = Math.max(1, Math.floor(maxCacheEntries / 2));
   let activeRequests = 0;
@@ -245,12 +245,12 @@ function createTranslationService({
     const sortedKeys =
       typeof validKeys.toSorted === 'function' ? validKeys.toSorted(compareLex) : validKeys.slice().sort(compareLex);
     const prefixFragments = new Set();
-    for (let i = 0; i < sortedKeys.length - 1; i++) {
-      const cur = sortedKeys[i];
-      const next = sortedKeys[i + 1];
-      if (next.length > cur.length && next.startsWith(cur) && !/[.!?:)"'\]]$/.test(cur.trim())) {
-        prefixFragments.add(cur);
+    let prev = null;
+    for (const next of sortedKeys) {
+      if (prev !== null && next.length > prev.length && next.startsWith(prev) && !/[.!?:)"'\]]$/.test(prev.trim())) {
+        prefixFragments.add(prev);
       }
+      prev = next;
     }
     return prefixFragments;
   }
@@ -391,17 +391,10 @@ function createTranslationService({
     if (disposed) return;
     const prov = resolveEffectiveProvider();
     const maxConc = prov ? prov.maxConcurrency : 2;
-    while (activeRequests < maxConc && queueHead < queue.length) {
-      const entry = queue[queueHead];
-      queue[queueHead] = undefined;
-      queueHead += 1;
-      if (queueHead === queue.length) {
-        queue.length = 0;
-        queueHead = 0;
-      } else if (queueHead >= 64 && queueHead * 2 >= queue.length) {
-        queue.splice(0, queueHead);
-        queueHead = 0;
-      }
+    while (activeRequests < maxConc && queue.size > 0) {
+      const firstKey = queue.keys().next().value;
+      const entry = queue.get(firstKey);
+      queue.delete(firstKey);
       if (!entry || entry.aborted) continue;
       if (entry.signal && entry.signal.aborted) {
         entry.aborted = true;
@@ -441,7 +434,8 @@ function createTranslationService({
           { once: true }
         );
       }
-      queue.push(entry);
+      queue.set(queueSeq, entry);
+      queueSeq += 1;
       drainQueue();
     });
   }
@@ -455,18 +449,15 @@ function createTranslationService({
 
   function abortAllPending(reason = 'ABORTED') {
     clearPendingBatch();
-    while (queueHead < queue.length) {
-      const item = queue[queueHead];
-      queue[queueHead] = undefined;
-      queueHead += 1;
+    const pendingItems = Array.from(queue.values());
+    queue.clear();
+    for (const item of pendingItems) {
       if (!item || item.aborted) continue;
       item.aborted = true;
       try {
         item.reject(makeCancellationError(reason));
       } catch (_err) {}
     }
-    queue.length = 0;
-    queueHead = 0;
     abortActiveInflightEntries();
   }
 

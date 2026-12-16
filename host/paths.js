@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * Profile-Driven Host Filesystem Path Resolver (AddonManifest.v3).
+ * Profile-Driven Host Filesystem Path Resolver (AddonManifest.v4).
  *
- * Resolves plugin manifest, renderer entry, shared `addons.d` registry,
+ * Resolves plugin manifest, modular CJS renderer bundle root/entry, shared `addons.d` registry,
  * and isolated plugin settings paths without ever referencing `app.asar` or `mainHook`.
  */
 
@@ -14,14 +14,17 @@ const { ANTIGRAVITY_HOST_PROFILE } = require('./profiles/antigravity');
 
 const PLUGIN_ID = ANTIGRAVITY_HOST_PROFILE.pluginId;
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
-const SOURCE_MANIFEST_PATH = path.join(PLUGIN_ROOT, 'addon-manifest.v3.json');
-const RENDERER_BUNDLE_PATH = path.join(PLUGIN_ROOT, 'dist', 'renderer.js');
+const SOURCE_MANIFEST_PATH = path.join(PLUGIN_ROOT, 'addon-manifest.v4.json');
+const RENDERER_BUNDLE_ROOT_DIR = path.join(PLUGIN_ROOT, 'src');
+const RENDERER_BUNDLE_PATH = path.join(RENDERER_BUNDLE_ROOT_DIR, 'index.js');
 
 /**
  * @typedef {object} HostPathMap
+ * @property {string} HOST_PROFILE_ID
  * @property {string} PLUGIN_ID
  * @property {string} PLUGIN_ROOT
  * @property {string} SOURCE_MANIFEST_PATH
+ * @property {string} RENDERER_BUNDLE_ROOT_DIR
  * @property {string} RENDERER_BUNDLE_PATH
  * @property {string} HOME_DIR
  * @property {string} LOCAL_APPDATA
@@ -67,6 +70,7 @@ function resolveHostPaths(env = process.env, profile = ANTIGRAVITY_HOST_PROFILE)
     PLUGIN_ID: activeProfile.pluginId,
     PLUGIN_ROOT,
     SOURCE_MANIFEST_PATH,
+    RENDERER_BUNDLE_ROOT_DIR,
     RENDERER_BUNDLE_PATH,
     HOME_DIR,
     LOCAL_APPDATA,
@@ -88,6 +92,7 @@ module.exports = {
   PLUGIN_ID,
   PLUGIN_ROOT,
   SOURCE_MANIFEST_PATH,
+  RENDERER_BUNDLE_ROOT_DIR,
   RENDERER_BUNDLE_PATH,
   resolveHostPaths,
 };

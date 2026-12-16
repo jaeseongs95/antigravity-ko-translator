@@ -164,7 +164,7 @@ function createUserscriptFetch({
               },
             });
           },
-          onerror(err) {
+          onerror() {
             if (settled) return;
             settled = true;
             cleanup();

@@ -1,13 +1,37 @@
 'use strict';
 
 /**
- * Translation Endpoint SSRF Validator backed by `ipaddr.js`.
+ * Zero-Dependency RFC IPv4/IPv6 Parser & Translation Endpoint SSRF Validator.
  *
- * Runs identically in both Node.js (Host Settings Store / Sidecar) and Browser
- * (bundled into `dist/renderer.js` via `esbuild`).
+ * Aligned 1:1 with Extenra v6.0.0 `net-policy.js` and runs identically across:
+ * - Node.js (Host Settings Store / Release & Userscript Builders)
+ * - Browser / Isolated World 998 & Remote Web (native multi-file CJS `AddonManifest.v4` bundle)
+ *
+ * Zero external runtime dependencies: eliminates external `require()` sinks inside
+ * Extenra v6.0.0's sealed modular renderer bundle loader.
  */
 
-const ipaddr = require('ipaddr.js');
+const IPV4_STRICT_OCTET_RE = /^(?:0|[1-9]\d{0,2})$/;
+const IPV4_DECIMAL_PART_RE = /^\d+$/;
+const IPV4_HEX_PART_RE = /^0[xX][0-9a-fA-F]+$/;
+const IPV4_OCTAL_PART_RE = /^0[0-7]+$/;
+const IPV6_GROUP_RE = /^[0-9a-f]{1,4}$/;
+const URL_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+const URL_INVISIBLE_BIDI_CHAR_RE = /[\u200b-\u200f\u2028-\u202f\u2060-\u206f\ufeff]/;
+const STRICT_HTTP_SCHEME_PREFIX_RE = /^https?:\/\/[^/?#\\]/i;
+
+const FORBIDDEN_INTERNAL_HOST_SUFFIXES = Object.freeze([
+  '.localdomain',
+  '.localhost',
+  '.local',
+  '.internal',
+  '.lan',
+  '.home',
+  '.corp',
+  '.intranet',
+  '.arpa',
+  '.home.arpa',
+]);
 
 function stripTrailingChar(raw, chCode) {
   const str = String(raw || '');
@@ -31,62 +55,151 @@ function stripBracketsAndTrailingDots(rawHostname) {
   return host.toLowerCase();
 }
 
+function parseStrictIpv4Octets(host) {
+  if (typeof host !== 'string' || !host) return null;
+  const parts = host.split('.');
+  if (parts.length !== 4) return null;
+  const octets = [];
+  for (const part of parts) {
+    if (!IPV4_STRICT_OCTET_RE.test(part)) return null;
+    const val = Number(part);
+    if (!Number.isInteger(val) || val < 0 || val > 255) return null;
+    octets.push(val);
+  }
+  return octets;
+}
+
+function parseIpv4PartValue(part) {
+  if (!part) return null;
+  if (IPV4_HEX_PART_RE.test(part)) {
+    const n = Number.parseInt(part.slice(2), 16);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  if (IPV4_OCTAL_PART_RE.test(part)) {
+    const n = Number.parseInt(part, 8);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  if (IPV4_DECIMAL_PART_RE.test(part)) {
+    if (part.length > 1 && part.charCodeAt(0) === 48) return null;
+    const n = Number(part);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+
+function parseLooseIpv4Uint32(host) {
+  if (typeof host !== 'string' || !host) return null;
+  const parts = host.split('.');
+  if (parts.length < 1 || parts.length > 4) return null;
+  const nums = [];
+  for (const part of parts) {
+    const v = parseIpv4PartValue(part);
+    if (v === null || v < 0) return null;
+    nums.push(v);
+  }
+  const lastIdx = nums.length - 1;
+  const maxLast = 256 ** (5 - nums.length) - 1;
+  if (nums[lastIdx] > maxLast) return null;
+  let value = nums[lastIdx];
+  for (let i = 0; i < lastIdx; i += 1) {
+    if (nums[i] > 255) return null;
+    value += nums[i] * (256 ** (3 - i));
+  }
+  return value >>> 0;
+}
+
 function parseIpv4Uint32(host) {
-  if (!ipaddr.IPv4.isValidFourPartDecimal(host)) return null;
-  const octets = ipaddr.IPv4.parse(host).octets;
+  const octets = parseStrictIpv4Octets(host);
+  if (!octets) return null;
   return (((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0);
 }
 
-function parseIpv6Groups(host) {
-  if (!host || !host.includes(':')) return null;
-  const zoneIdx = host.indexOf('%');
-  const clean = zoneIdx !== -1 ? host.slice(0, zoneIdx) : host;
-  if (!ipaddr.IPv6.isValid(clean)) return null;
-  return ipaddr.IPv6.parse(clean).parts.slice();
+function expandEmbeddedIpv4Tail(ip) {
+  const lastColon = ip.lastIndexOf(':');
+  if (lastColon === -1) return null;
+  const tail = ip.slice(lastColon + 1);
+  if (!tail.includes('.')) return ip;
+  const v4 = parseStrictIpv4Octets(tail);
+  if (!v4) return null;
+  const hi = ((v4[0] << 8) | v4[1]).toString(16);
+  const lo = ((v4[2] << 8) | v4[3]).toString(16);
+  return `${ip.slice(0, lastColon)}:${hi}:${lo}`;
 }
 
-function isForbiddenIpv4Addr(v4) {
-  if (!v4 || v4.kind() !== 'ipv4') return true;
-  if (v4.range() !== 'unicast') return true;
-  // Defense-in-depth for RFC 5737 TEST-NET-1/2/3 documentation ranges if not classified non-unicast
-  const [b0, b1, b2] = v4.octets;
-  if (b0 === 192 && b1 === 0 && b2 === 2) return true;
-  if (b0 === 198 && b1 === 51 && b2 === 100) return true;
-  if (b0 === 203 && b1 === 0 && b2 === 113) return true;
-  return false;
+function splitIpv6Halves(ip) {
+  const halves = ip.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+  if ((halves.length === 2 && missing < 1) || (halves.length === 1 && left.length !== 8)) {
+    return null;
+  }
+  const groups = [...left];
+  for (let i = 0; i < missing; i += 1) groups.push('0');
+  for (const part of right) groups.push(part);
+  return groups.length === 8 ? groups : null;
+}
+
+function parseIpv6Groups(host) {
+  if (typeof host !== 'string' || !host || !host.includes(':')) return null;
+  let clean = host.trim().toLowerCase();
+  if (clean.startsWith('[') && clean.endsWith(']')) {
+    clean = clean.slice(1, -1);
+  }
+  const zoneIdx = clean.indexOf('%');
+  if (zoneIdx !== -1) clean = clean.slice(0, zoneIdx);
+  if (!clean || !clean.includes(':')) return null;
+
+  const normalized = expandEmbeddedIpv4Tail(clean);
+  if (!normalized) return null;
+  const groups = splitIpv6Halves(normalized);
+  if (!groups) return null;
+
+  const nums = [];
+  for (const group of groups) {
+    if (!IPV6_GROUP_RE.test(group)) return null;
+    nums.push(Number.parseInt(group, 16));
+  }
+  return nums;
+}
+
+function isForbiddenIpv4Octets(a, b, c) {
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return isForbiddenIpv4SpecialRange(a, b, c);
+}
+
+function isForbiddenIpv4SpecialRange(a, b, c) {
+  if (a === 192) {
+    return b === 168 || (b === 0 && (c === 0 || c === 2)) || (b === 88 && c === 99);
+  }
+  if (a === 198) {
+    return b === 18 || b === 19 || (b === 51 && c === 100);
+  }
+  return a === 203 && b === 0 && c === 113;
 }
 
 function isForbiddenIpv4Uint32(ip) {
-  const octets = [(ip >>> 24) & 0xff, (ip >>> 16) & 0xff, (ip >>> 8) & 0xff, ip & 0xff];
-  return isForbiddenIpv4Addr(new ipaddr.IPv4(octets));
+  if (typeof ip !== 'number' || !Number.isInteger(ip) || ip < 0 || ip > 0xffffffff) {
+    return true;
+  }
+  return isForbiddenIpv4Octets((ip >>> 24) & 0xff, (ip >>> 16) & 0xff, (ip >>> 8) & 0xff);
 }
 
 function extractEmbeddedIpv4FromIpv6(groups) {
+  if (!Array.isArray(groups) || groups.length !== 8) return null;
   const low32 = (((groups[6] << 16) | groups[7]) >>> 0);
-  // IPv4-mapped ::ffff:0:0/96
-  if (
-    groups[0] === 0 &&
-    groups[1] === 0 &&
-    groups[2] === 0 &&
-    groups[3] === 0 &&
-    groups[4] === 0 &&
-    groups[5] === 0xffff
-  ) {
+  const zeroLead5 =
+    groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0 && groups[4] === 0;
+  if (zeroLead5 && groups[5] === 0xffff) {
     return low32;
   }
-  // IPv4-compatible ::w.x.y.z (excluding :: and ::1)
-  if (
-    groups[0] === 0 &&
-    groups[1] === 0 &&
-    groups[2] === 0 &&
-    groups[3] === 0 &&
-    groups[4] === 0 &&
-    groups[5] === 0 &&
-    low32 > 1
-  ) {
+  if (zeroLead5 && groups[5] === 0 && low32 > 1) {
     return low32;
   }
-  // NAT64 Well-Known Prefix 64:ff9b::/96 and local-use 64:ff9b:1::/48
   if (
     groups[0] === 0x0064 &&
     groups[1] === 0xff9b &&
@@ -94,35 +207,39 @@ function extractEmbeddedIpv4FromIpv6(groups) {
   ) {
     return low32;
   }
-  // 6to4 2002::/16 -> embedded IPv4 in groups[1..2]
   if (groups[0] === 0x2002) {
     return (((groups[1] << 16) | groups[2]) >>> 0);
   }
-  // Teredo 2001:0000::/32 -> obfuscated client IPv4 is bitwise NOT of low32
   if (groups[0] === 0x2001 && groups[1] === 0x0000) {
     return ((~low32) >>> 0);
   }
   return null;
 }
 
-function isForbiddenIpv6Addr(addr) {
-  const parts = addr.parts;
-  // RFC 8215 Local-Use IPv4/IPv6 Translation Prefix 64:ff9b:1::/48 is private/local-use only
-  if (parts[0] === 0x0064 && parts[1] === 0xff9b && parts[2] === 0x0001) {
-    return true;
-  }
-  // Unconditionally block all non-unicast IPv6 ranges (loopback, link-local, ULA, multicast,
-  // Teredo 2001::/32, deprecated 6to4 2002::/16, IPv4-mapped ::ffff:0:0/96, NAT64 64:ff9b::/96, etc.)
-  // aligned with Extenra v5.0.0 net-policy.js.
-  if (addr.range() !== 'unicast') {
-    return true;
-  }
-  // Defense-in-depth for IPv4-compatible (::/96) and RFC 2765 IPv4-translated (::ffff:0:0:0/96)
-  if (parts[0] === 0 && parts[1] === 0 && parts[2] === 0 && parts[3] === 0) {
-    if (parts[4] === 0 && parts[5] === 0) return true;
-    if (parts[4] === 0xffff && parts[5] === 0) return true;
-  }
-  return false;
+function isForbiddenIpv62001Subrange(g1, g2) {
+  if (g1 === 0x0000 || g1 === 0x0db8) return true;
+  if (g1 === 0x0002 && g2 === 0x0000) return true;
+  return (g1 & 0xfff0) === 0x0010 || (g1 & 0xfff0) === 0x0020;
+}
+
+function isForbiddenIpv6Prefix(g0, g1, g2) {
+  // 0000::/8 (RFC 4291) includes ::/128, ::1, ::ffff:0:0/96, NAT64 64:ff9b::/96, and RFC 8215 64:ff9b:1::/48.
+  if ((g0 & 0xff00) === 0x0000 || (g0 & 0xfe00) === 0xfc00 || (g0 & 0xff00) === 0xff00) return true;
+  if ((g0 & 0xffc0) === 0xfe80 || (g0 & 0xffc0) === 0xfec0) return true;
+  if (g0 === 0x2002) return true;
+  if (g0 === 0x3fff && (g1 & 0xf000) === 0x0000) return true;
+  return g0 === 0x2001 && isForbiddenIpv62001Subrange(g1, g2);
+}
+
+function isForbiddenIpv6Groups(groups) {
+  if (!Array.isArray(groups) || groups.length !== 8) return true;
+  if (isForbiddenIpv6Prefix(groups[0], groups[1], groups[2])) return true;
+  // RFC 6666 Discard-Only 100::/64
+  return groups[0] === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0;
+}
+
+function isIpLiteral(host) {
+  return parseLooseIpv4Uint32(host) !== null || parseIpv6Groups(host) !== null;
 }
 
 /**
@@ -133,10 +250,19 @@ function isForbiddenIpv6Addr(addr) {
  */
 function isForbiddenIp(rawHost) {
   const host = stripBracketsAndTrailingDots(rawHost);
-  if (!ipaddr.isValid(host)) return false;
-
-  const addr = ipaddr.parse(host);
-  return addr.kind() === 'ipv4' ? isForbiddenIpv4Addr(addr) : isForbiddenIpv6Addr(addr);
+  if (!host) return false;
+  const v4 = parseLooseIpv4Uint32(host);
+  if (v4 !== null) {
+    return isForbiddenIpv4Uint32(v4);
+  }
+  const v6 = parseIpv6Groups(host);
+  if (v6 !== null) {
+    return isForbiddenIpv6Groups(v6);
+  }
+  if (host.includes(':')) {
+    return true;
+  }
+  return false;
 }
 
 function isCanonicalLoopbackHost(rawHost) {
@@ -152,21 +278,6 @@ function isHttpsNonLoopbackEndpoint(rawUrl) {
     return false;
   }
 }
-
-const URL_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
-const STRICT_HTTP_SCHEME_PREFIX_RE = /^https?:\/\/[^/?#\\]/i;
-const FORBIDDEN_INTERNAL_HOST_SUFFIXES = Object.freeze([
-  '.localdomain',
-  '.localhost',
-  '.local',
-  '.internal',
-  '.lan',
-  '.home',
-  '.corp',
-  '.intranet',
-  '.arpa',
-  '.home.arpa',
-]);
 
 function isForbiddenInternalHostname(cleanHost) {
   if (cleanHost === 'localdomain' || cleanHost === 'home.arpa') return true;
@@ -200,7 +311,7 @@ function assertRemoteHttpsEndpointAllowed(parsed, cleanHost, allowRemoteHttps) {
   if (isForbiddenIp(cleanHost)) {
     throw new RangeError('ERR_ENDPOINT_PRIVATE_IP_FORBIDDEN');
   }
-  if (!ipaddr.isValid(cleanHost) && !cleanHost.includes('.')) {
+  if (!isIpLiteral(cleanHost) && !cleanHost.includes('.')) {
     throw new RangeError('ERR_ENDPOINT_INTERNAL_HOST_FORBIDDEN');
   }
 }
@@ -216,8 +327,8 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     throw new TypeError('Endpoint URL must be a non-empty string');
   }
-  if (URL_CONTROL_CHAR_RE.test(rawUrl) || rawUrl.includes('\\')) {
-    throw new RangeError('Endpoint URL must not contain control characters or backslashes');
+  if (URL_CONTROL_CHAR_RE.test(rawUrl) || URL_INVISIBLE_BIDI_CHAR_RE.test(rawUrl) || rawUrl.includes('\\')) {
+    throw new RangeError('Endpoint URL must not contain control, invisible, or backslash characters');
   }
   const trimmed = rawUrl.trim();
   const parsed = safeParseUrl(trimmed);
@@ -239,6 +350,9 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
   }
   if (parsed.hostname.includes('%')) {
     throw new RangeError('IPv6 zone identifiers are forbidden in endpoint URLs');
+  }
+  if (parsed.hostname.includes('..')) {
+    throw new RangeError('Endpoint URL hostname must not contain consecutive dots');
   }
 
   const cleanHost = stripBracketsAndTrailingDots(parsed.hostname);

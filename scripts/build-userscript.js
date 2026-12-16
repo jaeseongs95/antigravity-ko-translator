@@ -2,11 +2,13 @@
 'use strict';
 
 /**
- * Reproducible Public HTTPS Modular Userscript Builder (`ko-thought-translator.user.js` + `.meta.js`).
+ * Reproducible Public HTTPS SRI-Pinned Modular Userscript Builder
+ * (`ko-thought-translator.user.js` + `.meta.js` — Extenra v6.0.0+ / `AddonManifest.v4`).
  *
- * Reads all declared `permissions.net.httpsHosts` from `addon-manifest.v3.json` and invokes
+ * Reads all declared `permissions.net.httpsHosts` from `addon-manifest.v4.json` and invokes
  * Extenra's `addon-host --build-addon-userscript` with `--grant-xhr`, every declared `--connect` host,
- * and `--update-base-url` so published Userscript assets never lose CSP/CORS transport or auto-updates.
+ * `--update-base-url`, and SRI-pinned `--host-lib-url` + `--host-lib-sha256` (`#sha256=<64-hex>`)
+ * so published Userscript assets never lose CSP/CORS transport, supply-chain integrity, or auto-updates.
  */
 
 const { assertSupportedNodeVersion, assertCliMainNodeVersion } = require('../host/node-version-guard');
@@ -14,6 +16,7 @@ if (require.main === module) assertCliMainNodeVersion('[build-userscript]');
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const {
@@ -34,9 +37,17 @@ const {
 } = require('../src/adapters/translators/endpoint-validator');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
-const DEFAULT_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const DEFAULT_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const DEFAULT_UPDATE_BASE_URL =
   'https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download';
+const DEFAULT_HOST_LIB_URL =
+  'https://github.com/jaeseongs95/extenra/releases/download/v6.0.1/antigravity-remote-host.lib.js';
+const DEFAULT_HOST_LIB_SHA256 =
+  '2e8297ef8281167b5b547691e64012f21283233fc827d9207ebf64db4aa32359';
+
+const RFC_HOST_LABEL_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+const CONTROL_OR_WHITESPACE_RE = /[\s\u0000-\u001f\u007f]/;
+const HEX_SHA256_RE = /^[a-f0-9]{64}$/i;
 
 /**
  * Resolves the sibling Extenra `bin/addon-host.js` binary path or validates a caller-provided override.
@@ -55,9 +66,6 @@ function resolveExtenraBinPath(customBinPath = null) {
   }
   return candidates[0];
 }
-
-const RFC_HOST_LABEL_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
-const CONTROL_OR_WHITESPACE_RE = /[\s\u0000-\u001f\u007f]/;
 
 function stripTrailingSlashes(raw) {
   const str = String(raw || '');
@@ -87,7 +95,7 @@ function assertSafeConnectHost(rawHost) {
   return rawHost;
 }
 
-function assertSafeUpdateBaseUrl(rawUrl) {
+function validateHttpsPublicUrl(rawUrl) {
   if (
     typeof rawUrl !== 'string' ||
     !rawUrl ||
@@ -96,17 +104,15 @@ function assertSafeUpdateBaseUrl(rawUrl) {
     rawUrl.includes('\\') ||
     !/^https:\/\/[^/?#\\]/i.test(rawUrl)
   ) {
-    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${String(rawUrl)}`);
+    return null;
   }
   const rawAuthority = rawUrl.slice(8).split(/[/?#]/)[0];
   if (!rawAuthority || rawAuthority.includes('@')) {
-    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
+    return null;
   }
   const parsed = URL.parse(rawUrl);
-  if (!parsed) {
-    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
-  }
   if (
+    !parsed ||
     parsed.protocol !== 'https:' ||
     !parsed.hostname ||
     parsed.username ||
@@ -116,12 +122,12 @@ function assertSafeUpdateBaseUrl(rawUrl) {
     parsed.search ||
     rawUrl.includes('?')
   ) {
-    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
+    return null;
   }
   try {
     assertSafeConnectHost(parsed.hostname);
   } catch (_err) {
-    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
+    return null;
   }
   const cleanHost = stripBracketsAndTrailingDots(parsed.hostname);
   if (
@@ -132,15 +138,66 @@ function assertSafeUpdateBaseUrl(rawUrl) {
     isForbiddenIp(cleanHost) ||
     !cleanHost.includes('.')
   ) {
-    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${rawUrl}`);
+    return null;
   }
   return `${parsed.origin}${stripTrailingSlashes(parsed.pathname)}`;
+}
+
+function assertSafeUpdateBaseUrl(rawUrl) {
+  const normalized = validateHttpsPublicUrl(rawUrl);
+  if (!normalized) {
+    throw new Error(`ERR_INVALID_UPDATE_BASE_URL:${String(rawUrl)}`);
+  }
+  return normalized;
+}
+
+function assertSafeHostLibUrl(rawUrl) {
+  const normalized = validateHttpsPublicUrl(rawUrl);
+  if (!normalized) {
+    throw new Error(`ERR_INVALID_HOST_LIB_URL:${String(rawUrl)}`);
+  }
+  return normalized;
+}
+
+function assertSafeHostLibSha256(rawSha) {
+  if (typeof rawSha !== 'string' || !HEX_SHA256_RE.test(rawSha.trim())) {
+    throw new Error(`ERR_INVALID_HOST_LIB_SHA256:${String(rawSha)}`);
+  }
+  return rawSha.trim().toLowerCase();
+}
+
+function appendHostLibArgs(args, hostLibUrl, hostLibSha256, hostLibFile) {
+  let normalizedHostLibUrl = '';
+  if (hostLibUrl !== null && hostLibUrl !== undefined && hostLibUrl !== '') {
+    normalizedHostLibUrl = assertSafeHostLibUrl(hostLibUrl);
+    args.push('--host-lib-url', normalizedHostLibUrl);
+  }
+  let normalizedHostLibSha256 = '';
+  if (hostLibSha256 !== null && hostLibSha256 !== undefined && hostLibSha256 !== '') {
+    normalizedHostLibSha256 = assertSafeHostLibSha256(hostLibSha256);
+    args.push('--host-lib-sha256', normalizedHostLibSha256);
+  }
+  if (hostLibFile !== null && hostLibFile !== undefined && hostLibFile !== '') {
+    const safeLibFile = assertSafeLocalPath(hostLibFile, { label: 'hostLibFile' });
+    args.push('--host-lib-file', safeLibFile);
+    if (!normalizedHostLibSha256) {
+      const libBuf = readRegularFileNoSymlink(safeLibFile, { label: 'hostLibFile', rejectHardlinks: true });
+      normalizedHostLibSha256 = crypto.hash('sha256', libBuf, 'hex');
+    }
+  }
+  if (normalizedHostLibUrl && !normalizedHostLibSha256) {
+    throw new Error(`ERR_INVALID_HOST_LIB_SHA256:${String(hostLibSha256)}`);
+  }
+  return { normalizedHostLibUrl, normalizedHostLibSha256 };
 }
 
 function buildUserscriptArgs({
   manifestPath = DEFAULT_MANIFEST_PATH,
   outDir,
   updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
+  hostLibUrl = DEFAULT_HOST_LIB_URL,
+  hostLibSha256 = DEFAULT_HOST_LIB_SHA256,
+  hostLibFile = null,
   manifestObj = null,
 } = {}) {
   if (!outDir || typeof outDir !== 'string') {
@@ -148,7 +205,11 @@ function buildUserscriptArgs({
   }
   const safeOutDir = assertSafeLocalPath(outDir, { label: 'outDir' });
   const safeManifestPath = assertSafeLocalPath(manifestPath, { label: 'manifestPath' });
-  const manifest = manifestObj || JSON.parse(readRegularFileNoSymlink(safeManifestPath, { label: 'manifestPath' }).toString('utf8'));
+  const manifest =
+    manifestObj ||
+    JSON.parse(
+      readRegularFileNoSymlink(safeManifestPath, { label: 'manifestPath', rejectHardlinks: true }).toString('utf8')
+    );
   const rawHosts =
     manifest && manifest.permissions && manifest.permissions.net && Array.isArray(manifest.permissions.net.httpsHosts)
       ? manifest.permissions.net.httpsHosts
@@ -174,7 +235,58 @@ function buildUserscriptArgs({
     normalizedUpdateBaseUrl = assertSafeUpdateBaseUrl(updateBaseUrl);
     args.push('--update-base-url', normalizedUpdateBaseUrl);
   }
-  return { args, manifest, httpsHosts, normalizedUpdateBaseUrl };
+  const { normalizedHostLibUrl, normalizedHostLibSha256 } = appendHostLibArgs(
+    args,
+    hostLibUrl,
+    hostLibSha256,
+    hostLibFile
+  );
+  return {
+    args,
+    manifest,
+    httpsHosts,
+    normalizedUpdateBaseUrl,
+    normalizedHostLibUrl,
+    normalizedHostLibSha256,
+  };
+}
+
+function verifyUserscriptUrlsAndSri(label, content, expectations) {
+  if (expectations.baseUrl) {
+    const escapedMeta = RegExp.escape(expectations.expectedMetaUrl);
+    if (!new RegExp(`^// @updateURL\\s+${escapedMeta}$`, 'm').test(content)) {
+      throw new Error(`ERR_MISSING_UPDATE_URL:${label}`);
+    }
+    const escapedUser = RegExp.escape(expectations.expectedUserUrl);
+    if (!new RegExp(`^// @downloadURL\\s+${escapedUser}$`, 'm').test(content)) {
+      throw new Error(`ERR_MISSING_DOWNLOAD_URL:${label}`);
+    }
+  }
+  if (expectations.expectedRequire) {
+    const escapedReq = RegExp.escape(expectations.expectedRequire);
+    if (!new RegExp(`^// @require\\s+${escapedReq}$`, 'm').test(content)) {
+      throw new Error(`ERR_MISSING_HOST_LIB_SRI:${label}`);
+    }
+  }
+}
+
+function verifySingleUserscriptHeader(label, content, expectations) {
+  if (typeof content !== 'string' || !content.includes('// ==UserScript==')) {
+    throw new Error(`ERR_INVALID_USERSCRIPT_HEADER:${label}`);
+  }
+  if (!new RegExp(`^// @version\\s+${RegExp.escape(String(expectations.version))}$`, 'm').test(content)) {
+    throw new Error(`ERR_USERSCRIPT_VERSION_MISMATCH:${label}`);
+  }
+  if (!/^\/\/ @grant\s+GM_xmlhttpRequest$/m.test(content)) {
+    throw new Error(`ERR_MISSING_GRANT_GM_XHR:${label}`);
+  }
+  for (const host of expectations.httpsHosts) {
+    const escapedHost = RegExp.escape(String(host));
+    if (!new RegExp(`^// @connect\\s+${escapedHost}$`, 'm').test(content)) {
+      throw new Error(`ERR_MISSING_CONNECT_HOST:${label}:${host}`);
+    }
+  }
+  verifyUserscriptUrlsAndSri(label, content, expectations);
 }
 
 function verifyUserscriptMetadata({
@@ -182,62 +294,55 @@ function verifyUserscriptMetadata({
   userContent,
   manifest,
   updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
+  hostLibUrl = DEFAULT_HOST_LIB_URL,
+  hostLibSha256 = DEFAULT_HOST_LIB_SHA256,
 }) {
   const baseUrl = stripTrailingSlashes(updateBaseUrl);
   const expectedMetaUrl = `${baseUrl}/${manifest.pluginId}.meta.js`;
   const expectedUserUrl = `${baseUrl}/${manifest.pluginId}.user.js`;
+  if (hostLibUrl && (!hostLibSha256 || !HEX_SHA256_RE.test(String(hostLibSha256).trim()))) {
+    throw new Error('ERR_MISSING_HOST_LIB_SRI:hostLibSha256');
+  }
+  const expectedRequire =
+    hostLibUrl && hostLibSha256 ? `${stripTrailingSlashes(hostLibUrl)}#sha256=${hostLibSha256.trim().toLowerCase()}` : '';
   const httpsHosts =
     manifest && manifest.permissions && manifest.permissions.net && Array.isArray(manifest.permissions.net.httpsHosts)
       ? manifest.permissions.net.httpsHosts
       : [];
+  const expectations = {
+    version: manifest.version,
+    httpsHosts,
+    baseUrl,
+    expectedMetaUrl,
+    expectedUserUrl,
+    expectedRequire,
+  };
 
-  for (const [label, content] of [
-    ['meta.js', metaContent],
-    ['user.js', userContent],
-  ]) {
-    if (typeof content !== 'string' || !content.includes('// ==UserScript==')) {
-      throw new Error(`ERR_INVALID_USERSCRIPT_HEADER:${label}`);
-    }
-    if (!new RegExp(`^// @version\\s+${RegExp.escape(String(manifest.version))}$`, 'm').test(content)) {
-      throw new Error(`ERR_USERSCRIPT_VERSION_MISMATCH:${label}`);
-    }
-    if (!/^\/\/ @grant\s+GM_xmlhttpRequest$/m.test(content)) {
-      throw new Error(`ERR_MISSING_GRANT_GM_XHR:${label}`);
-    }
-    for (const host of httpsHosts) {
-      const escapedHost = RegExp.escape(String(host));
-      if (!new RegExp(`^// @connect\\s+${escapedHost}$`, 'm').test(content)) {
-        throw new Error(`ERR_MISSING_CONNECT_HOST:${label}:${host}`);
-      }
-    }
-    if (baseUrl) {
-      if (!content.includes(`@updateURL    ${expectedMetaUrl}`) && !content.includes(`@updateURL ${expectedMetaUrl}`)) {
-        throw new Error(`ERR_MISSING_UPDATE_URL:${label}`);
-      }
-      if (!content.includes(`@downloadURL  ${expectedUserUrl}`) && !content.includes(`@downloadURL ${expectedUserUrl}`)) {
-        throw new Error(`ERR_MISSING_DOWNLOAD_URL:${label}`);
-      }
-    }
-  }
+  verifySingleUserscriptHeader('meta.js', metaContent, expectations);
+  verifySingleUserscriptHeader('user.js', userContent, expectations);
   return {
     ok: true,
     version: manifest.version,
     connectCount: httpsHosts.length,
     updateUrl: expectedMetaUrl,
     downloadUrl: expectedUserUrl,
+    hostLibRequire: expectedRequire,
   };
 }
 
 /**
- * Builds verified modular `.user.js` and `.meta.js` Userscript assets via Extenra in an isolated staging directory.
+ * Builds verified SRI-pinned modular `.user.js` and `.meta.js` Userscript assets via Extenra in an isolated staging directory.
  *
- * @param {{ manifestPath?: string, outDir: string, updateBaseUrl?: string, extenraBinPath?: string | null, nodeVersion?: string }} [options]
+ * @param {{ manifestPath?: string, outDir: string, updateBaseUrl?: string, hostLibUrl?: string, hostLibSha256?: string, hostLibFile?: string | null, extenraBinPath?: string | null, nodeVersion?: string }} [options]
  * @returns {Record<string, unknown>}
  */
 function buildUserscript({
   manifestPath = DEFAULT_MANIFEST_PATH,
   outDir,
   updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
+  hostLibUrl = DEFAULT_HOST_LIB_URL,
+  hostLibSha256 = DEFAULT_HOST_LIB_SHA256,
+  hostLibFile = null,
   extenraBinPath = null,
   nodeVersion = undefined,
 } = {}) {
@@ -253,7 +358,14 @@ function buildUserscript({
     throw new Error(`ERR_EXTENRA_BIN_NOT_FOUND:${binPath}`);
   }
 
-  const { manifest } = buildUserscriptArgs({ manifestPath, outDir, updateBaseUrl });
+  const { manifest } = buildUserscriptArgs({
+    manifestPath,
+    outDir,
+    updateBaseUrl,
+    hostLibUrl,
+    hostLibSha256,
+    hostLibFile,
+  });
   const safeOutDir = ensureSafeDirectorySync(outDir, { label: 'outDir' });
   const metaFileName = `${manifest.pluginId}.meta.js`;
   const userFileName = `${manifest.pluginId}.user.js`;
@@ -263,10 +375,13 @@ function buildUserscript({
   // Build inside a fresh isolated staging subdirectory so external tooling can never overwrite pre-existing hardlinks/symlinks in outDir.
   const stageDir = fs.mkdtempSync(path.join(safeOutDir, '.userscript-stage-'));
   try {
-    const { args, normalizedUpdateBaseUrl } = buildUserscriptArgs({
+    const { args, normalizedUpdateBaseUrl, normalizedHostLibUrl, normalizedHostLibSha256 } = buildUserscriptArgs({
       manifestPath,
       outDir: stageDir,
       updateBaseUrl,
+      hostLibUrl,
+      hostLibSha256,
+      hostLibFile,
       manifestObj: manifest,
     });
     const stdout = execFileSync(process.execPath, [binPath, ...args], {
@@ -290,6 +405,8 @@ function buildUserscript({
       userContent,
       manifest,
       updateBaseUrl: normalizedUpdateBaseUrl,
+      hostLibUrl: normalizedHostLibUrl,
+      hostLibSha256: normalizedHostLibSha256,
     });
 
     const finalMetaPath = writeRegularFileNoSymlink(safeOutDir, metaFileName, metaContent, 'utf8');
@@ -315,6 +432,9 @@ function parseBuildUserscriptCliArgs(argv = process.argv.slice(2)) {
       'out-dir': { type: 'string' },
       manifest: { type: 'string' },
       'update-base-url': { type: 'string' },
+      'host-lib-url': { type: 'string' },
+      'host-lib-sha256': { type: 'string' },
+      'host-lib-file': { type: 'string' },
       'extenra-bin': { type: 'string' },
     },
   });
@@ -325,6 +445,9 @@ function parseBuildUserscriptCliArgs(argv = process.argv.slice(2)) {
     outDir: values['out-dir'] || path.join(REPO_ROOT, 'dist', 'userscript'),
     manifestPath: values.manifest || DEFAULT_MANIFEST_PATH,
     updateBaseUrl: values['update-base-url'] !== undefined ? values['update-base-url'] : DEFAULT_UPDATE_BASE_URL,
+    hostLibUrl: values['host-lib-url'] !== undefined ? values['host-lib-url'] : DEFAULT_HOST_LIB_URL,
+    hostLibSha256: values['host-lib-sha256'] !== undefined ? values['host-lib-sha256'] : DEFAULT_HOST_LIB_SHA256,
+    hostLibFile: values['host-lib-file'] || null,
     extenraBinPath: values['extenra-bin'] || null,
   };
 }
@@ -343,9 +466,13 @@ if (require.main === module) {
 module.exports = {
   DEFAULT_MANIFEST_PATH,
   DEFAULT_UPDATE_BASE_URL,
+  DEFAULT_HOST_LIB_URL,
+  DEFAULT_HOST_LIB_SHA256,
   resolveExtenraBinPath,
   assertSafeConnectHost,
   assertSafeUpdateBaseUrl,
+  assertSafeHostLibUrl,
+  assertSafeHostLibSha256,
   buildUserscriptArgs,
   verifyUserscriptMetadata,
   parseBuildUserscriptCliArgs,
