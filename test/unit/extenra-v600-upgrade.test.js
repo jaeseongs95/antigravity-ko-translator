@@ -47,6 +47,7 @@ const {
   setup,
 } = require('../../src/index');
 const { buildBundle, computeModularBundleSha256, snapshotModularBundle } = require('../../scripts/build');
+const { isAllowedSystemAliasSymlinkSync } = require('../../scripts/fs-safety');
 const {
   DEFAULT_HOST_LIB_URL,
   DEFAULT_HOST_LIB_SHA256,
@@ -916,6 +917,69 @@ test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle 
     const protoManifestPath = path.join(tmpDir, 'proto-manifest.json');
     fs.writeFileSync(protoManifestPath, '{"pluginId":"ko-thought-translator","__proto__":{"x":1}}', 'utf8');
     assert.equal(readRegisteredManifest(protoManifestPath), null);
+
+    // 6. scripts/fs-safety.js OS-neutral system alias symlink validation (/var -> /private/var)
+    const symStat = { isSymbolicLink: () => true };
+    const dirStat = { isDirectory: () => true };
+    const fileStat = { isDirectory: () => false };
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => 'private/var',
+        statSync: () => dirStat,
+      }),
+      true
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/tmp', symStat, {
+        readlinkSync: () => '/private/tmp',
+        statSync: () => dirStat,
+      }),
+      true
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => '/evil/var',
+        statSync: () => dirStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => 'private/var',
+        statSync: () => fileStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/custom', symStat, {
+        readlinkSync: () => 'private/custom',
+        statSync: () => dirStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', { isSymbolicLink: () => false }, {
+        readlinkSync: () => 'private/var',
+        statSync: () => dirStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => '',
+        statSync: () => dirStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => {
+          throw new Error('EACCES');
+        },
+        statSync: () => dirStat,
+      }),
+      false
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
