@@ -54,6 +54,12 @@ const ANTIGRAVITY_SELECTORS = Object.freeze({
   origLabelAttr: 'data-agy-orig-label',
   sessionSwitchingAttr: 'data-agy-session-switching',
   addedNoAnimationsAttr: 'data-agy-added-no-animations',
+  markSessionSwitching(el) {
+    if (el && typeof el.setAttribute === 'function') el.setAttribute('data-agy-session-switching', '1');
+  },
+  markAddedNoAnimations(el) {
+    if (el && typeof el.setAttribute === 'function') el.setAttribute('data-agy-added-no-animations', '1');
+  },
   noAnimationsClass: 'no-animations',
   appliedTextProp: '__agyKoApplied',
   programmaticClickProp: '__agyProgrammaticClick',

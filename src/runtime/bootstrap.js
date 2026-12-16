@@ -3,7 +3,7 @@
 const { SNAPSHOT_STATUS, UI_THEME, HOST_SURFACE, DANGEROUS_PROTO_KEYS, hasOwn } = require('../core/enums');
 
 /**
- * Vendor-Neutral Pure Read-Only DOM Overlay Runtime Bootstrap (AddonManifest.v3).
+ * Vendor-Neutral Pure Read-Only DOM Overlay Runtime Bootstrap (AddonManifest.v4).
  *
  * Exports `createTranslatorRuntime({ win, doc, hostAdapter, providerBundle, hostCapability, settings, version, fetchFn, onStatus })`
  * -> `{ start(), updateSettings(next), registerCustomProvider(spec), unregisterCustomProvider(id), dispose(), getStatus(), scanAll() }`.
@@ -49,10 +49,9 @@ function canonicalizeProviderId(rawId, aliasMap = {}) {
   if (typeof rawId !== 'string') return null;
   const trimmed = rawId.trim().toLowerCase();
   if (!trimmed || DANGEROUS_PROTO_KEYS.has(trimmed)) return null;
-  const mapped =
-    aliasMap && hasOwn(aliasMap, trimmed)
-      ? aliasMap[trimmed]
-      : trimmed;
+  const aliasEntry =
+    aliasMap && typeof aliasMap === 'object' ? Object.entries(aliasMap).find(([k]) => k === trimmed) : null;
+  const mapped = aliasEntry ? aliasEntry[1] : trimmed;
   return /^[a-z0-9][a-z0-9._:-]{0,63}$/.test(mapped) ? mapped : null;
 }
 
@@ -115,7 +114,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '5.0.2',
+  version = '6.0.0',
   fetchFn = null,
   onStatus = null,
 } = {}) {

@@ -1,11 +1,11 @@
 'use strict';
 
 /**
- * Antigravity Desktop Host Profile for AddonManifest.v3 (`ko-thought-translator`).
+ * Antigravity Desktop Host Profile for AddonManifest.v4 (`ko-thought-translator`).
  *
  * Zero `app.asar` patching metadata and zero `mainHook`: `app.asar` authority and
  * unidirectional read-only `settingsBridge` delivery belong exclusively to
- * Extenra (`>= v5.0.0`).
+ * Extenra (`>= v6.0.0`).
  */
 
 const PATCH_MARKER = 'ADDON_HOST_LOADER_V2';

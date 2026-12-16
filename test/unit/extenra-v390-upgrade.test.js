@@ -13,7 +13,7 @@ const { assertSafeLocalPath } = require('../../scripts/fs-safety');
 const { WORKBENCH_UI_ENTRIES } = require('../../src/adapters/antigravity/dictionaries/workbench-ui');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const SIBLING_EXTENRA_ROOT = path.resolve(REPO_ROOT, '..', 'extenra');
 const EXTENRA_AG_ADDON_PATH = path.join(SIBLING_EXTENRA_ROOT, 'packages', 'sdk', 'bin', 'ag-addon.js');
 const EXTENRA_TEST_HOST_PATH = path.join(SIBLING_EXTENRA_ROOT, 'packages', 'sdk', 'src', 'test-host.js');
@@ -58,7 +58,7 @@ test('host/addon-registry rejects Extenra v3.9.0 reserved settingsBridge filenam
     const res = validateAddonManifestContract(
       { ...base, settingsBridge: { fileName, maxBytes: 16384 } },
       null,
-      { hostVersion: '5.0.0', checkFilesExist: false }
+      { hostVersion: '6.0.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `must reject reserved settingsBridge fileName: ${fileName}`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE');
@@ -158,22 +158,22 @@ test(
     const { isInsideSelectorList, matchesDomSelector } = require(EXTENRA_IGNORE_GUARD_PATH);
     const { ANTIGRAVITY_HOST_PROFILE } = require(EXTENRA_PROFILE_PATH);
 
-    // 1. Live manifest passes Extenra v5.0.0 manifest validator with hostVersion 5.0.0 and rejects 4.1.0
+    // 1. Live manifest passes Extenra v6.0.0 manifest validator with hostVersion 6.0.0 and rejects 5.0.0
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
     const tooOldRes = validateAddonManifest(manifest, {
-      hostVersion: '4.1.0',
-      hostProfileId: 'antigravity-desktop',
-      checkFilesExist: false,
-    });
-    assert.equal(tooOldRes.ok, false, 'Extenra v4.1.0 must fail minHostVersion 5.0.0 check');
-    assert.equal(tooOldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
-
-    const valRes = validateAddonManifest(manifest, {
       hostVersion: '5.0.0',
       hostProfileId: 'antigravity-desktop',
       checkFilesExist: false,
     });
-    assert.equal(valRes.ok, true, `Extenra v5.0.0 manifest validation failed: ${JSON.stringify(valRes)}`);
+    assert.equal(tooOldRes.ok, false, 'Extenra v5.0.0 must fail minHostVersion 6.0.0 check');
+    assert.equal(tooOldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
+
+    const valRes = validateAddonManifest(manifest, {
+      hostVersion: '6.0.0',
+      hostProfileId: 'antigravity-desktop',
+      checkFilesExist: false,
+    });
+    assert.equal(valRes.ok, true, `Extenra v6.0.0 manifest validation failed: ${JSON.stringify(valRes)}`);
 
     // 1a. Extenra v3.9.3 conversation-view exclusion guard (suffix selector $= and ancestor isolation)
     const convSelectors = ANTIGRAVITY_HOST_PROFILE.uiAnchors && ANTIGRAVITY_HOST_PROFILE.uiAnchors['conversation-view'];
@@ -211,22 +211,11 @@ test(
       /ERR_RELEASE_UNSAFE_PATH:v392-reserved:/
     );
 
-    // 2. Extenra v3.9.3 AST static analysis reports 0 violations on dist/renderer.js and built userscript
-    const distCode = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
-    const distAst = scanUnsafeSinksAst(distCode, 'dist/renderer.js');
-    assert.equal(distAst.ok, true, `Extenra v3.9.3 AST violations in dist/renderer.js: ${JSON.stringify(distAst.violations)}`);
-    assert.deepEqual(distAst.violations, []);
-
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v393-e2e-'));
-    try {
-      const built = buildUserscript({ outDir: tmpDir });
-      const userCode = fs.readFileSync(built.userscriptPath, 'utf8');
-      const userAst = scanUnsafeSinksAst(userCode, 'ko-thought-translator.user.js');
-      assert.equal(userAst.ok, true, `Extenra v3.9.3 AST violations in userscript: ${JSON.stringify(userAst.violations)}`);
-      assert.deepEqual(userAst.violations, []);
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
+    // 2. Extenra AST static analysis reports 0 violations on modular src/index.js
+    const entryCode = fs.readFileSync(path.join(REPO_ROOT, 'src', 'index.js'), 'utf8');
+    const entryAst = scanUnsafeSinksAst(entryCode, 'src/index.js');
+    assert.equal(entryAst.ok, true, `Extenra AST violations in src/index.js: ${JSON.stringify(entryAst.violations)}`);
+    assert.deepEqual(entryAst.violations, []);
 
     // 3. Real Extenra v3.9.3 createTestHost({ initialPortAllocations }) parity across Desktop & Remote Web
     const namedTargetManifest = {
@@ -242,7 +231,7 @@ test(
 
     const desktopHost = createTestHost({
       surface: 'desktop',
-      hostVersion: '5.0.0',
+      hostVersion: '6.0.0',
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49321 },
       },
@@ -279,7 +268,7 @@ test(
 
     const remoteHost = createTestHost({
       surface: 'remote-web',
-      hostVersion: '5.0.0',
+      hostVersion: '6.0.0',
       remoteBridgeConnected: true,
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49322 },

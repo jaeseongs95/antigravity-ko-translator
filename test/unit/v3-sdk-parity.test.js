@@ -33,7 +33,7 @@ const {
 } = require('../../src/index');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const SIBLING_CANDIDATES = [
   path.resolve(REPO_ROOT, '..', 'extenra'),
   path.resolve(REPO_ROOT, '..', 'antigravity-addons'),
@@ -340,15 +340,15 @@ test(
     const { createTestHost } = require(SDK_TEST_HOST_PATH);
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_V3_PATH, 'utf8'));
 
-    // 1. Validate real addon-manifest.v3.json against Extenra v5.0.0 schema validator
+    // 1. Validate real addon-manifest.v4.json against Extenra v6.0.1 schema validator
     for (const profile of ['antigravity-desktop', 'antigravity-remote-web']) {
       const res = validateAddonManifest(manifest, {
         hostProfileId: profile,
-        hostVersion: '5.0.0',
+        hostVersion: '6.0.0',
         checkFilesExist: false,
       });
       assert.equal(res.ok, true, `Manifest must validate on ${profile}: ${JSON.stringify(res)}`);
-      assert.equal(res.sourceSchemaVersion, 3);
+      assert.equal(res.sourceSchemaVersion, 4);
       assert.equal(res.trustLevel, 'trusted');
       assert.equal(res.hasDocumentTransformSlot, true);
       assert.equal(res.hasSettingsBridge, true);

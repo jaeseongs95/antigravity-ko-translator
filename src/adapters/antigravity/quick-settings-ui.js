@@ -10,14 +10,16 @@ const {
   UI_LAYOUT,
   SECRETS_PERSISTENCE_MODE,
   UI_DATA_STATE,
+  UI_TOAST_VARIANT,
+  UI_FEEDBACK_KIND,
   DIAGNOSTIC_CATEGORY,
   hasOwn,
 } = require('../../core/enums');
 
 /**
- * Antigravity Statusbar Item & Quick Settings Modal / Settings Page (v5.0.0 — Pure `AddonContextV3`).
+ * Antigravity Statusbar Item & Quick Settings Modal / Settings Page (v6.0.0 — Pure `AddonContextV3` / `AddonManifest.v4`).
  *
- * - Primary host path (`AddonContextV3` on Extenra v5.0.0+):
+ * - Primary host path (`AddonContextV3` on Extenra v6.0.0+):
  *   - Tier-1 `ctx.ui.registerStatusItem` (delegates to `host.statusbar` when installed,
  *     with automatic host fallback bar on Remote Web / standalone Desktop).
  *   - Tier-1 `ctx.ui.registerSettingsPage` (Desktop Settings + Remote Web Drawer unified).
@@ -805,12 +807,17 @@ const SAVE_ERROR_MESSAGES = Object.freeze({
   ERR_SETTINGS_PLAINTEXT_SECRET_FORBIDDEN: '보안상 평문 시크릿이 포함된 설정은 저장할 수 없습니다.',
   ERR_SETTINGS_FILE_TOO_LARGE: '설정 파일 크기가 허용 한도를 초과했습니다.',
   ERR_SETTINGS_WRITE_FAILED: '설정 파일을 저장하지 못했습니다. 파일 잠금이나 권한을 확인해 주세요.',
+  ERR_SECRETS_QUOTA_EXCEEDED: '시크릿 저장소 용량 한도를 초과했습니다. 사용하지 않는 API 키를 삭제해 주세요.',
+  ERR_SECRETS_VALUE_TOO_LARGE: '입력한 API 키 길이가 시크릿 저장소 허용 한도를 초과했습니다.',
 });
+
+const SAVE_ERROR_MESSAGE_MAP = new Map(Object.entries(SAVE_ERROR_MESSAGES));
 
 function formatErrorMessage(reasonOrRes, securityFacade = null) {
   const code = sanitizeUiErrorCode(reasonOrRes, 'ERR_SETTINGS_SAVE_FAILED', securityFacade);
-  if (hasOwn(SAVE_ERROR_MESSAGES, code)) {
-    return SAVE_ERROR_MESSAGES[code];
+  const mapped = SAVE_ERROR_MESSAGE_MAP.get(code);
+  if (mapped) {
+    return mapped;
   }
   return `저장 실패 (${code})`;
 }
@@ -823,6 +830,13 @@ const UPDATE_ERROR_MESSAGES = Object.freeze({
   ERR_ASSET_CHECKSUM_MISMATCH: '릴리즈 파일 무결성(SHA-256) 검증에 실패했습니다.',
   ERR_ASSET_DIGEST_MISMATCH: '릴리즈 파일 무결성(SHA-256) 검증에 실패했습니다.',
   ERR_ASSET_CHECKSUM_MISSING: '릴리즈 체크섬(SHA256SUMS.txt)이 누락되어 업데이트가 차단되었습니다.',
+  ERR_MANIFEST_BUNDLE_INTEGRITY_MISMATCH: '모듈형 렌더러 번들 무결성(SHA-256) 검증에 실패했습니다.',
+  ERR_TRUST_POLICY_RENDERER_MODE_MISMATCH:
+    '신뢰 정책 형식이 변경되었습니다. `addon-host trust approve ko-thought-translator`로 재승인해 주세요.',
+  ERR_TRUST_POLICY_RENDERER_SHA_MISMATCH:
+    '번들 무결성 해시가 신뢰 정책과 다릅니다. Extenra 설정에서 신뢰 승인을 갱신해 주세요.',
+  ERR_TRUST_POLICY_NOT_APPROVED:
+    '신뢰 정책 승인이 필요합니다. Extenra 설정 또는 `addon-host trust approve`로 승인해 주세요.',
   ERR_UPDATE_PLUGIN_ID_MISMATCH: '릴리즈 패키지의 플러그인 ID가 일치하지 않아 업데이트가 차단되었습니다.',
   ERR_UPDATE_DOWNGRADE_BLOCKED: '현재 버전보다 낮거나 같은 버전으로의 다운그레이드는 차단됩니다.',
   ERR_ALREADY_UP_TO_DATE: '이미 최신 버전입니다.',
@@ -843,17 +857,22 @@ const UPDATE_ERROR_MESSAGES = Object.freeze({
     '호스트 자동 업데이트 정책이 비활성화되어 있습니다. Extenra 설정에서 직접 업데이트해 주세요.',
 });
 
+const UPDATE_ERROR_MESSAGE_MAP = new Map(Object.entries(UPDATE_ERROR_MESSAGES));
+
 const HOST_APPROVAL_UPDATE_REASONS = new Set([
   'ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL',
   'ERR_UPDATE_PERMISSION_EXPANSION_REQUIRES_USER',
   'ERR_AUTO_UPDATE_DISABLED_BY_POLICY',
   'ERR_SELF_UPDATE_POLICY_DISABLED',
+  'ERR_TRUST_POLICY_RENDERER_MODE_MISMATCH',
+  'ERR_TRUST_POLICY_NOT_APPROVED',
 ]);
 
 function formatUpdateErrorMessage(reasonOrRes, securityFacade = null) {
   const code = sanitizeUiErrorCode(reasonOrRes, 'ERR_PLUGIN_UPDATE_FAILED', securityFacade);
-  if (hasOwn(UPDATE_ERROR_MESSAGES, code)) {
-    return UPDATE_ERROR_MESSAGES[code];
+  const mapped = UPDATE_ERROR_MESSAGE_MAP.get(code);
+  if (mapped) {
+    return mapped;
   }
   return `업데이트 실패 (${code})`;
 }
@@ -876,7 +895,6 @@ const IMPORT_ERROR_MESSAGES = Object.freeze({
     '보안상 평문 API 키가 포함된 파일은 가져올 수 없습니다. API 키 필드를 제거해 주세요.',
   FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL: '로컬 LLM 주소에 비밀 쿼리 파라미터가 포함되어 가져오기가 차단되었습니다.',
   ERR_CLOUD_API_HTTPS_REQUIRED: '외부 API 주소는 공개 HTTPS 엔드포인트만 허용됩니다.',
-  ERR_CLOUD_API_HOST_MISMATCH: '공식 외부 API 프리셋 주소가 공식 호스트명과 일치하지 않습니다.',
   ERR_CLOUD_API_PRESET_HOST_MISMATCH: '공식 외부 API 프리셋 주소가 공식 호스트명과 일치하지 않습니다.',
   TOO_MANY_CUSTOM_PROVIDERS: '사용자 정의 프로바이더는 최대 16개까지 가져올 수 있습니다.',
   DUPLICATE_CUSTOM_PROVIDER_ID: '중복된 사용자 정의 프로바이더 ID가 포함되어 있습니다.',
@@ -884,10 +902,13 @@ const IMPORT_ERROR_MESSAGES = Object.freeze({
   INVALID_PROVIDER_ID: '알 수 없거나 지원하지 않는 번역 프로바이더 ID입니다.',
 });
 
+const IMPORT_ERROR_MESSAGE_MAP = new Map(Object.entries(IMPORT_ERROR_MESSAGES));
+
 function formatImportErrorMessage(reasonOrRes, securityFacade = null) {
   const code = sanitizeUiErrorCode(reasonOrRes, 'ERR_SETTINGS_IMPORT_FAILED', securityFacade);
-  if (hasOwn(IMPORT_ERROR_MESSAGES, code)) {
-    return IMPORT_ERROR_MESSAGES[code];
+  const mapped = IMPORT_ERROR_MESSAGE_MAP.get(code);
+  if (mapped) {
+    return mapped;
   }
   return `설정 가져오기 실패 (${code})`;
 }
@@ -919,6 +940,8 @@ const UI_INPUT_AND_PROBE_ERROR_MESSAGES = Object.freeze({
   ERR_NET_REQUEST_FAILED: '네트워크 요청에 실패했습니다 (ERR_NET_REQUEST_FAILED)',
 });
 
+const UI_INPUT_AND_PROBE_ERROR_MESSAGE_MAP = new Map(Object.entries(UI_INPUT_AND_PROBE_ERROR_MESSAGES));
+
 /**
  * Formats UI input validation or network probe errors using a strict Korean Allowlist + Fail-Closed code (Zero-Raw-Echo).
  *
@@ -929,8 +952,8 @@ const UI_INPUT_AND_PROBE_ERROR_MESSAGES = Object.freeze({
  */
 function formatUiInputOrProbeError(err, securityFacade = null, { fallbackCode = 'ERR_UNKNOWN', prefix = '' } = {}) {
   const code = sanitizeUiErrorCode(err, fallbackCode, securityFacade);
-  if (hasOwn(UI_INPUT_AND_PROBE_ERROR_MESSAGES, code)) {
-    const mapped = UI_INPUT_AND_PROBE_ERROR_MESSAGES[code];
+  const mapped = UI_INPUT_AND_PROBE_ERROR_MESSAGE_MAP.get(code);
+  if (mapped) {
     return prefix ? `${prefix}: ${mapped}` : mapped;
   }
   return prefix ? `${prefix} (${code})` : `설정 오류 (${code})`;
@@ -1119,14 +1142,14 @@ function summarizePluginUpdateInfo(info, fallbackVersion, securityFacade = null)
   if (info && info.pendingTrustApproval) {
     return {
       text: `플러그인 ${latestVer ? `v${latestVer}` : verTag} · Extenra 설정 화면에서 신뢰 승인 필요`,
-      kind: 'warn',
+      kind: UI_FEEDBACK_KIND.WARN,
       showApply: false,
     };
   }
   if (info && info.updateAvailable && latestVer) {
     return {
       text: `새 버전 v${latestVer} 사용 가능 (현재 ${verTag || '설치됨'})`,
-      kind: 'info',
+      kind: UI_FEEDBACK_KIND.INFO,
       showApply: true,
     };
   }
@@ -1135,20 +1158,20 @@ function summarizePluginUpdateInfo(info, fallbackVersion, securityFacade = null)
   if (info && (info.requiresHostApproval || (infoCode && HOST_APPROVAL_UPDATE_REASONS.has(infoCode)))) {
     return {
       text: formatUpdateErrorMessage(infoCode || 'ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL', securityFacade),
-      kind: 'warn',
+      kind: UI_FEEDBACK_KIND.WARN,
       showApply: false,
     };
   }
   if (info && info.ok === false && infoCode) {
     return {
       text: formatUpdateErrorMessage(info, securityFacade),
-      kind: 'err',
+      kind: UI_FEEDBACK_KIND.ERR,
       showApply: false,
     };
   }
   return {
     text: verTag ? `플러그인 ${verTag} · 최신 버전` : '최신 버전',
-    kind: 'ok',
+    kind: UI_FEEDBACK_KIND.OK,
     showApply: false,
   };
 }
@@ -1293,7 +1316,7 @@ function wireUpdatesBar({
         const navCode = sanitizeUiErrorCode(res, 'ERR_OPEN_EXTERNAL_FAILED', securityFacade);
         uiFeedback.showToast({
           message: `릴리즈 페이지를 열지 못했습니다 (${navCode})`,
-          variant: 'error',
+          variant: UI_TOAST_VARIANT.ERROR,
         });
       }
     } finally {
@@ -1307,7 +1330,7 @@ function wireUpdatesBar({
     checkBtn.disabled = true;
     applyBtn.disabled = true;
     statusEl.textContent = '업데이트를 확인하는 중...';
-    statusEl.setAttribute('data-kind', 'info');
+    statusEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
     try {
       const res = await updatesFacade.check();
       applyStatus(res);
@@ -1318,7 +1341,7 @@ function wireUpdatesBar({
           errCode === 'ERR_UNKNOWN' ? 'ERR_UPDATE_CHECK_FAILED' : errCode,
           securityFacade
         );
-        statusEl.setAttribute('data-kind', 'err');
+        statusEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
       }
     } finally {
       busy = false;
@@ -1333,7 +1356,7 @@ function wireUpdatesBar({
     checkBtn.disabled = true;
     applyBtn.disabled = true;
     statusEl.textContent = '업데이트를 검증·적용하는 중...';
-    statusEl.setAttribute('data-kind', 'info');
+    statusEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
     try {
       const res = await updatesFacade.requestUpdate();
       if (isCardClosed()) return;
@@ -1347,22 +1370,22 @@ function wireUpdatesBar({
         applyBtn.hidden = true;
         if (res.requiresTrustApproval) {
           statusEl.textContent = `${nextVer ? `${nextVer} ` : ''}설치 완료 · Extenra 설정 화면에서 신뢰 승인 후 적용됩니다.`;
-          statusEl.setAttribute('data-kind', 'warn');
+          statusEl.setAttribute('data-kind', UI_FEEDBACK_KIND.WARN);
         } else {
           statusEl.textContent = `${nextVer ? `${nextVer} ` : ''}업데이트 적용 완료`;
-          statusEl.setAttribute('data-kind', 'ok');
+          statusEl.setAttribute('data-kind', UI_FEEDBACK_KIND.OK);
         }
       } else {
         const needsHostApproval = Boolean(res.requiresHostApproval) || HOST_APPROVAL_UPDATE_REASONS.has(updateCode);
         statusEl.textContent = formatUpdateErrorMessage(res, securityFacade);
         if (updateCode === 'ERR_ALREADY_UP_TO_DATE') {
-          statusEl.setAttribute('data-kind', 'ok');
+          statusEl.setAttribute('data-kind', UI_FEEDBACK_KIND.OK);
           applyBtn.hidden = true;
         } else if (needsHostApproval) {
-          statusEl.setAttribute('data-kind', 'warn');
+          statusEl.setAttribute('data-kind', UI_FEEDBACK_KIND.WARN);
           applyBtn.hidden = true;
         } else {
-          statusEl.setAttribute('data-kind', 'err');
+          statusEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
         }
       }
     } catch (err) {
@@ -1372,7 +1395,7 @@ function wireUpdatesBar({
           errCode === 'ERR_UNKNOWN' ? 'ERR_PLUGIN_UPDATE_FAILED' : errCode,
           securityFacade
         );
-        statusEl.setAttribute('data-kind', 'err');
+        statusEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
       }
     } finally {
       busy = false;
@@ -1750,12 +1773,12 @@ function createQuickSettingsUi({
       const res = await translator.saveSettings(patch);
       if (!res || res.ok !== true) {
         const errMsg = formatErrorMessage(res, securityFacade);
-        uiFeedback.showToast({ message: errMsg, variant: 'error' });
+        uiFeedback.showToast({ message: errMsg, variant: UI_TOAST_VARIANT.ERROR });
         openModal({ initialError: errMsg });
       } else {
         uiFeedback.showToast({
           message: nextProvider === BUILTIN_PROVIDER_ID.LOCAL_LLM ? '번역 엔진 전환: 로컬 LLM' : '번역 엔진 전환: 구글 번역',
-          variant: 'info',
+          variant: UI_TOAST_VARIANT.INFO,
           durationMs: 2200,
         });
       }
@@ -2115,8 +2138,8 @@ function createQuickSettingsUi({
       if (!res || res.ok !== true) {
         const dialogCode = sanitizeUiErrorCode(res, 'ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE', securityFacade);
         const msg = `호스트 브리지 창을 열지 못했습니다 (${dialogCode})`;
-        setFeedback(msg, 'err');
-        uiFeedback.showToast({ message: msg, variant: 'error' });
+        setFeedback(msg, UI_FEEDBACK_KIND.ERR);
+        uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.ERROR });
       }
     });
 
@@ -2355,7 +2378,7 @@ function createQuickSettingsUi({
 
     body.appendChild(llmBox);
 
-    // External Cloud API Config Box (Extenra v5.0.0 ctx.secrets + net.fetch secretHeaders)
+    // External Cloud API Config Box (Extenra v6.0.0+ ctx.secrets + net.fetch secretHeaders)
     cloudBox.className = 'ko-qs-cloud-box';
     cloudBox.setAttribute('data-testid', 'ko-qs-cloud-section');
     const cloudCfg = { ...DEFAULT_CLOUD_API_CONFIG, ...(cfg.cloudApiConfig || {}) };
@@ -2588,7 +2611,7 @@ function createQuickSettingsUi({
     const apiKeyStatusPill = targetDoc.createElement('span');
     apiKeyStatusPill.className = 'ko-qs-secret-pill';
     apiKeyStatusPill.setAttribute('data-testid', 'ko-qs-cloud-key-status');
-    apiKeyStatusPill.textContent = secretsFacade.available ? '확인 중...' : 'Extenra v5.0.0+ 필요';
+    apiKeyStatusPill.textContent = secretsFacade.available ? '확인 중...' : 'Extenra v6.0.0+ 필요';
     apiKeyMeta.appendChild(apiKeyLbl);
     apiKeyMeta.appendChild(apiKeyStatusPill);
 
@@ -2623,7 +2646,7 @@ function createQuickSettingsUi({
     cloudTestResultEl.setAttribute('data-testid', 'ko-qs-cloud-test-result');
     cloudTestResultEl.textContent = secretsFacade.available
       ? 'API 키는 호스트 암호화 금고에 저장되며 번역 요청 시 호스트가 헤더를 주입합니다.'
-      : '외부 API 키 저장을 위해 Extenra v5.0.0 이상 호스트가 필요합니다.';
+      : '외부 API 키 저장을 위해 Extenra v6.0.0 이상 호스트가 필요합니다.';
     const cloudTestBtn = targetDoc.createElement('button');
     cloudTestBtn.type = 'button';
     cloudTestBtn.className = 'ko-qs-btn';
@@ -2640,6 +2663,7 @@ function createQuickSettingsUi({
       if (mode === SECRETS_PERSISTENCE_MODE.OS_ENCRYPTED) return 'OS 암호화';
       if (mode === SECRETS_PERSISTENCE_MODE.REMOTE_BRIDGE) return 'Remote Bridge';
       if (mode === SECRETS_PERSISTENCE_MODE.SESSION_MEMORY) return '세션 메모리';
+      if (mode === SECRETS_PERSISTENCE_MODE.UNAVAILABLE) return '사용 불가';
       return '미지원';
     }
 
@@ -2647,15 +2671,15 @@ function createQuickSettingsUi({
       const seq = ++modelFetchSeq;
       if (!secretsFacade.available) {
         if (!silent) {
-          cloudTestResultEl.textContent = 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.';
-          cloudTestResultEl.setAttribute('data-kind', 'err');
+          cloudTestResultEl.textContent = 'Extenra v6.0.0 이상 호스트의 시크릿 저장소가 필요합니다.';
+          cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
         }
         return false;
       }
       if (!effectiveFetch) {
         if (!silent) {
           cloudTestResultEl.textContent = 'fetch API를 사용할 수 없습니다.';
-          cloudTestResultEl.setAttribute('data-kind', 'err');
+          cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
         }
         return false;
       }
@@ -2667,7 +2691,7 @@ function createQuickSettingsUi({
         if (seq !== modelFetchSeq) return false;
         if (!secretSave.ok) {
           cloudTestResultEl.textContent = formatErrorMessage(secretSave, securityFacade);
-          cloudTestResultEl.setAttribute('data-kind', 'err');
+          cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
           return false;
         }
       }
@@ -2676,7 +2700,7 @@ function createQuickSettingsUi({
       if (!hasKey) {
         if (!silent) {
           cloudTestResultEl.textContent = 'API 키를 입력한 뒤 [불러오기]를 눌러 주세요.';
-          cloudTestResultEl.setAttribute('data-kind', 'err');
+          cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
         }
         return false;
       }
@@ -2685,7 +2709,7 @@ function createQuickSettingsUi({
       if (!silent) {
         cloudModelRefreshBtn.textContent = '불러오는 중...';
         cloudTestResultEl.textContent = 'API 제공자에서 모델 목록을 불러오는 중...';
-        cloudTestResultEl.setAttribute('data-kind', 'info');
+        cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
       }
       const reqCtrl = createLinkedAbortController(10000);
       try {
@@ -2706,13 +2730,13 @@ function createQuickSettingsUi({
           populateCloudModelSelect(res.models, cloudModelInput.value, { preserveCustomMode: preserveCustom });
           if (!silent) {
             cloudTestResultEl.textContent = `모델 목록 ${res.models.length}개를 불러왔습니다.`;
-            cloudTestResultEl.setAttribute('data-kind', 'ok');
+            cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.OK);
           }
           return true;
         }
         if (!silent) {
           cloudTestResultEl.textContent = formatCloudResultFailure('모델 목록 불러오기 실패', res, securityFacade);
-          cloudTestResultEl.setAttribute('data-kind', 'err');
+          cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
         }
         return false;
       } finally {
@@ -2730,7 +2754,7 @@ function createQuickSettingsUi({
     async function refreshCloudKeyStatus({ autoLoadModels = true } = {}) {
       const seq = ++keyStatusSeq;
       if (!secretsFacade.available) {
-        apiKeyStatusPill.textContent = 'Extenra v5.0.0+ 필요';
+        apiKeyStatusPill.textContent = 'Extenra v6.0.0+ 필요';
         apiKeyStatusPill.setAttribute('data-state', UI_DATA_STATE.WARN);
         apiKeyDelBtn.disabled = true;
         return false;
@@ -2798,7 +2822,7 @@ function createQuickSettingsUi({
         populateCloudModelSelect([], activePresetId === savedPresetId ? savedPresetModel : '');
         apiKeyInput.value = '';
         cloudTestResultEl.textContent = '저장된 API 키를 삭제했습니다.';
-        cloudTestResultEl.setAttribute('data-kind', 'info');
+        cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
       } finally {
         await refreshCloudKeyStatus({ autoLoadModels: false });
       }
@@ -3092,10 +3116,10 @@ function createQuickSettingsUi({
               );
               return;
             }
-            setFeedback('API 키를 안전하게 저장하는 중...', 'info');
+            setFeedback('API 키를 안전하게 저장하는 중...', UI_FEEDBACK_KIND.INFO);
             const secretRes = await persistPendingCloudSecretIfEntered();
             if (!secretRes.ok) {
-              setFeedback(formatErrorMessage(secretRes, securityFacade), 'err');
+              setFeedback(formatErrorMessage(secretRes, securityFacade), UI_FEEDBACK_KIND.ERR);
               return;
             }
           }
@@ -3112,17 +3136,17 @@ function createQuickSettingsUi({
           };
         }
 
-        setFeedback('설정을 저장하는 중...', 'info');
+        setFeedback('설정을 저장하는 중...', UI_FEEDBACK_KIND.INFO);
         const res = await translator.saveSettings(patch);
         if (!res || res.ok !== true) {
-          setFeedback(formatErrorMessage(res, securityFacade), 'err');
+          setFeedback(formatErrorMessage(res, securityFacade), UI_FEEDBACK_KIND.ERR);
           return;
         }
         banner.hidden = true;
-        setFeedback('저장 및 적용 완료', 'ok');
+        setFeedback('저장 및 적용 완료', UI_FEEDBACK_KIND.OK);
         uiFeedback.showToast({
           message: resetToDefaults ? '설정을 안전한 기본값으로 복구했습니다.' : '한국어 번역 설정을 저장했습니다.',
-          variant: 'success',
+          variant: UI_TOAST_VARIANT.SUCCESS,
           durationMs: 2400,
         });
         if (!cardClosed) onClose();
@@ -3135,7 +3159,7 @@ function createQuickSettingsUi({
     async function handleTestConnection() {
       if (!effectiveFetch) {
         testResultEl.textContent = 'fetch API를 사용할 수 없습니다.';
-        testResultEl.setAttribute('data-kind', 'err');
+        testResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
         return;
       }
       let nextLlm;
@@ -3145,12 +3169,12 @@ function createQuickSettingsUi({
         testResultEl.textContent = formatUiInputOrProbeError(err, securityFacade, {
           fallbackCode: 'ERR_INVALID_LLM_CONFIG',
         });
-        testResultEl.setAttribute('data-kind', 'err');
+        testResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
         return;
       }
       testBtn.disabled = true;
       testResultEl.textContent = '연결 확인 중...';
-      testResultEl.setAttribute('data-kind', 'info');
+      testResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
       const reqCtrl = createLinkedAbortController(5000);
       try {
         const probeUrl = buildProbeUrl(nextLlm.baseUrl, nextLlm.apiFormat);
@@ -3165,7 +3189,7 @@ function createQuickSettingsUi({
           testResultEl.textContent = validStatus
             ? `연결 실패 (HTTP ${validStatus})`
             : `연결 실패 (${sanitizeUiErrorCode(res, 'ERR_NET_REQUEST_FAILED', securityFacade)})`;
-          testResultEl.setAttribute('data-kind', 'err');
+          testResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
           return;
         }
         let modelCount = null;
@@ -3176,13 +3200,13 @@ function createQuickSettingsUi({
         } catch (_jsonErr) {}
         testResultEl.textContent =
           modelCount !== null ? `연결 성공 · 모델 ${modelCount}개 확인` : '연결 성공';
-        testResultEl.setAttribute('data-kind', 'ok');
+        testResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.OK);
       } catch (err) {
         testResultEl.textContent = formatUiInputOrProbeError(err, securityFacade, {
           fallbackCode: 'ERR_NET_REQUEST_FAILED',
           prefix: '연결 실패',
         });
-        testResultEl.setAttribute('data-kind', 'err');
+        testResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
       } finally {
         reqCtrl.cleanup();
         testBtn.disabled = false;
@@ -3191,13 +3215,13 @@ function createQuickSettingsUi({
 
     async function handleTestCloudConnection() {
       if (!secretsFacade.available) {
-        cloudTestResultEl.textContent = 'Extenra v5.0.0 이상 호스트의 시크릿 저장소가 필요합니다.';
-        cloudTestResultEl.setAttribute('data-kind', 'err');
+        cloudTestResultEl.textContent = 'Extenra v6.0.0 이상 호스트의 시크릿 저장소가 필요합니다.';
+        cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
         return;
       }
       if (!effectiveFetch) {
         cloudTestResultEl.textContent = 'fetch API를 사용할 수 없습니다.';
-        cloudTestResultEl.setAttribute('data-kind', 'err');
+        cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
         return;
       }
       let nextCloud;
@@ -3207,23 +3231,23 @@ function createQuickSettingsUi({
         cloudTestResultEl.textContent = formatUiInputOrProbeError(err, securityFacade, {
           fallbackCode: 'ERR_INVALID_CLOUD_CONFIG',
         });
-        cloudTestResultEl.setAttribute('data-kind', 'err');
+        cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
         return;
       }
       cloudTestBtn.disabled = true;
       cloudTestResultEl.textContent = 'API 연결 및 키 확인 중...';
-      cloudTestResultEl.setAttribute('data-kind', 'info');
+      cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
       try {
         const secretSave = await persistPendingCloudSecretIfEntered();
         if (!secretSave.ok) {
           cloudTestResultEl.textContent = formatErrorMessage(secretSave, securityFacade);
-          cloudTestResultEl.setAttribute('data-kind', 'err');
+          cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
           return;
         }
         const hasKey = await secretsFacade.has(getCloudSecretKeyForPreset(nextCloud.preset));
         if (!hasKey) {
           cloudTestResultEl.textContent = 'API 키가 등록되지 않았습니다. 키를 입력한 뒤 다시 테스트해 주세요.';
-          cloudTestResultEl.setAttribute('data-kind', 'err');
+          cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
           return;
         }
         const reqCtrl = createLinkedAbortController(10000);
@@ -3237,10 +3261,10 @@ function createQuickSettingsUi({
             cloudTestResultEl.textContent = probe.sample
               ? redactUiText(`연결 성공 · 응답: ${probe.sample}`)
               : '연결 성공';
-            cloudTestResultEl.setAttribute('data-kind', 'ok');
+            cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.OK);
           } else {
             cloudTestResultEl.textContent = formatCloudResultFailure('연결 실패', probe, securityFacade);
-            cloudTestResultEl.setAttribute('data-kind', 'err');
+            cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
           }
         } finally {
           reqCtrl.cleanup();
@@ -3263,13 +3287,13 @@ function createQuickSettingsUi({
         if (!res || res.ok !== true) {
           const exportCode = sanitizeUiErrorCode(res, 'ERR_FILE_EXPORT_FAILED', securityFacade);
           const msg = `설정 내보내기 실패 (${exportCode})`;
-          setFeedback(msg, 'err');
-          uiFeedback.showToast({ message: msg, variant: 'error' });
+          setFeedback(msg, UI_FEEDBACK_KIND.ERR);
+          uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.ERROR });
           return;
         }
         const okMsg = '설정을 JSON 파일로 내보냈습니다. (API 키 제외)';
-        setFeedback(okMsg, 'ok');
-        uiFeedback.showToast({ message: okMsg, variant: 'success', durationMs: 2600 });
+        setFeedback(okMsg, UI_FEEDBACK_KIND.OK);
+        uiFeedback.showToast({ message: okMsg, variant: UI_TOAST_VARIANT.SUCCESS, durationMs: 2600 });
       } finally {
         exportBtn.disabled = false;
       }
@@ -3286,13 +3310,13 @@ function createQuickSettingsUi({
         });
         if (disposed || cardClosed) return;
         if (imported && imported.cancelled === true) {
-          setFeedback('설정 가져오기를 취소했습니다.', 'info');
+          setFeedback('설정 가져오기를 취소했습니다.', UI_FEEDBACK_KIND.INFO);
           return;
         }
         if (!imported || imported.ok !== true || typeof imported.text !== 'string') {
           const msg = formatImportErrorMessage(imported, securityFacade);
-          setFeedback(msg, 'err');
-          uiFeedback.showToast({ message: msg, variant: 'error' });
+          setFeedback(msg, UI_FEEDBACK_KIND.ERR);
+          uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.ERROR });
           return;
         }
         let validated;
@@ -3300,8 +3324,8 @@ function createQuickSettingsUi({
           validated = parseAndValidateImportedSettingsJson(imported.text);
         } catch (err) {
           const msg = formatImportErrorMessage(err, securityFacade);
-          setFeedback(msg, 'err');
-          uiFeedback.showToast({ message: msg, variant: 'error' });
+          setFeedback(msg, UI_FEEDBACK_KIND.ERR);
+          uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.ERROR });
           return;
         }
         if (uiFeedback.hasConfirm) {
@@ -3319,12 +3343,12 @@ function createQuickSettingsUi({
           });
           if (disposed || cardClosed) return;
           if (!approved) {
-            setFeedback('설정 가져오기를 취소했습니다.', 'info');
+            setFeedback('설정 가져오기를 취소했습니다.', UI_FEEDBACK_KIND.INFO);
             return;
           }
         }
         if (saveInProgress) {
-          setFeedback('다른 설정 저장 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.', 'info');
+          setFeedback('다른 설정 저장 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.', UI_FEEDBACK_KIND.INFO);
           return;
         }
         saveInProgress = true;
@@ -3333,14 +3357,14 @@ function createQuickSettingsUi({
           const saveRes = await translator.saveSettings(validated);
           if (!saveRes || saveRes.ok !== true) {
             const msg = formatErrorMessage(saveRes, securityFacade);
-            setFeedback(msg, 'err');
-            uiFeedback.showToast({ message: msg, variant: 'error' });
+            setFeedback(msg, UI_FEEDBACK_KIND.ERR);
+            uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.ERROR });
             return;
           }
           banner.hidden = true;
           const okMsg = '가져온 설정을 적용했습니다.';
-          setFeedback(okMsg, 'ok');
-          uiFeedback.showToast({ message: okMsg, variant: 'success', durationMs: 2600 });
+          setFeedback(okMsg, UI_FEEDBACK_KIND.OK);
+          uiFeedback.showToast({ message: okMsg, variant: UI_TOAST_VARIANT.SUCCESS, durationMs: 2600 });
           if (!cardClosed) onClose();
         } finally {
           saveInProgress = false;
@@ -3361,13 +3385,13 @@ function createQuickSettingsUi({
           const approved = await uiFeedback.confirm({
             title: '손상된 설정 복구',
             message: '손상된 설정 파일을 안전한 기본값(구글 번역)으로 초기화할까요?',
-            variant: 'warning',
+            variant: UI_TOAST_VARIANT.WARNING,
             confirmLabel: '기본값으로 복구',
             cancelLabel: '취소',
           });
           if (disposed || cardClosed) return;
           if (!approved) {
-            setFeedback('설정 복구를 취소했습니다.', 'info');
+            setFeedback('설정 복구를 취소했습니다.', UI_FEEDBACK_KIND.INFO);
             return;
           }
         }
@@ -3382,8 +3406,8 @@ function createQuickSettingsUi({
     function runClearCacheNow() {
       translator.retranslateNow(true);
       const msg = '번역 캐시를 초기화했습니다.';
-      setFeedback(msg, 'ok');
-      uiFeedback.showToast({ message: msg, variant: 'info', durationMs: 2200 });
+      setFeedback(msg, UI_FEEDBACK_KIND.OK);
+      uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.INFO, durationMs: 2200 });
     }
 
     function handleClearCacheClick() {
@@ -3397,7 +3421,7 @@ function createQuickSettingsUi({
             uiFeedback.confirm({
               title: '번역 캐시 초기화',
               message: `저장된 번역 캐시 ${currentCacheSize}건을 모두 삭제하고 다시 번역할까요?`,
-              variant: 'warning',
+              variant: UI_TOAST_VARIANT.WARNING,
               confirmLabel: '초기화',
               cancelLabel: '취소',
             })
@@ -3405,7 +3429,7 @@ function createQuickSettingsUi({
           .then((approved) => {
             if (disposed || cardClosed) return;
             if (!approved) {
-              setFeedback('캐시 초기화를 취소했습니다.', 'info');
+              setFeedback('캐시 초기화를 취소했습니다.', UI_FEEDBACK_KIND.INFO);
               return;
             }
             runClearCacheNow();
@@ -3442,13 +3466,13 @@ function createQuickSettingsUi({
         if (!res || res.ok !== true) {
           const clipCode = sanitizeUiErrorCode(res, 'ERR_CLIPBOARD_WRITE_FAILED', securityFacade);
           const msg = `진단 복사 실패 (${clipCode})`;
-          setFeedback(msg, 'err');
-          uiFeedback.showToast({ message: msg, variant: 'error' });
+          setFeedback(msg, UI_FEEDBACK_KIND.ERR);
+          uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.ERROR });
           return;
         }
         const okMsg = '진단 정보를 클립보드에 복사했습니다.';
-        setFeedback(okMsg, 'ok');
-        uiFeedback.showToast({ message: okMsg, variant: 'success', durationMs: 2200 });
+        setFeedback(okMsg, UI_FEEDBACK_KIND.OK);
+        uiFeedback.showToast({ message: okMsg, variant: UI_TOAST_VARIANT.SUCCESS, durationMs: 2200 });
       } finally {
         copyDiagBtn.disabled = false;
       }
@@ -3465,7 +3489,7 @@ function createQuickSettingsUi({
     });
     retranslateBtn.addEventListener('click', () => {
       translator.retranslateNow(false);
-      setFeedback('현재 화면의 Thinking 블록을 다시 번역합니다.', 'ok');
+      setFeedback('현재 화면의 Thinking 블록을 다시 번역합니다.', UI_FEEDBACK_KIND.OK);
     });
     clearCacheBtn.addEventListener('click', () => {
       handleClearCacheClick();
@@ -3506,9 +3530,9 @@ function createQuickSettingsUi({
     void refreshCloudKeyStatus();
     updateModalLiveHeader(status);
     if (initialError) {
-      setFeedback(initialError, 'err');
+      setFeedback(initialError, UI_FEEDBACK_KIND.ERR);
     } else if (!cfg.canSaveSettings) {
-      setFeedback(formatErrorMessage('ERR_HOST_SAVE_UNSUPPORTED'), 'err');
+      setFeedback(formatErrorMessage('ERR_HOST_SAVE_UNSUPPORTED'), UI_FEEDBACK_KIND.ERR);
     }
 
     const activeEngineBtn = engineButtons.get(selectedProvider) || closeBtn || saveBtn;
@@ -3525,7 +3549,7 @@ function createQuickSettingsUi({
     if (disposed) return null;
     if (activePortal) {
       if (initialError && activeModalHandles && activeModalHandles.setFeedback) {
-        activeModalHandles.setFeedback(initialError, 'err');
+        activeModalHandles.setFeedback(initialError, UI_FEEDBACK_KIND.ERR);
       }
       return activePortal;
     }
@@ -3544,6 +3568,7 @@ function createQuickSettingsUi({
     if (useV3Overlay) {
       portal = v3Ctx.ui.openModal({
         title: '한국어 번역 설정',
+        getTitle: () => '한국어 번역 설정',
         placement: { zone: 'surface-center', width: 516 },
         onClose: onPortalClosed,
       });

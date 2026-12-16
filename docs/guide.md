@@ -15,7 +15,7 @@
 ## 레퍼런스 (정확한 기술 명세)
 - [CLI 레퍼런스](reference/cli.md) — `npm` 스크립트, `host/cli.js` 플래그, `scripts/build-userscript.js`·`scripts/pack-release.js` 옵션, JSON 출력 및 종료 코드.
 - [설정 레퍼런스](reference/configuration.md) — `ko_translator_settings.json` 스키마, 프로바이더 별칭, Cloud API·사용자 정의 프로바이더 제약 및 검증 오류 코드.
-- [매니페스트 레퍼런스](reference/manifest.md) — `addon-manifest.v3.json` 권한, UI 슬롯, 격리 설정 및 호스트 계약 검증 코드.
+- [매니페스트 레퍼런스](reference/manifest.md) — `addon-manifest.v4.json` 권한, 네이티브 모듈 번들, UI 슬롯, 격리 설정 및 호스트 계약 검증 코드.
 - [검증 테스트 매트릭스](TEST_CASES.md) — 단위·Extenra SDK 패리티·정책·Headless Chromium E2E 자동화 테스트 스위트.
 - [릴리즈 노트 아카이브](releases/README.md) — 버전별 한국어 릴리즈 노트 및 업그레이드 안내 모음.
 

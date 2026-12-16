@@ -22,6 +22,12 @@ const DEFAULT_SELECTORS = Object.freeze({
   origLabelAttr: '',
   sessionSwitchingAttr: 'data-ko-session-switching',
   addedNoAnimationsAttr: 'data-ko-added-no-animations',
+  markSessionSwitching(el) {
+    if (el && typeof el.setAttribute === 'function') el.setAttribute('data-ko-session-switching', '1');
+  },
+  markAddedNoAnimations(el) {
+    if (el && typeof el.setAttribute === 'function') el.setAttribute('data-ko-added-no-animations', '1');
+  },
   noAnimationsClass: 'ko-no-animations',
   appliedTextProp: '__koAppliedText',
   programmaticClickProp: '__koProgrammaticClick',
@@ -204,13 +210,21 @@ function createObserverScheduler({
         for (const v of targetViews) {
           if (!v) continue;
           if (typeof v.setAttribute === 'function' && v.getAttribute(sel.sessionSwitchingAttr) !== '1') {
-            v.setAttribute(sel.sessionSwitchingAttr, '1');
+            if (typeof sel.markSessionSwitching === 'function') {
+              sel.markSessionSwitching(v);
+            } else {
+              DEFAULT_SELECTORS.markSessionSwitching(v);
+            }
           }
           if (v.classList && typeof v.classList.contains === 'function' && typeof v.classList.add === 'function') {
             if (!v.classList.contains(sel.noAnimationsClass)) {
               v.classList.add(sel.noAnimationsClass);
               if (typeof v.setAttribute === 'function') {
-                v.setAttribute(sel.addedNoAnimationsAttr, '1');
+                if (typeof sel.markAddedNoAnimations === 'function') {
+                  sel.markAddedNoAnimations(v);
+                } else {
+                  DEFAULT_SELECTORS.markAddedNoAnimations(v);
+                }
               }
             }
           }

@@ -1,6 +1,6 @@
 'use strict';
 
-const { hasOwn } = require('../../core/enums');
+const { CSS_DISPLAY, hasOwn } = require('../../core/enums');
 
 /**
  * Pure DOM Trigger Controller for Antigravity Thinking & Tool Collapsible Buttons.
@@ -168,7 +168,7 @@ function createAntigravityTriggerController({
       existingKoSpan.__lastRawText === rawText &&
       existingKoSpan.className === expectedKoClass &&
       origSpan.getAttribute('data-agy-orig-label') === '1' &&
-      (!origSpan.style || origSpan.style.display === 'none')
+      (!origSpan.style || origSpan.style.display === CSS_DISPLAY.NONE)
     ) {
       return;
     }
@@ -180,8 +180,8 @@ function createAntigravityTriggerController({
     if (origSpan.getAttribute('data-agy-orig-label') !== '1') {
       origSpan.setAttribute('data-agy-orig-label', '1');
     }
-    if (origSpan.style && origSpan.style.display !== 'none') {
-      origSpan.style.display = 'none';
+    if (origSpan.style && origSpan.style.display !== CSS_DISPLAY.NONE) {
+      origSpan.style.display = CSS_DISPLAY.NONE;
     }
 
     let koSpan = existingKoSpan;

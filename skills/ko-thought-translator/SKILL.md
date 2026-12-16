@@ -1,14 +1,14 @@
 ---
 name: ko-thought-translator
-description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v5.0.0+, AddonManifest.v3) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
+description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v6.0.0+, AddonManifest.v4) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
 ---
 
-# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v5.0.2 · AddonManifest.v3)
+# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v6.0.0 · AddonManifest.v4)
 
 ## 역할 및 안전 경계
 
-- **단일 책임**: Antigravity 데스크톱 네이티브 앱(`antigravity-desktop`) 및 원격 웹(`antigravity-remote-web`, Extenra `>= 5.0.0`, Node.js `>= 24.0.0`)의 영문 `Thinking` 블록과 고정 UI 텍스트를 순수 읽기 전용 DOM 오버레이로 한국어 표시합니다.
-- **호스트 불간섭**: `mainHook`과 `app.asar` 직접 패치, Sidecar `AUX_PANE`, `hooks.json`이 전혀 없는 순수 렌더러 전용(`capabilities: ["renderer"]`) 플러그인입니다. `lsClient`, Protobuf, `React Fiber`, `Angular`, `Worker`, `AudioWorklet`, `iframe`에 개입하지 않으며, 호스트 `app_storage.json`이나 `config.json`을 수정하지 않습니다.
+- **단일 책임**: Antigravity 데스크톱 네이티브 앱(`antigravity-desktop`) 및 원격 웹(`antigravity-remote-web`, Extenra `>= 6.0.0`, Node.js `>= 24.0.0`)의 영문 `Thinking` 블록과 고정 UI 텍스트를 순수 읽기 전용 DOM 오버레이로 한국어 표시합니다.
+- **네이티브 모듈 번들 · 호스트 불간섭**: `esbuild`와 단일 `dist/renderer.js` 없이 `src/` 네이티브 다중 파일 CJS 번들(`entry.rendererBundle`, `setup(ctx)`)과 런타임 의존성 0개 구조로 동작합니다. `mainHook`과 `app.asar` 직접 패치, Sidecar `AUX_PANE`, `hooks.json`이 전혀 없는 순수 렌더러 전용(`capabilities: ["renderer"]`) 플러그인이며, `lsClient`, Protobuf, `React Fiber`, `Angular`, `Worker`, `AudioWorklet`, `iframe`에 개입하지 않고 호스트 `app_storage.json`이나 `config.json`을 수정하지 않습니다.
 - **신뢰 경계 및 `ctx.secrets` / `settingsBridge`**:
   - Extenra `AddonContextV3`의 `settingsBridge` / `ctx.storage`를 통해 데스크톱은 `~/.gemini/antigravity/ko_translator_settings.json`, 원격 웹은 호스트 브리지/스토리지에 설정을 저장·구독합니다.
   - 외부 API 키는 `permissions.secrets: { maxKeys: 8, maxBytes: 16384, allowRead: false }` 계약으로 Extenra 호스트 시크릿 저장소(Desktop OS 암호화 / Remote Bridge / 단독 실행 시 세션 메모리)에만 격리 보관되고 `net.fetch({ secretHeaders })`로 주입됩니다. `ko_translator_settings.json`과 `localStorage`에는 평문 API 키를 절대 저장하지 않습니다.
@@ -29,9 +29,9 @@ description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenr
 ## 설치 및 명시적 CLI 명령
 
 - 실제 파일 설치 경로(심볼릭 링크 금지): `~/.gemini/config/plugins/ko-thought-translator/`
-- 호스트·런타임 요구 버전: **Node.js `>= 24.0.0`**, **Extenra `>= 5.0.0`** (순수 `AddonManifest.v3` / `AddonContextV3` 전용, `settingsBridge.rejectSecrets` 기본 거부 정렬, 구조화 오류 진단 `ctx.security.sanitizeError`, 신뢰 업데이트 `manifest.update` + `ctx.updates` 연동, `trusted` 플러그인 업데이트는 Extenra 설정 화면의 명시적 호스트 승인 후 적용)
-- Extenra 매니페스트 등록 및 SHA-256 신뢰 승인(최초 설치·수동 업데이트 후 1회, 데스크톱 `v5.0.0+`에서는 빠른 설정 모달에서 최신 버전 확인 후 Extenra 설정 화면에서 직접 업데이트 승인·적용):
-  - `addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manifest.v3.json`
+- 호스트·런타임 요구 버전: **Node.js `>= 24.0.0`**, **Extenra `>= 6.0.0`** (`AddonManifest.v4` / `AddonContextV3` 전용, `integrity.rendererBundleSha256` 머클 무결성 검증, `trust-policy.json` v2 승인, `settingsBridge.rejectSecrets` 기본 거부 정렬, 구조화 오류 진단 `ctx.security.sanitizeError`, 신뢰 업데이트 `manifest.update` + `ctx.updates` 연동)
+- Extenra 매니페스트 등록 및 머클 SHA-256 신뢰 승인(최초 설치·수동 업데이트 후 1회, 데스크톱 `v6.0.0+`에서는 빠른 설정 모달에서 최신 버전 확인 후 Extenra 설정 화면에서 직접 업데이트 승인·적용):
+  - `addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manifest.v4.json`
   - `addon-host trust approve ko-thought-translator`
 - 플러그인 CLI 명령:
   - 상태 확인 (읽기 전용): `node ./scripts/ensure_ko_thought_patch.js --status`

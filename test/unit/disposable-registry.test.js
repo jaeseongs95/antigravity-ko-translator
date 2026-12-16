@@ -4,113 +4,39 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createDisposableRegistry } = require('../../src/core/disposable-registry');
 
-test('DisposableRegistry: registerPropertyValue & registerDescriptorOverride distinguish hadOwn === false vs true', () => {
-  const proto = { inheritedProp: 'from-proto', protoAccessor: 'proto-acc' };
-  const obj = Object.create(proto);
-  Object.defineProperty(obj, 'existingOwn', {
-    value: 'orig-own',
-    writable: false,
-    enumerable: true,
-    configurable: true,
-  });
-
+test('DisposableRegistry: LIFO register/registerCleanup, timers, intervals, and error isolation', () => {
   const reg = createDisposableRegistry();
-  reg.registerPropertyValue(obj, 'inheritedProp', 'shadowed-own');
-  reg.registerPropertyValue(obj, 'existingOwn', 'temp-own');
-  reg.registerDescriptorOverride(obj, 'protoAccessor', {
-    get() {
-      return 'override-acc';
-    },
-    enumerable: false,
+  const order = [];
+  const clearedIntervals = [];
+  const clearedTimeouts = [];
+
+  reg.register((full) => order.push(`first:${full}`));
+  reg.register(null);
+  reg.registerCleanup(() => {
+    order.push('throwing');
+    throw new Error('boom');
+  });
+  reg.registerInterval(101, (id) => clearedIntervals.push(id));
+  reg.registerInterval(null);
+  reg.registerTimeout(202, (id) => clearedTimeouts.push(id));
+  reg.registerTimeout(undefined);
+  reg.registerInterval(303, () => {
+    throw new Error('clearInterval boom');
+  });
+  reg.registerTimeout(404, () => {
+    throw new Error('clearTimeout boom');
   });
 
-  assert.equal(Object.prototype.hasOwnProperty.call(obj, 'inheritedProp'), true);
-  assert.equal(obj.inheritedProp, 'shadowed-own');
-  assert.equal(obj.existingOwn, 'temp-own');
-  assert.equal(obj.protoAccessor, 'override-acc');
-
+  assert.equal(reg.size, 6);
   reg.disposeAll(true);
-
-  assert.equal(Object.prototype.hasOwnProperty.call(obj, 'inheritedProp'), false);
-  assert.equal(obj.inheritedProp, 'from-proto');
-  assert.equal(Object.prototype.hasOwnProperty.call(obj, 'protoAccessor'), false);
-  assert.equal(obj.protoAccessor, 'proto-acc');
-
-  const restoredDesc = Object.getOwnPropertyDescriptor(obj, 'existingOwn');
-  assert.equal(restoredDesc.value, 'orig-own');
-  assert.equal(restoredDesc.writable, false);
-  assert.equal(restoredDesc.enumerable, true);
+  assert.equal(reg.size, 0);
+  assert.deepEqual(clearedTimeouts, [202]);
+  assert.deepEqual(clearedIntervals, [101]);
+  assert.deepEqual(order, ['throwing', 'first:true']);
 });
 
-test('DisposableRegistry: registerConstructorHook Proxy deactivates cleanly even when wrapped by an outer peer', () => {
-  const calls = [];
-  class NativeWorker {
-    constructor(url, opts) {
-      this.url = url;
-      this.opts = opts;
-    }
-  }
-  const win = { Worker: NativeWorker };
+test('DisposableRegistry: registerEvent detaches cleanly once and handles invalid/throwing targets', () => {
   const reg = createDisposableRegistry();
-
-  reg.registerConstructorHook(win, 'Worker', (OrigCtor) => ({
-    construct(Target, args, newTarget) {
-      calls.push(['ko-hook', args[0]]);
-      return Reflect.construct(Target, [`rewritten:${args[0]}`, args[1]], newTarget);
-    },
-  }));
-
-  const first = new win.Worker('/a.js');
-  assert.equal(first.url, 'rewritten:/a.js');
-  assert.equal(first instanceof NativeWorker, true);
-
-  // External peer subsequently wraps `win.Worker`
-  const InnerProxy = win.Worker;
-  win.Worker = function PeerOuterWorker(url, opts) {
-    calls.push(['peer-outer', url]);
-    return new InnerProxy(url, opts);
-  };
-
-  const second = new win.Worker('/b.js');
-  assert.equal(second.url, 'rewritten:/b.js');
-
-  // Dispose our registry: PeerOuterWorker MUST NOT be clobbered, AND our inner proxy MUST pass through!
-  reg.disposeAll(false);
-  assert.notEqual(win.Worker, NativeWorker, 'Outer peer wrapper must be preserved');
-
-  calls.length = 0;
-  const third = new win.Worker('/c.js');
-  assert.equal(third.url, '/c.js', 'Deactivated inner proxy must pass through untouched');
-  assert.deepEqual(calls, [['peer-outer', '/c.js']]);
-});
-
-test('DisposableRegistry: registerMethodHook, registerAccessorHook, registerEvent, and fullRestore global keys', () => {
-  const reg = createDisposableRegistry();
-  let val = 'init';
-  const proto = {};
-  Object.defineProperty(proto, 'src', {
-    configurable: true,
-    enumerable: true,
-    get() {
-      return val;
-    },
-    set(v) {
-      val = v;
-    },
-  });
-  const el = Object.create(proto);
-  el.ping = (x) => `orig:${x}`;
-
-  reg.registerAccessorHook(proto, 'src', {
-    get(readOrig) {
-      return `get(${readOrig()})`;
-    },
-    set(nextVal, writeOrig) {
-      writeOrig(`set(${nextVal})`);
-    },
-  });
-  reg.registerMethodHook(el, 'ping', (prev) => (x) => `wrapped:${prev(x)}`);
-
   const eventLog = [];
   const activeListeners = [];
   const removedCalls = [];
@@ -130,36 +56,54 @@ test('DisposableRegistry: registerMethodHook, registerAccessorHook, registerEven
       }
     },
   };
+
+  // Invalid inputs return inert no-op disposer
+  const noop1 = reg.registerEvent(null, 'click', () => {});
+  const noop2 = reg.registerEvent(evtTarget, 'click', 'not-a-fn');
+  noop1();
+  noop2();
+
   const onClick = (payload) => eventLog.push(payload);
-  reg.registerEvent(evtTarget, 'click', onClick, evtOpts);
-
-  const scope = { __agyMarker: 'v2.0.0' };
-  reg.registerGlobalKey(scope, '__agyMarker');
-
-  el.src = 'hello';
-  assert.equal(val, 'set(hello)');
-  assert.equal(el.src, 'get(set(hello))');
-  assert.equal(el.ping('1'), 'wrapped:orig:1');
+  const off = reg.registerEvent(evtTarget, 'click', onClick, evtOpts);
   assert.equal(activeListeners.length, 1);
   evtTarget.dispatch('click', 'before-dispose');
   assert.deepEqual(eventLog, ['before-dispose']);
 
-  // Hot-reload dispose (fullRestore = false) unregisters event listeners and restores hooks while preserving global keys
-  reg.disposeAll(false);
+  // Calling off() explicitly is idempotent and prevents duplicate removeEventListener on disposeAll
+  off();
+  off();
   assert.equal(removedCalls.length, 1);
-  assert.equal(removedCalls[0].type, 'click');
-  assert.equal(removedCalls[0].fn, onClick);
-  assert.equal(removedCalls[0].opts, evtOpts);
   assert.equal(activeListeners.length, 0);
-  evtTarget.dispatch('click', 'after-dispose');
-  assert.deepEqual(eventLog, ['before-dispose'], 'disposed event listener must NOT fire after disposeAll');
-  assert.equal(scope.__agyMarker, 'v2.0.0');
-  assert.equal(el.ping('2'), 'orig:2');
-  el.src = 'plain';
-  assert.equal(el.src, 'plain');
 
-  const reg2 = createDisposableRegistry();
-  reg2.registerGlobalKey(scope, '__agyMarker');
-  reg2.disposeAll(true);
-  assert.equal(Object.prototype.hasOwnProperty.call(scope, '__agyMarker'), false);
+  // Register a second listener and verify disposeAll removes it
+  const onKey = (payload) => eventLog.push(`key:${payload}`);
+  reg.registerEvent(evtTarget, 'keydown', onKey, false);
+  const throwingTarget = {
+    addEventListener() {},
+    removeEventListener() {
+      throw new Error('detach failed');
+    },
+  };
+  reg.registerEvent(throwingTarget, 'blur', () => {});
+
+  reg.disposeAll(false);
+  assert.equal(removedCalls.length, 2);
+  assert.equal(removedCalls[1].type, 'keydown');
+  assert.equal(removedCalls[1].fn, onKey);
+  evtTarget.dispatch('keydown', 'after-dispose');
+  assert.deepEqual(eventLog, ['before-dispose']);
+});
+
+test('DisposableRegistry (v6.0.0 AST hygiene): legacy prototype/descriptor monkey-patching hooks are completely removed', () => {
+  const reg = createDisposableRegistry();
+  for (const legacyMethod of [
+    'registerPropertyValue',
+    'registerDescriptorOverride',
+    'registerMethodHook',
+    'registerAccessorHook',
+    'registerConstructorHook',
+    'registerGlobalKey',
+  ]) {
+    assert.equal(reg[legacyMethod], undefined, `${legacyMethod} must remain removed in v6.0.0`);
+  }
 });

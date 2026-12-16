@@ -325,7 +325,7 @@ test('src/index.js: mountIfBrowser standalone hot-reload dispose, initial settin
   }
 });
 
-test('src/index.js: module load auto-mounts when global window and document exist (standalone and addonHost)', () => {
+test('src/index.js: module load has zero top-level side effects and exports setup(ctx) / activate(ctx) for Extenra v6.0.0', () => {
   const indexPath = require.resolve('../../src/index');
   const origCacheEntry = require.cache[indexPath];
   const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window');
@@ -338,25 +338,39 @@ test('src/index.js: module load auto-mounts when global window and document exis
   const win1 = new Window({ url: 'http://127.0.0.1:4242/' });
   const win2 = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
-    // Standalone auto-mount on require
+    // Pure CJS module load must NOT auto-mount on require()
     globalThis.window = win1;
     globalThis.document = win1.document;
     delete globalThis.addonHost;
     delete require.cache[indexPath];
-    require(indexPath);
-    assert.ok(win1.__agyKoTranslator);
-    win1.__agyKoTranslator.dispose();
+    const mod1 = require(indexPath);
+    assert.equal(win1.__agyKoTranslator, undefined, 'v6.0.0 CJS entry must not auto-mount on require()');
+    assert.equal(typeof mod1.setup, 'function');
+    assert.equal(mod1.activate, mod1.setup);
+    const standaloneInst = mod1.mountIfBrowser(win1, null);
+    assert.ok(standaloneInst);
+    assert.equal(win1.__agyKoTranslator, standaloneInst);
+    standaloneInst.dispose();
 
-    // Host-managed auto-mount when global addonHost exists
+    // Extenra v6.0.0 host lifecycle mounts via setup(ctx) with zero leaked window globals
     const v3 = createPureV3Context();
     globalThis.window = win2;
     globalThis.document = win2.document;
-    globalThis.addonHost = v3.ctx;
-    delete require.cache[indexPath];
-    require(indexPath);
+    delete globalThis.addonHost;
+    const hostInst = mod1.setup(v3.ctx);
+    assert.ok(hostInst);
     assert.equal(win2.__agyKoTranslator, undefined);
     assert.ok(v3.disposeCallbacks.length >= 1);
     v3.triggerDispose();
+
+    // Headless Node.js setup(ctx) without global window/document falls back cleanly using ctx DOM or headless shim
+    delete globalThis.window;
+    delete globalThis.document;
+    const v3Headless = createPureV3Context();
+    v3Headless.ctx.ui.createStyleElementSafe = () => win2.document.createElement('style');
+    const headlessInst = mod1.setup(v3Headless.ctx);
+    assert.ok(headlessInst);
+    v3Headless.triggerDispose();
   } finally {
     if (hadWindow) globalThis.window = origWindow;
     else delete globalThis.window;

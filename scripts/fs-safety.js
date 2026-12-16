@@ -9,9 +9,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-// Reject Windows reserved device names including space-padded variants (`CON `, `NUL `, `AUX .txt`).
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:[\s.]|$)/i;
+// Reject Windows reserved device names including space-padded variants (`CON `, `NUL `, `AUX .txt`, `CONIN$`, `CONOUT$`).
+const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9]|lpt[0-9])(?:[\s.]|$)/i;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+// Standard POSIX/macOS OS-level root system alias symlinks (`/var -> /private/var`, `/tmp -> /private/tmp`, `/etc -> /private/etc`).
+const SYSTEM_ALIAS_SYMLINK_DIRS = Object.freeze(new Set(['/var', '/tmp', '/etc']));
 
 /**
  * Returns `fs.lstatSync(filePath)` without following symlinks, or `null` when `ENOENT`.
@@ -87,6 +89,29 @@ function assertSafeLocalPath(rawPath, { label = 'path', resolveFn = path.resolve
   return resolved;
 }
 
+/**
+ * Returns `true` only for root-level OS system directory aliases (`/var`, `/tmp`, `/etc`)
+ * whose symlink target resolves strictly to `/private<dirPath>` and points to a directory.
+ *
+ * @param {string} dirPath
+ * @param {import('node:fs').Stats | null} st
+ * @param {{ readlinkSync: typeof fs.readlinkSync, statSync: typeof fs.statSync }} [fsImpl]
+ * @returns {boolean}
+ */
+function isAllowedSystemAliasSymlinkSync(dirPath, st, fsImpl = fs) {
+  if (!st || !st.isSymbolicLink() || !SYSTEM_ALIAS_SYMLINK_DIRS.has(dirPath)) return false;
+  try {
+    const linkTarget = fsImpl.readlinkSync(dirPath);
+    if (typeof linkTarget !== 'string' || !linkTarget) return false;
+    const resolved = path.posix.resolve(path.posix.dirname(dirPath), linkTarget);
+    if (resolved !== `/private${dirPath}`) return false;
+    const targetStat = fsImpl.statSync(dirPath);
+    return Boolean(targetStat && targetStat.isDirectory());
+  } catch (_err) {
+    return false;
+  }
+}
+
 function assertNoSymlinkAncestors(resolvedPath) {
   const parsed = path.parse(resolvedPath);
   const segments = resolvedPath.slice(parsed.root.length).split(/[\\/]+/).filter(Boolean);
@@ -95,10 +120,12 @@ function assertNoSymlinkAncestors(resolvedPath) {
     cursor = path.join(cursor, segments[i]);
     const st = lstatNoFollow(cursor);
     if (!st) break;
+    const isAncestor = i < segments.length - 1;
     if (st.isSymbolicLink()) {
+      if (isAncestor && isAllowedSystemAliasSymlinkSync(cursor, st)) continue;
       throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${cursor}`);
     }
-    if (i < segments.length - 1 && !st.isDirectory()) {
+    if (isAncestor && !st.isDirectory()) {
       throw new Error(`ERR_RELEASE_NON_DIRECTORY:${cursor}`);
     }
   }
@@ -123,12 +150,16 @@ function ensureSafeDirectorySync(rawDirPath, { label = 'outDir' } = {}) {
   const parsed = path.parse(resolved);
   const segments = resolved.slice(parsed.root.length).split(/[\\/]+/).filter(Boolean);
   let cursor = parsed.root;
-  for (const seg of segments) {
-    cursor = path.join(cursor, seg);
+  for (let i = 0; i < segments.length; i += 1) {
+    cursor = path.join(cursor, segments[i]);
     let st = lstatNoFollow(cursor);
     if (!st) {
       fs.mkdirSync(cursor);
       st = lstatNoFollow(cursor);
+    }
+    const isAncestor = i < segments.length - 1;
+    if (st && st.isSymbolicLink() && isAncestor && isAllowedSystemAliasSymlinkSync(cursor, st)) {
+      continue;
     }
     if (!st || st.isSymbolicLink()) {
       throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${cursor}`);
@@ -234,6 +265,7 @@ function writeRegularFileNoSymlink(safeDir, fileName, content, encoding) {
 module.exports = {
   WINDOWS_RESERVED_NAME_RE,
   lstatNoFollow,
+  isAllowedSystemAliasSymlinkSync,
   isStrictlyInsideDir,
   assertSafeLocalPath,
   assertNoSymlinkAncestors,

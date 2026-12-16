@@ -23,7 +23,7 @@ const {
 } = require('../../host/node-version-guard');
 const { runCli } = require('../../host/cli');
 const { validateAddonManifestContract, loadSourceAddonManifest } = require('../../host/addon-registry');
-const { buildBundle } = require('../../scripts/build');
+const { buildBundle, emitModularBundleForBrowser } = require('../../scripts/build');
 const { buildUserscript, assertSafeUpdateBaseUrl } = require('../../scripts/build-userscript');
 const { packRelease, buildDeterministicTarGz, formatSha256Sums } = require('../../scripts/pack-release');
 const { runHygieneCheck } = require('../../scripts/check-public-text-hygiene');
@@ -40,9 +40,9 @@ const {
 } = require('../../src/index');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V500_SHA = 'cf5ad056472f429139abf709a83a8021748298b4';
+const EXTENRA_V601_SHA = '10842a10cba5e2a33b1b8fde147fe561f3c4cf2b';
 
 function resolveExtenraRoot() {
   const candidates = [
@@ -139,7 +139,7 @@ test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail 
       null,
       null
     );
-    assert.equal(statusReport.version, '5.0.2');
+    assert.equal(statusReport.version, '6.0.0');
   } finally {
     fs.rmSync(nullOptsTmp, { recursive: true, force: true });
   }
@@ -180,41 +180,41 @@ test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail 
 test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved settingsBridge files and entry syntax guards', () => {
   const baseManifest = loadSourceAddonManifest(MANIFEST_PATH);
 
-  // 1. Live manifest requires Extenra >= 5.0.0
-  assert.equal(baseManifest.version, '5.0.2');
-  assert.equal(baseManifest.compatibility.minHostVersion, '5.0.0');
+  // 1. Live manifest requires Extenra >= 6.0.0
+  assert.equal(baseManifest.version, '6.0.0');
+  assert.equal(baseManifest.compatibility.minHostVersion, '6.0.0');
   const oldHost = validateAddonManifestContract(baseManifest, null, {
     expectedHostProfileId: 'antigravity-desktop',
-    hostVersion: '4.1.0',
+    hostVersion: '5.0.0',
     checkFilesExist: false,
   });
   assert.equal(oldHost.ok, false);
   assert.equal(oldHost.reason, 'ERR_HOST_VERSION_TOO_OLD');
 
-  const v5Host = validateAddonManifestContract(baseManifest, null, {
+  const v6Host = validateAddonManifestContract(baseManifest, null, {
     expectedHostProfileId: 'antigravity-desktop',
-    hostVersion: '5.0.0',
+    hostVersion: '6.0.0',
     checkFilesExist: false,
   });
-  assert.equal(v5Host.ok, true);
+  assert.equal(v6Host.ok, true);
 
   // 2. All 4 newly synced Extenra v4.0.0+ reserved settingsBridge filenames fail closed
   for (const reservedFile of ['trusted-sources.json', 'plugin-sources.json', 'update-state.json', 'remote-bridge.json']) {
     const res = validateAddonManifestContract(
       { ...baseManifest, settingsBridge: { fileName: reservedFile, maxBytes: 65536 } },
       null,
-      { hostVersion: '5.0.0', checkFilesExist: false }
+      { hostVersion: '6.0.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `Expected reserved file ${reservedFile} to be rejected`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE');
   }
 
-  // 3. Entry script syntax rejects leading slashes, colons (NTFS ADS), and Windows reserved device segments pre-resolution
-  for (const badEntry of ['\\dist\\renderer.js', '/dist/renderer.js', 'dist/renderer.js:stream', 'dist/CON.js', 'dist/NUL .js', 'dist/aux.txt', 'com1/renderer.js']) {
+  // 3. Entry bundle syntax rejects leading slashes, colons (NTFS ADS), and Windows reserved device segments pre-resolution
+  for (const badEntry of ['\\index.js', '/index.js', 'index.js:stream', 'CON.js', 'NUL .js', 'aux.txt', 'com1/index.js']) {
     const res = validateAddonManifestContract(
-      { ...baseManifest, entry: { rendererScript: badEntry } },
+      { ...baseManifest, entry: { rendererBundle: { rootDir: 'src', entryFile: badEntry, format: 'cjs' } } },
       null,
-      { hostVersion: '5.0.0', checkFilesExist: false }
+      { hostVersion: '6.0.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `Expected entry "${badEntry}" to be rejected`);
     assert.equal(res.reason, 'ERR_ENTRY_ESCAPES_PLUGIN_DIR');
@@ -433,13 +433,13 @@ test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed,
     const gmFallbackRes = await gmFallback('https://translate.googleapis.com/translate_a/single', { redirect: 'error' });
     assert.equal(gmFallbackRes.ok, true);
 
-    // Built dist/renderer.js must work cleanly in an older-browser VM where URL.parse is undefined
-    const distBundle = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
+    // Modular src/ bundle must work cleanly in an older-browser VM where URL.parse is undefined
+    const distBundle = emitModularBundleForBrowser().source;
     const LegacyURL = function LegacyURL(input, base) {
       return new URL(input, base);
     };
     const mod = { exports: {} };
-    const ctx = vm.createContext({
+    const vmObj = {
       module: mod,
       exports: mod.exports,
       console,
@@ -449,8 +449,10 @@ test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed,
       clearInterval,
       URL: LegacyURL,
       AbortController,
-    });
-    vm.runInContext(distBundle, ctx, { filename: 'dist/renderer.js' });
+    };
+    vmObj.globalThis = vmObj;
+    const ctx = vm.createContext(vmObj);
+    vm.runInContext(distBundle, ctx, { filename: 'src/index.js' });
     const legacyHostFetch = mod.exports.createHostAwareFetch({
       hostCapability: mod.exports.createHostCapabilityAdapter({
         apiVersion: 3,
@@ -536,14 +538,14 @@ test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and
   assert.equal(pkg.engines && pkg.engines.node, '>=24.0.0');
   assert.equal(pkgLock.packages[''].engines && pkgLock.packages[''].engines.node, '>=24.0.0');
 
-  // 2. CI workflow pinned to Node 24, Extenra v5.0.0 SHA, and 40-char Action SHAs
+  // 2. CI workflow pinned to Node 24, Extenra v6.0.1 SHA, and 40-char Action SHAs
   const ciYml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
   assert.match(ciYml, /node-version:\s*'24'/);
   assert.doesNotMatch(ciYml, /node-version:\s*'(?:18|20|22)'/);
-  assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V500_SHA}\\b`));
-  assert.match(ciYml, /Extenra v5\.0\.0/);
+  assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V601_SHA}\\b`));
+  assert.match(ciYml, /Extenra v6\.0\.1/);
 
-  // 3. Primary user docs aligned to Node.js >= 24.0.0 and Extenra >= 5.0.0
+  // 3. Primary user docs aligned to Node.js >= 24.0.0 and Extenra >= 6.0.0
   for (const rel of [
     'README.md',
     'SECURITY.md',
@@ -557,7 +559,7 @@ test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and
     'docs/templates/RELEASE_NOTES_TEMPLATE.md',
   ]) {
     const content = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-    assert.match(content, /5\.0\.0|5\.0\.x/, `${rel} must reference Extenra 5.0.0 / 5.0.x`);
+    assert.match(content, /6\.0\.0|6\.0\.1|6\.0\.x|6\.x/, `${rel} must reference Extenra 6.0.0 / 6.0.1 / 6.x`);
     assert.doesNotMatch(content, /Node\.js\s*`?>=\s*20`?/i, `${rel} must not retain stale Node.js >= 20 prerequisite`);
   }
   for (const rel of [
@@ -612,53 +614,36 @@ test(
     const { scanUnsafeSinksAst } = require(path.join(extenraRoot, 'packages', 'sdk', 'bin', 'ag-addon.js'));
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
 
-    // 1. Extenra v5.0.0 manifest validator rejects 4.1.0 and accepts 5.0.0 on both profiles
+    // 1. Extenra v6.0.1 manifest validator rejects 5.0.0 and accepts 6.0.0 on both profiles
     for (const hostProfileId of ['antigravity-desktop', 'antigravity-remote-web']) {
-      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '4.1.0', checkFilesExist: false });
+      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '5.0.0', checkFilesExist: false });
       assert.equal(oldRes.ok, false);
       assert.equal(oldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
 
-      const okRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '5.0.0', checkFilesExist: false });
-      assert.equal(okRes.ok, true, `Extenra v5.0.0 manifest validation failed on ${hostProfileId}: ${JSON.stringify(okRes)}`);
+      const okRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.0.0', checkFilesExist: false });
+      assert.equal(okRes.ok, true, `Extenra v6.0.1 manifest validation failed on ${hostProfileId}: ${JSON.stringify(okRes)}`);
     }
 
-    // 2. Extenra v5.0.0 standalone bundled Acorn 8.19 AST scanner reports 0 violations on dist/renderer.js & built userscript
+    // 2. Extenra v6.0.1 standalone bundled Acorn AST scanner reports 0 violations on modular src/index.js
     assert.equal(
       fs.existsSync(path.join(extenraRoot, 'packages', 'sdk', 'dist', 'acorn.cjs')),
       true,
-      'Extenra v5.0.0 SDK must bundle standalone Acorn AST parser'
+      'Extenra SDK must bundle standalone Acorn AST parser'
     );
-    const distCode = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
-    const astRes = scanUnsafeSinksAst(distCode, 'dist/renderer.js');
+    const entryCode = fs.readFileSync(path.join(REPO_ROOT, 'src', 'index.js'), 'utf8');
+    const astRes = scanUnsafeSinksAst(entryCode, 'src/index.js');
     assert.equal(
       astRes.ok,
       true,
-      `Extenra v5.0.0 AST violations on dist/renderer.js: ${JSON.stringify(astRes.violations)}`
+      `Extenra AST violations on src/index.js: ${JSON.stringify(astRes.violations)}`
     );
     assert.deepEqual(astRes.violations, []);
 
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v400-userscript-'));
-    try {
-      const built = buildUserscript({ outDir: tmpDir });
-      assert.equal(built.ok, true);
-      assert.equal(built.astViolations, 0);
-      const userCode = fs.readFileSync(built.userscriptPath, 'utf8');
-      const userAst = scanUnsafeSinksAst(userCode, 'ko-thought-translator.user.js');
-      assert.equal(
-        userAst.ok,
-        true,
-        `Extenra v5.0.0 AST violations on userscript: ${JSON.stringify(userAst.violations)}`
-      );
-      assert.deepEqual(userAst.violations, []);
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-
-    // 3. Real Extenra v5.0.0 createTestHost mount/dispose parity across Desktop & Remote Web
+    // 3. Real Extenra v6.0.1 createTestHost mount/dispose parity across Desktop & Remote Web
     for (const surface of ['desktop', 'remote-web']) {
       const host = createTestHost({
         surface,
-        hostVersion: '5.0.0',
+        hostVersion: '6.0.0',
         themeMode: 'dark',
         initialSettings:
           surface === 'desktop'
@@ -702,7 +687,7 @@ test(
         ui.start();
       });
       try {
-        assert.equal(mountedCtx.env.hostVersion, '5.0.0');
+        assert.equal(mountedCtx.env.hostVersion, '6.0.0');
         assert.equal(host.getSettingsPages()[0].id, QUICK_SETTINGS_TAB_ID);
         assert.equal(host.getSettingsPages()[0].showLocaleSwitch, false);
         assert.equal(host.disposePlugin('ko-thought-translator'), true);

@@ -60,7 +60,7 @@ const {
   registerAddonManifest,
 } = require('../../host/addon-registry');
 const { buildStatusReport } = require('../../host/cli');
-const { buildBundle, writeOrCheckArtifact, OUTPUT_BUNDLE_REL_PATH } = require('../../scripts/build');
+const { buildBundle, MANIFEST_REL_PATH } = require('../../scripts/build');
 const {
   collectProductionJsModuleStems,
   scanPublicText,
@@ -768,12 +768,12 @@ test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junc
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-i0133-'));
   const realConfig = path.join(tmpBase, 'real-config');
   const junctionConfig = path.join(tmpBase, 'junction-config');
-  const realPluginDist = path.join(realConfig, 'plugins', 'ko-thought-translator', 'dist');
-  const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v3.json'));
+  const realPluginSrc = path.join(realConfig, 'plugins', 'ko-thought-translator', 'src');
+  const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v4.json'));
 
   try {
-    fs.mkdirSync(realPluginDist, { recursive: true });
-    fs.writeFileSync(path.join(realPluginDist, 'renderer.js'), '// outside target\n', 'utf8');
+    fs.mkdirSync(realPluginSrc, { recursive: true });
+    fs.writeFileSync(path.join(realPluginSrc, 'index.js'), '// outside target\n', 'utf8');
     fs.symlinkSync(realConfig, junctionConfig, linkType);
 
     const ancestorJunctionPluginsRoot = path.join(junctionConfig, 'plugins');
@@ -787,7 +787,7 @@ test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junc
     const addonsDir = path.join(tmpBase, 'addons.d');
     const lockPath = path.join(tmpBase, 'addons.lock');
     const regRes = registerAddonManifest({
-      SOURCE_MANIFEST_PATH: path.join(REPO_ROOT, 'addon-manifest.v3.json'),
+      SOURCE_MANIFEST_PATH: path.join(REPO_ROOT, 'addon-manifest.v4.json'),
       PLUGINS_ROOT_DIR: ancestorJunctionPluginsRoot,
       ADDONS_DIR: addonsDir,
       MANIFEST_PATH: path.join(addonsDir, 'ko-thought-translator.json'),
@@ -827,14 +827,14 @@ test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junc
       assert.equal(uncRes.reason, 'ERR_PLUGIN_DIR_ESCAPES_ROOT');
     }
 
-    // 5) Mixed-slash UNC in relScript itself rejected
-    for (const unsafeScript of ['\\/evil/share/a.js', '/\\evil\\share\\a.js', 'dist/CON.js', 'dist/foo. ']) {
+    // 5) Mixed-slash UNC in bundle paths rejected
+    for (const unsafeEntry of ['\\/evil/share/a.js', '/\\evil\\share\\a.js', 'CON.js', 'foo. ']) {
       const scriptRes = validateAddonManifestContract(
-        { ...srcManifest, entry: { rendererScript: unsafeScript } },
+        { ...srcManifest, entry: { rendererBundle: { rootDir: 'src', entryFile: unsafeEntry, format: 'cjs' } } },
         path.join(realConfig, 'plugins'),
         { checkFilesExist: false }
       );
-      assert.equal(scriptRes.ok, false, `must reject unsafe rendererScript "${unsafeScript}"`);
+      assert.equal(scriptRes.ok, false, `must reject unsafe rendererBundle.entryFile "${unsafeEntry}"`);
     }
   } finally {
     try {
@@ -897,31 +897,32 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
     assert.equal(/\bfs\.existsSync\s*\(/.test(src), false, `Forbidden fs.existsSync call found in ${rel}`);
   }
 
-  // 2) Windows/POSIX real NTFS junction dist directory & dangling link output file fail closed
+  // 2) Windows/POSIX real NTFS junction src directory & dangling link manifest fail closed
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-i0135-'));
   const outsideDir = path.join(tmpBase, 'outside-victim');
-  const outsideVictimFile = path.join(outsideDir, 'renderer.js');
+  const outsideVictimFile = path.join(outsideDir, 'index.js');
   const fakeRepo = path.join(tmpBase, 'fake-repo');
-  const distJunction = path.join(fakeRepo, 'dist');
+  const srcJunction = path.join(fakeRepo, 'src');
   const danglingRepo = path.join(tmpBase, 'dangling-repo');
-  const danglingOutFile = path.join(danglingRepo, OUTPUT_BUNDLE_REL_PATH);
+  const danglingManifestFile = path.join(danglingRepo, MANIFEST_REL_PATH);
 
   try {
     fs.mkdirSync(outsideDir, { recursive: true });
     fs.writeFileSync(outsideVictimFile, '// VICTIM_SENTINEL_UNTOUCHED\n', 'utf8');
     fs.mkdirSync(fakeRepo, { recursive: true });
-    fs.symlinkSync(outsideDir, distJunction, linkType);
+    fs.copyFileSync(path.join(REPO_ROOT, MANIFEST_REL_PATH), path.join(fakeRepo, MANIFEST_REL_PATH));
+    fs.symlinkSync(outsideDir, srcJunction, linkType);
 
     assert.throws(
       () => buildBundle({ checkOnly: false, repoRoot: fakeRepo }),
       /ERR_RELEASE_SYMLINK_FORBIDDEN/,
-      'buildBundle write must reject NTFS junction dist directory'
+      'buildBundle write must reject NTFS junction src directory'
     );
     assert.throws(
       () => buildBundle({ checkOnly: true, repoRoot: fakeRepo }),
       /ERR_RELEASE_SYMLINK_FORBIDDEN/,
-      'buildBundle --check must reject NTFS junction dist directory'
+      'buildBundle --check must reject NTFS junction src directory'
     );
     assert.equal(
       fs.readFileSync(outsideVictimFile, 'utf8'),
@@ -929,25 +930,25 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
       'outside victim file must remain untouched'
     );
 
-    // Dangling junction at dist/renderer.js itself
-    fs.mkdirSync(path.join(danglingRepo, 'dist'), { recursive: true });
+    // Dangling junction at addon-manifest.v4.json itself
+    fs.mkdirSync(danglingRepo, { recursive: true });
     const goneTarget = path.join(tmpBase, 'gone-target');
     fs.mkdirSync(goneTarget, { recursive: true });
-    fs.symlinkSync(goneTarget, danglingOutFile, linkType);
+    fs.symlinkSync(goneTarget, danglingManifestFile, linkType);
     fs.rmdirSync(goneTarget);
 
     assert.throws(
       () => buildBundle({ checkOnly: false, repoRoot: danglingRepo }),
       /ERR_RELEASE_SYMLINK_FORBIDDEN/,
-      'buildBundle write must reject dangling link at dist/renderer.js'
+      'buildBundle write must reject dangling link at addon-manifest.v4.json'
     );
     assert.throws(
       () => buildBundle({ checkOnly: true, repoRoot: danglingRepo }),
       /ERR_RELEASE_SYMLINK_FORBIDDEN/,
-      'buildBundle --check must reject dangling link at dist/renderer.js'
+      'buildBundle --check must reject dangling link at addon-manifest.v4.json'
     );
   } finally {
-    for (const lnk of [distJunction, danglingOutFile]) {
+    for (const lnk of [srcJunction, danglingManifestFile]) {
       try {
         fs.unlinkSync(lnk);
       } catch (_err) {}
@@ -1364,8 +1365,8 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
     assert.equal(forcePushRes.violations.length, 0);
   });
 
-  // NB-6: Windows DOS device names rejected as pluginId even without entry.rendererScript
-  const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v3.json'));
+  // NB-6: Windows DOS device names rejected as pluginId even without entry.rendererBundle
+  const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v4.json'));
   const dosPluginRes = validateAddonManifestContract(
     { ...srcManifest, pluginId: 'con', entry: {} },
     null,
@@ -1374,12 +1375,12 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
   assert.equal(dosPluginRes.ok, false);
   assert.equal(dosPluginRes.reason, 'ERR_INVALID_PLUGIN_ID');
 
-  // Additional real defensive boundary checks across new v3.10.7 paths:
-  // 1) writeOrCheckArtifact path traversal escape rejected
+  // Additional real defensive boundary checks across new paths:
+  // 1) buildBundle manifestRelPath traversal escape rejected
   const tmpBuildRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-build-esc-'));
   try {
     assert.throws(
-      () => writeOrCheckArtifact('../outside.js', '/* x */', false, tmpBuildRoot),
+      () => buildBundle({ checkOnly: true, repoRoot: tmpBuildRoot, manifestRelPath: '../outside.json' }),
       /ERR_RELEASE_PATH_OUTSIDE_OUT_DIR/
     );
   } finally {

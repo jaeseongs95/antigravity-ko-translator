@@ -2,7 +2,7 @@
 
 [ADR 목록](README.md) · [문서 목차](../../guide.md)
 
-- **상태**: Accepted
+- **상태**: Superseded by [ADR-0004](0004-addon-manifest-v4-modular-bundle.md)
 - **날짜**: 2026-11-28
 
 ## 배경

@@ -37,7 +37,6 @@ const {
   DANGEROUS_PROTO_KEY,
   DIAGNOSTIC_CATEGORY,
   hasOwn,
-  defineNullDataProperty,
 } = require('../../src/core/enums');
 const { createAntigravityHostAdapter } = require('../../src/adapters/antigravity/host-adapter');
 const { createHostCapabilityAdapter, createHostAwareFetch } = require('../../src/adapters/antigravity/host-capability-adapter');
@@ -48,7 +47,7 @@ const { createQuickSettingsUi } = require('../../src/adapters/antigravity/quick-
 const { parseAndValidateImportedSettingsJson } = require('../../src/adapters/antigravity/settings-backup');
 const { createTranslatorRuntime } = require('../../src/runtime/bootstrap');
 const { createDefaultProviderBundle } = require('../../src/adapters/translators/default-providers');
-const { buildBundle } = require('../../scripts/build');
+const { buildBundle, emitModularBundleForBrowser } = require('../../scripts/build');
 const { packRelease } = require('../../scripts/pack-release');
 const { scanPublicText, parseCliArgs, HYGIENE_TEXT_KIND } = require('../../scripts/check-public-text-hygiene');
 const { acquireExclusiveLock, releaseExclusiveLock, isPluginEnabled } = require('../../host/config-store');
@@ -177,11 +176,11 @@ test('v5.0.1: closed ALLOWED_DIAGNOSTIC_CODE_SET rejects unlisted codes and enfo
   );
 });
 
-// 4. Strict ES2020 VM execution (no Object.hasOwn or String.prototype.replaceAll in src/ or dist/renderer.js)
-test('v5.0.1: src/ and dist/renderer.js execute cleanly under a strict ES2020 environment without Object.hasOwn or replaceAll', () => {
-  const bundleCode = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
-  assert.equal(/\bObject\.hasOwn\s*\(/.test(bundleCode), false, 'dist/renderer.js must not call Object.hasOwn');
-  assert.equal(/\.replaceAll\s*\(/.test(bundleCode), false, 'dist/renderer.js must not call String.prototype.replaceAll');
+// 4. Strict ES2020 VM execution (no Object.hasOwn or String.prototype.replaceAll in src/ modular bundle)
+test('v5.0.1: src/ modular bundle executes cleanly under a strict ES2020 environment without Object.hasOwn or replaceAll', () => {
+  const bundleCode = emitModularBundleForBrowser().source;
+  assert.equal(/\bObject\.hasOwn\s*\(/.test(bundleCode), false, 'modular src/ bundle must not call Object.hasOwn');
+  assert.equal(/\.replaceAll\s*\(/.test(bundleCode), false, 'modular src/ bundle must not call String.prototype.replaceAll');
 
   const sandbox = {
     console,
@@ -215,8 +214,7 @@ test('v5.0.1: core enums are frozen and cloud-api request headers use null-proto
   ]) {
     assert.equal(Object.isFrozen(e), true);
   }
-  const obj = Object.create(null);
-  defineNullDataProperty(obj, 'k', 'v');
+  const obj = { __proto__: null, k: 'v' };
   assert.equal(hasOwn(obj, 'k'), true);
   assert.equal(Object.getPrototypeOf(obj), null);
 
@@ -248,41 +246,36 @@ test('v5.0.1: core enums are frozen and cloud-api request headers use null-proto
 test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyBundle validates custom repoRoot', () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-pack-m4b-'));
   try {
-    for (const file of ['package.json', 'package-lock.json', 'addon-manifest.v3.json', 'plugin.json', 'LICENSE', 'README.md']) {
+    for (const file of ['package.json', 'package-lock.json', 'addon-manifest.v4.json', 'plugin.json', 'LICENSE', 'README.md']) {
       fs.copyFileSync(path.join(REPO_ROOT, file), path.join(tmpRoot, file));
     }
-    for (const dir of ['dist', 'host', 'scripts', 'skills', 'src']) {
+    for (const dir of ['host', 'scripts', 'skills', 'src']) {
       fs.cpSync(path.join(REPO_ROOT, dir), path.join(tmpRoot, dir), { recursive: true });
     }
     const outDir = path.join(tmpRoot, 'release');
 
-    // Clean pack without esbuild re-verify in isolated temp dir (no node_modules) succeeds
+    // Clean pack without node_modules succeeds
     const okRes = packRelease({ repoRoot: tmpRoot, outDir, verifyBundle: false, includeUserscript: false });
     assert.equal(okRes.ok, true);
 
-    // buildBundle and packRelease(verifyBundle: true) on custom repoRoot detect stale dist/renderer.js with explicit error matcher
-    fs.writeFileSync(path.join(tmpRoot, 'dist', 'renderer.js'), '// tampered\n', 'utf8');
+    // buildBundle and packRelease(verifyBundle: true) on custom repoRoot detect stale rendererBundleSha256
+    const tmpManifestPath = path.join(tmpRoot, 'addon-manifest.v4.json');
+    const tmpManifest = JSON.parse(fs.readFileSync(tmpManifestPath, 'utf8'));
+    tmpManifest.integrity.rendererBundleSha256 = '0'.repeat(64);
+    fs.writeFileSync(tmpManifestPath, JSON.stringify(tmpManifest, null, 2) + '\n', 'utf8');
     assert.throws(
       () => buildBundle({ checkOnly: true, repoRoot: tmpRoot }),
-      /Stale bundle detected at dist\/renderer\.js/
+      /Stale integrity\.rendererBundleSha256/
     );
     assert.throws(
       () => packRelease({ repoRoot: tmpRoot, outDir: path.join(tmpRoot, 'release-stale'), verifyBundle: true, includeUserscript: false }),
-      /Stale bundle detected at dist\/renderer\.js/
+      /Stale integrity\.rendererBundleSha256/
     );
 
-    // Custom repoRoot package.json version must be honored (no stale REPO_ROOT cache)
-    const customPkgPath = path.join(tmpRoot, 'package.json');
-    const customPkg = JSON.parse(fs.readFileSync(customPkgPath, 'utf8'));
-    customPkg.version = '9.9.9';
-    fs.writeFileSync(customPkgPath, JSON.stringify(customPkg, null, 2) + '\n', 'utf8');
+    // buildBundle({ checkOnly: false, repoRoot: tmpRoot }) resyncs integrity.rendererBundleSha256 in custom repoRoot
     const rebuilt = buildBundle({ checkOnly: false, repoRoot: tmpRoot });
     assert.equal(rebuilt.ok, true);
-    const rebuiltBundle = fs.readFileSync(path.join(tmpRoot, 'dist', 'renderer.js'), 'utf8');
-    assert.equal(rebuiltBundle.includes('v9.9.9'), true, 'buildBundle must read version from custom repoRoot package.json');
     assert.equal(buildBundle({ checkOnly: true, repoRoot: tmpRoot }).ok, true);
-    customPkg.version = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version;
-    fs.writeFileSync(customPkgPath, JSON.stringify(customPkg, null, 2) + '\n', 'utf8');
 
     // Plant nested symlink inside src/core/ — packRelease MUST reject fail-closed (kills M4b)
     const externalDir = path.join(tmpRoot, 'outside-secret-dir');
@@ -306,7 +299,7 @@ test('v5.0.1: proper-lockfile removed, native atomic lock works, canvas is false
   assert.equal(pkg.dependencies && pkg.dependencies['proper-lockfile'], undefined);
   assert.equal(pkg.devDependencies && pkg.devDependencies['proper-lockfile'], undefined);
 
-  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v3.json'), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v4.json'), 'utf8'));
   assert.equal(manifest.permissions.ui.canvas, false);
 
   const registrySrc = fs.readFileSync(path.join(REPO_ROOT, 'host', 'addon-registry.js'), 'utf8');

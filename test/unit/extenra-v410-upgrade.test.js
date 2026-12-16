@@ -54,7 +54,7 @@ const {
 } = require('../../scripts/pack-release');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 
 function resolveExtenraRoot() {
   const candidates = [
@@ -74,17 +74,17 @@ function resolveExtenraRoot() {
 // ============================================================================
 // TC-V410-01: settingsBridge.rejectSecrets opt-in & addon-registry validation
 // ============================================================================
-test('TC-V410-01: addon-manifest.v3.json declares settingsBridge.rejectSecrets: true and addon-registry rejects non-boolean values', () => {
+test('TC-V410-01: addon-manifest.v4.json declares settingsBridge.rejectSecrets: true and addon-registry rejects non-boolean values', () => {
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
-  assert.equal(manifest.version, '5.0.2');
-  assert.equal(manifest.compatibility.minHostVersion, '5.0.0');
+  assert.equal(manifest.version, '6.0.0');
+  assert.equal(manifest.compatibility.minHostVersion, '6.0.0');
   assert.equal(manifest.settingsBridge.rejectSecrets, true);
 
   for (const okVal of [true, false, undefined]) {
     const sb = { fileName: 'ko_translator_settings.json', maxBytes: 65536 };
     if (okVal !== undefined) sb.rejectSecrets = okVal;
     const res = validateAddonManifestContract({ ...manifest, settingsBridge: sb }, null, {
-      hostVersion: '5.0.0',
+      hostVersion: '6.0.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, true, `rejectSecrets=${String(okVal)} should be accepted`);
@@ -94,7 +94,7 @@ test('TC-V410-01: addon-manifest.v3.json declares settingsBridge.rejectSecrets: 
     const res = validateAddonManifestContract(
       { ...manifest, settingsBridge: { fileName: 'ko_translator_settings.json', maxBytes: 65536, rejectSecrets: badVal } },
       null,
-      { hostVersion: '5.0.0', checkFilesExist: false }
+      { hostVersion: '6.0.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `non-boolean rejectSecrets=${JSON.stringify(badVal)} must fail`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE_REJECT_SECRETS');
@@ -785,13 +785,12 @@ test('TC-V410-06: pack-release rejects hardlinks (nlink > 1) and case-insensitiv
   try {
     const fakeRepo = path.join(tmpBase, 'repo');
     const outDir = path.join(tmpBase, 'out');
-    for (const d of ['dist', 'host', 'scripts', 'skills', 'src']) {
+    for (const d of ['host', 'scripts', 'skills', 'src']) {
       fs.mkdirSync(path.join(fakeRepo, d), { recursive: true });
     }
-    for (const f of ['LICENSE', 'README.md', 'addon-manifest.v3.json', 'package-lock.json', 'package.json', 'plugin.json']) {
+    for (const f of ['LICENSE', 'README.md', 'addon-manifest.v4.json', 'package-lock.json', 'package.json', 'plugin.json']) {
       fs.copyFileSync(path.join(REPO_ROOT, f), path.join(fakeRepo, f));
     }
-    fs.writeFileSync(path.join(fakeRepo, 'dist', 'renderer.js'), '// renderer\n', 'utf8');
     fs.writeFileSync(path.join(fakeRepo, 'host', 'a.js'), '// a\n', 'utf8');
     fs.writeFileSync(path.join(fakeRepo, 'scripts', 'b.js'), '// b\n', 'utf8');
     fs.writeFileSync(path.join(fakeRepo, 'skills', 'c.md'), '# c\n', 'utf8');
@@ -823,17 +822,10 @@ test(
     const agAddonBin = path.join(extenraRoot, 'packages', 'sdk', 'bin', 'ag-addon.js');
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
 
-    // 1. Real Extenra v4.1.0 ag-addon check detects addon-manifest.v3.json cleanly with 0 violations
-    const agOut = execFileSync(process.execPath, [agAddonBin, 'check', '--manifest', 'addon-manifest.v3.json'], {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-    });
-    assert.ok(typeof agOut === 'string');
-
-    // 2. Real Extenra v4.1.0 createTestHost Desktop parity
+    // 1. Real Extenra createTestHost Desktop parity
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '5.0.0',
+      hostVersion: '6.0.0',
       themeMode: 'dark',
       initialSettings: {
         'ko-thought-translator': {

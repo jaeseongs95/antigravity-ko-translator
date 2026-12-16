@@ -1,6 +1,14 @@
 'use strict';
 
-const { DANGEROUS_PROTO_KEYS, DIAGNOSTIC_CATEGORY, ALLOWED_DIAGNOSTIC_CATEGORY_SET, hasOwn } = require('./enums');
+const {
+  DANGEROUS_PROTO_KEYS,
+  DIAGNOSTIC_CATEGORY,
+  ALLOWED_DIAGNOSTIC_CATEGORY_SET,
+  AUTHORITY_STOP_KIND,
+  AUTHORITY_DECODE_KIND,
+  deepFreeze,
+  hasOwn,
+} = require('./enums');
 
 /**
  * Shared canonical secret policy & linear-time secret redaction helpers
@@ -112,18 +120,35 @@ const NORMALIZED_SECRET_HEADER_SET = Object.freeze(
 
 const COOKIE_HEADER_SET = new Set(['cookie', 'cookie2', 'set_cookie']);
 const AUTH_HEADER_SET = new Set(['authorization', 'proxy_authorization', 'x_authorization']);
-const SINGLE_DASH_CLI_SECRET_FLAGS = new Set([
-  'password',
-  'token',
-  'secret',
-  'apikey',
-  'api_key',
-  'accesstoken',
-  'access_token',
-  'auth_token',
-  'authorization',
-  'x_api_key',
-]);
+const SINGLE_DASH_CLI_SECRET_FLAGS = Object.freeze(
+  new Set([
+    'password',
+    'token',
+    'secret',
+    'apikey',
+    'api_key',
+    'accesstoken',
+    'access_token',
+    'auth_token',
+    'authorization',
+    'x_api_key',
+  ])
+);
+
+const CLI_ONLY_SECRET_FLAGS = Object.freeze(
+  new Set([
+    'oauth2_bearer',
+    'pass',
+    'proxy_pass',
+    'passphrase',
+    'key_pass',
+    'http_password',
+    'http_passwd',
+    'proxy_password',
+    'proxy_passwd',
+    'ftp_password',
+  ])
+);
 
 const SINGLE_TOKEN_AUTH_SCHEMES = new Set([
   'bearer',
@@ -566,14 +591,48 @@ function hasValidUrlSchemeBefore(str, colonPos) {
   return true;
 }
 
+function matchSlashAfterColon(str, pos, bs1, slash1) {
+  const bs2 = countBackslashes(str, slash1 + 1);
+  const slash2 = slash1 + 1 + bs2;
+  if (bs2 === bs1 && slash2 < str.length && str.charCodeAt(slash2) === 47) {
+    return { sepLen: slash2 + 1 - pos, encodedLevel: 0 };
+  }
+  if (bs1 === 0 && (bs2 === 1 || bs2 === 2) && slash2 < str.length) {
+    return { sepLen: slash2 - pos, encodedLevel: 0 };
+  }
+  if ((bs1 === 1 || bs1 === 2) && bs2 === 0 && slash1 + 1 < str.length) {
+    return { sepLen: slash1 + 1 - pos, encodedLevel: 0 };
+  }
+  return null;
+}
+
 function matchEscapedDoubleSlashAfterColon(str, pos) {
   const bs1 = countBackslashes(str, pos + 1);
   const slash1 = pos + 1 + bs1;
-  if (slash1 >= str.length || str.charCodeAt(slash1) !== 47) return null;
-  const bs2 = countBackslashes(str, slash1 + 1);
-  const slash2 = slash1 + 1 + bs2;
-  if (bs2 !== bs1 || slash2 >= str.length || str.charCodeAt(slash2) !== 47) return null;
-  return { sepLen: slash2 + 1 - pos, encodedLevel: 0 };
+  if (slash1 < str.length && str.charCodeAt(slash1) === 47) {
+    return matchSlashAfterColon(str, pos, bs1, slash1);
+  }
+  if ((bs1 === 2 || bs1 === 4) && slash1 < str.length) {
+    return { sepLen: 1 + bs1, encodedLevel: 0 };
+  }
+  if (bs1 === 0 && pos + 1 < str.length && str.charCodeAt(pos + 1) === 37) {
+    return matchEncodedDoubleSlashAfterColon(str, pos);
+  }
+  return null;
+}
+
+function matchEncodedDoubleSlashAfterColon(str, pos) {
+  for (let level = 1; level <= 3; level += 1) {
+    const unit = 1 + level * 2;
+    const isSlashes =
+      isPctAtLevel(str, pos + 1, level, 50, 70, 102) && isPctAtLevel(str, pos + 1 + unit, level, 50, 70, 102);
+    const isBackslashes =
+      isPctAtLevel(str, pos + 1, level, 53, 67, 99) && isPctAtLevel(str, pos + 1 + unit, level, 53, 67, 99);
+    if (isSlashes || isBackslashes) {
+      return { sepLen: 1 + unit * 2, encodedLevel: level };
+    }
+  }
+  return null;
 }
 
 function matchUrlSchemeSeparator(str, pos) {
@@ -584,11 +643,12 @@ function matchUrlSchemeSeparator(str, pos) {
   if (ch !== 37) return null;
   for (let level = 1; level <= 3; level += 1) {
     const unit = 1 + level * 2;
-    if (
-      isPctAtLevel(str, pos, level, 51, 65, 97) && // :
-      isPctAtLevel(str, pos + unit, level, 50, 70, 102) && // /
-      isPctAtLevel(str, pos + unit * 2, level, 50, 70, 102) // /
-    ) {
+    if (!isPctAtLevel(str, pos, level, 51, 65, 97)) continue; // :
+    const isSlashes =
+      isPctAtLevel(str, pos + unit, level, 50, 70, 102) && isPctAtLevel(str, pos + unit * 2, level, 50, 70, 102);
+    const isBackslashes =
+      isPctAtLevel(str, pos + unit, level, 53, 67, 99) && isPctAtLevel(str, pos + unit * 2, level, 53, 67, 99);
+    if (isSlashes || isBackslashes) {
       return { sepLen: unit * 3, encodedLevel: level };
     }
   }
@@ -634,7 +694,7 @@ function createAuthorityScanState() {
     seenEqualsSinceSubdelim: false,
     hasEqualsBeforeColon: false,
     hasEqualsBetweenSubdelimAndAt: false,
-    stopKind: 'other',
+    stopKind: AUTHORITY_STOP_KIND.OTHER,
     hasPortAfterAt: false,
   };
 }
@@ -658,7 +718,7 @@ function recordAuthorityColon(ctx, str, pos, endPos) {
 
 function recordAuthorityToken(ctx, str, pos, endPos, code, enclosingQuote) {
   if (isUrlPathStopCode(code)) {
-    ctx.stopKind = 'path';
+    ctx.stopKind = AUTHORITY_STOP_KIND.PATH;
     return true;
   }
   if (code <= 32 || URL_AUTHORITY_HARD_STOP_CODES.has(code)) return true;
@@ -689,7 +749,7 @@ function shouldAcceptAuthorityUserinfo(str, authStart, ctx) {
   if (ctx.lastAt <= authStart) return false;
   if (ctx.firstSubdelimPos < 0) return true;
   if (ctx.firstColonPos < 0 || ctx.firstColonPos > ctx.lastAt) return false;
-  const hasUrlHostContext = ctx.stopKind === 'path' || ctx.hasPortAfterAt;
+  const hasUrlHostContext = ctx.stopKind === AUTHORITY_STOP_KIND.PATH || ctx.hasPortAfterAt;
   if (ctx.firstSubdelimPos < ctx.firstColonPos) {
     if (ctx.firstSubdelimCode === 41 || ctx.hasEqualsBeforeColon) return false;
     return hasUrlHostContext || !isDomainOrLocalhostPrefix(str, authStart, ctx.firstSubdelimPos);
@@ -699,13 +759,81 @@ function shouldAcceptAuthorityUserinfo(str, authStart, ctx) {
   return hasUrlHostContext;
 }
 
+function decodeOneEncodedOrLiteralHexNibble(str, pos) {
+  if (pos >= str.length) return null;
+  if (str.charCodeAt(pos) === 37) {
+    const asciiCode = decodeHexByteAt(str, pos + 1);
+    if (asciiCode < 0) return null;
+    const nib = hexDigitValue(asciiCode);
+    return nib >= 0 ? { val: nib, step: 3 } : null;
+  }
+  const nib = hexDigitValue(str.charCodeAt(pos));
+  return nib >= 0 ? { val: nib, step: 1 } : null;
+}
+
+function decodeDoubleEncodedHexNibbles(str, hexPos) {
+  const hi = decodeOneEncodedOrLiteralHexNibble(str, hexPos);
+  if (!hi) return null;
+  const lo = decodeOneEncodedOrLiteralHexNibble(str, hexPos + hi.step);
+  if (!lo || (hi.step === 1 && lo.step === 1)) return null;
+  return { byte: hi.val * 16 + lo.val, extraStep: hi.step + lo.step };
+}
+
+function decodePercentUnitAt(str, p, maxPct25) {
+  const pct25Count = countPercent25Prefix(str, p, maxPct25);
+  const hexPos = p + 1 + pct25Count * 2;
+  const byte = decodeHexByteAt(str, hexPos);
+  if (byte >= 0) {
+    return { byte, step: hexPos + 2 - p, depth: pct25Count + 1 };
+  }
+  if (pct25Count >= 1) {
+    const nib = decodeDoubleEncodedHexNibbles(str, hexPos);
+    if (nib) {
+      return { byte: nib.byte, step: hexPos + nib.extraStep - p, depth: pct25Count + 2 };
+    }
+  }
+  return null;
+}
+
+function decodePlainAuthorityPercent(str, p, ctx) {
+  const unit = decodePercentUnitAt(str, p, 3);
+  if (!unit) return { kind: AUTHORITY_DECODE_KIND.OPAQUE, step: 1, code: 0 };
+  if (unit.byte === 64 || unit.byte === 58) {
+    return { kind: AUTHORITY_DECODE_KIND.TOKEN, step: unit.step, code: unit.byte };
+  }
+  if (unit.byte <= 32) {
+    return { kind: AUTHORITY_DECODE_KIND.STOP, step: 0, code: 0 };
+  }
+  if (isUrlPathStopCode(unit.byte) && (ctx.lastAt >= 0 || ctx.firstColonPos < 0)) {
+    return { kind: AUTHORITY_DECODE_KIND.TOKEN, step: unit.step, code: unit.byte };
+  }
+  return { kind: AUTHORITY_DECODE_KIND.OPAQUE, step: unit.step, code: 0 };
+}
+
+function stepPlainAuthorityAt(ctx, str, p, enclosingQuote) {
+  const ch = str.charCodeAt(p);
+  if (ch !== 37) {
+    return recordAuthorityToken(ctx, str, p, p + 1, ch, enclosingQuote) ? 0 : 1;
+  }
+  const dec = decodePlainAuthorityPercent(str, p, ctx);
+  if (dec.kind === AUTHORITY_DECODE_KIND.STOP) return 0;
+  if (
+    dec.kind === AUTHORITY_DECODE_KIND.TOKEN &&
+    recordAuthorityToken(ctx, str, p, p + dec.step, dec.code, enclosingQuote)
+  ) {
+    return 0;
+  }
+  return dec.step;
+}
+
 function scanPlainAuthorityUserinfo(str, authStart, enclosingQuote) {
   const n = str.length;
   const ctx = createAuthorityScanState();
   let p = authStart;
   while (p < n) {
-    if (recordAuthorityToken(ctx, str, p, p + 1, str.charCodeAt(p), enclosingQuote)) break;
-    p += 1;
+    const step = stepPlainAuthorityAt(ctx, str, p, enclosingQuote);
+    if (step === 0) break;
+    p += step;
   }
   return { lastAt: shouldAcceptAuthorityUserinfo(str, authStart, ctx) ? ctx.lastAt : -1, nextPos: p };
 }
@@ -721,17 +849,26 @@ function countPercent25Prefix(str, pos, maxCount) {
 }
 
 function decodeEncodedAuthorityPercent(str, p, encodedLevel) {
-  const pct25Count = countPercent25Prefix(str, p, encodedLevel);
-  const hexPos = p + 1 + pct25Count * 2;
-  const byte = decodeHexByteAt(str, hexPos);
-  if (byte < 0) return { kind: 'opaque', step: 1, code: 0 };
-  const step = hexPos + 2 - p;
-  if (pct25Count >= encodedLevel) return { kind: 'opaque', step, code: 0 };
-  if (pct25Count === encodedLevel - 1) return { kind: 'token', step, code: byte };
-  if (byte <= 32 || URL_AUTHORITY_HARD_STOP_CODES.has(byte) || URL_USERINFO_SUBDELIM_CODES.has(byte)) {
-    return { kind: 'stop', step: 0, code: 0 };
+  const unit = decodePercentUnitAt(str, p, encodedLevel + 2);
+  if (!unit) return { kind: AUTHORITY_DECODE_KIND.OPAQUE, step: 1, code: 0 };
+  if (unit.depth > encodedLevel) {
+    if (unit.byte === 64 || unit.byte === 58) {
+      return { kind: AUTHORITY_DECODE_KIND.TOKEN, step: unit.step, code: unit.byte };
+    }
+    if (unit.byte <= 32) {
+      return { kind: AUTHORITY_DECODE_KIND.STOP, step: 0, code: 0 };
+    }
+    return { kind: AUTHORITY_DECODE_KIND.OPAQUE, step: unit.step, code: 0 };
   }
-  return byte === 64 || byte === 58 ? { kind: 'token', step, code: byte } : { kind: 'opaque', step: 1, code: 0 };
+  if (unit.depth === encodedLevel) {
+    return { kind: AUTHORITY_DECODE_KIND.TOKEN, step: unit.step, code: unit.byte };
+  }
+  if (unit.byte <= 32 || URL_AUTHORITY_HARD_STOP_CODES.has(unit.byte) || URL_USERINFO_SUBDELIM_CODES.has(unit.byte)) {
+    return { kind: AUTHORITY_DECODE_KIND.STOP, step: 0, code: 0 };
+  }
+  return unit.byte === 64 || unit.byte === 58
+    ? { kind: AUTHORITY_DECODE_KIND.TOKEN, step: unit.step, code: unit.byte }
+    : { kind: AUTHORITY_DECODE_KIND.OPAQUE, step: 1, code: 0 };
 }
 
 function stepEncodedAuthorityAt(ctx, str, p, encodedLevel, enclosingQuote) {
@@ -741,8 +878,13 @@ function stepEncodedAuthorityAt(ctx, str, p, encodedLevel, enclosingQuote) {
     return recordAuthorityToken(ctx, str, p, p + 1, ch, enclosingQuote) ? 0 : 1;
   }
   const dec = decodeEncodedAuthorityPercent(str, p, encodedLevel);
-  if (dec.kind === 'stop') return 0;
-  if (dec.kind === 'token' && recordAuthorityToken(ctx, str, p, p + dec.step, dec.code, enclosingQuote)) return 0;
+  if (dec.kind === AUTHORITY_DECODE_KIND.STOP) return 0;
+  if (
+    dec.kind === AUTHORITY_DECODE_KIND.TOKEN &&
+    recordAuthorityToken(ctx, str, p, p + dec.step, dec.code, enclosingQuote)
+  ) {
+    return 0;
+  }
   return dec.step;
 }
 
@@ -801,7 +943,7 @@ function redactUrlUserinfoLinear(str) {
       i += 1;
       continue;
     }
-    const hit = matchUrlUserinfoAt(str, i, ch, tracker.depths[0] || 0);
+    const hit = matchUrlUserinfoAt(str, i, ch, tracker.depths.get(0) || 0);
     if (!hit) {
       i += 1;
       continue;
@@ -913,36 +1055,49 @@ function hasFormKeySpecialChar(rawKey) {
   return false;
 }
 
+const HEX_ESC_WHITESPACE_SET = Object.freeze(new Set(['x0a', 'x0d', 'x09', 'x20']));
+const UNICODE_ESC_WHITESPACE_SET = Object.freeze(new Set(['u000a', 'u000d', 'u0009', 'u0020']));
+
+function isEscapedWhitespaceBefore(str, pos, prev) {
+  if (pos >= 2 && str.charCodeAt(pos - 2) === 92 && JSON_ESCAPE_WHITESPACE_CODES.has(prev)) {
+    return true;
+  }
+  if (pos >= 4 && str.charCodeAt(pos - 4) === 92 && HEX_ESC_WHITESPACE_SET.has(str.slice(pos - 3, pos).toLowerCase())) {
+    return true;
+  }
+  return (
+    pos >= 6 &&
+    str.charCodeAt(pos - 6) === 92 &&
+    UNICODE_ESC_WHITESPACE_SET.has(str.slice(pos - 5, pos).toLowerCase())
+  );
+}
+
+function isPercentWhitespaceHexAt(str, hexPos) {
+  return (
+    isHexPairAt(str, hexPos, 48, 57, 57) || // 09 (\t)
+    isHexPairAt(str, hexPos, 48, 65, 97) || // 0A (\n)
+    isHexPairAt(str, hexPos, 48, 68, 100) || // 0D (\r)
+    isHexPairAt(str, hexPos, 50, 48, 48) // 20 (space)
+  );
+}
+
+function isPercentEncodedWhitespaceBefore(str, pos) {
+  if (pos < 3) return false;
+  const hexPos = pos - 2;
+  if (!isPercentWhitespaceHexAt(str, hexPos)) return false;
+  let pctIdx = hexPos - 1;
+  for (let lvl = 0; lvl < 3 && pctIdx >= 2; lvl += 1) {
+    if (!isHexPairAt(str, pctIdx - 1, 50, 53, 53)) break;
+    pctIdx -= 2;
+  }
+  return pctIdx >= 0 && str.charCodeAt(pctIdx) === 37;
+}
+
 function isFormParamStartBoundary(str, pos) {
   if (pos === 0) return true;
   const prev = str.charCodeAt(pos - 1);
   if (FORM_PARAM_BOUNDARY_CODES.has(prev)) return true;
-  if (pos >= 2 && str.charCodeAt(pos - 2) === 92 && JSON_ESCAPE_WHITESPACE_CODES.has(prev)) return true;
-  if (pos >= 4 && str.charCodeAt(pos - 4) === 92) {
-    const hexEsc = str.slice(pos - 3, pos).toLowerCase();
-    if (hexEsc === 'x0a' || hexEsc === 'x0d' || hexEsc === 'x09' || hexEsc === 'x20') return true;
-  }
-  if (pos >= 6 && str.charCodeAt(pos - 6) === 92) {
-    const esc = str.slice(pos - 5, pos).toLowerCase();
-    if (esc === 'u000a' || esc === 'u000d' || esc === 'u0009' || esc === 'u0020') return true;
-  }
-  if (pos >= 3) {
-    const hexPos = pos - 2;
-    const isPctWs =
-      isHexPairAt(str, hexPos, 48, 57, 57) || // 09 (\t)
-      isHexPairAt(str, hexPos, 48, 65, 97) || // 0A (\n)
-      isHexPairAt(str, hexPos, 48, 68, 100) || // 0D (\r)
-      isHexPairAt(str, hexPos, 50, 48, 48); // 20 (space)
-    if (isPctWs) {
-      let pctIdx = hexPos - 1;
-      for (let lvl = 0; lvl < 3 && pctIdx >= 2; lvl += 1) {
-        if (!isHexPairAt(str, pctIdx - 1, 50, 53, 53)) break;
-        pctIdx -= 2;
-      }
-      if (pctIdx >= 0 && str.charCodeAt(pctIdx) === 37) return true;
-    }
-  }
-  return false;
+  return isEscapedWhitespaceBefore(str, pos, prev) || isPercentEncodedWhitespaceBefore(str, pos);
 }
 
 function skipHorizontalSpaces(str, pos) {
@@ -951,6 +1106,27 @@ function skipHorizontalSpaces(str, pos) {
     const ch = str.charCodeAt(p);
     if (ch !== 32 && ch !== 9) break;
     p += 1;
+  }
+  return p;
+}
+
+function skipCliArgSpaces(str, pos) {
+  let p = pos;
+  const n = str.length;
+  while (p < n) {
+    const ch = str.charCodeAt(p);
+    if (ch === 32 || ch === 9 || ch === 10 || ch === 13) {
+      p += 1;
+      continue;
+    }
+    if (ch === 92 && p + 1 < n) {
+      const next = str.charCodeAt(p + 1);
+      if (next === 10 || next === 13 || JSON_ESCAPE_WHITESPACE_CODES.has(next)) {
+        p += 2;
+        continue;
+      }
+    }
+    break;
   }
   return p;
 }
@@ -1168,25 +1344,25 @@ function canOpenQuoteAt(str, quotePos, quoteCode, bsRun = 0, tracker = null, dep
 
 function createQuoteTracker() {
   return {
-    depths: Object.create(null),
-    counts: Object.create(null),
+    depths: new Map(),
+    counts: new Map(),
     lineStart: 0,
-    lineQuotes: Object.create(null),
+    lineQuotes: new Map(),
   };
 }
 
 function resetQuoteTracker(tracker, nextLineStart = 0) {
-  tracker.depths = Object.create(null);
-  tracker.counts = Object.create(null);
+  tracker.depths.clear();
+  tracker.counts.clear();
   tracker.lineStart = nextLineStart;
-  tracker.lineQuotes = Object.create(null);
+  tracker.lineQuotes.clear();
 }
 
 function clearDeeperQuotes(tracker, minBs) {
-  for (const key of Object.keys(tracker.depths)) {
-    if (Number(key) > minBs) {
-      delete tracker.depths[key];
-      delete tracker.counts[key];
+  for (const key of Array.from(tracker.depths.keys())) {
+    if (key > minBs) {
+      tracker.depths.delete(key);
+      tracker.counts.delete(key);
     }
   }
 }
@@ -1222,10 +1398,10 @@ function buildLineQuoteEntry(str, lineStart, quoteCode, depthBs) {
 
 function getLineQuoteEntry(tracker, str, quoteCode, depthBs) {
   const key = `${quoteCode}:${depthBs}`;
-  let entry = tracker.lineQuotes[key];
+  let entry = tracker.lineQuotes.get(key);
   if (!entry) {
     entry = buildLineQuoteEntry(str, tracker.lineStart, quoteCode, depthBs);
-    tracker.lineQuotes[key] = entry;
+    tracker.lineQuotes.set(key, entry);
   }
   return entry;
 }
@@ -1279,27 +1455,27 @@ function isNestedSameQuoteOpen(tracker, str, quotePos, quoteCode, bsRun, depthBs
 
 function advanceQuoteTracker(tracker, str, quotePos, quoteCode, bsRun) {
   const depthBs = resolveEffectiveQuoteDepth(bsRun);
-  if (depthBs > 0 && !tracker.depths[0]) return;
-  const current = tracker.depths[depthBs] || 0;
+  if (depthBs > 0 && !tracker.depths.get(0)) return;
+  const current = tracker.depths.get(depthBs) || 0;
   if (current === 0) {
     if (canOpenQuoteAt(str, quotePos, quoteCode, bsRun, tracker, depthBs)) {
-      tracker.depths[depthBs] = quoteCode;
-      tracker.counts[depthBs] = 1;
+      tracker.depths.set(depthBs, quoteCode);
+      tracker.counts.set(depthBs, 1);
     }
     return;
   }
   if (current !== quoteCode) return;
   if (isNestedSameQuoteOpen(tracker, str, quotePos, quoteCode, bsRun, depthBs)) {
-    tracker.counts[depthBs] = (tracker.counts[depthBs] || 1) + 1;
+    tracker.counts.set(depthBs, (tracker.counts.get(depthBs) || 1) + 1);
     return;
   }
-  const remaining = (tracker.counts[depthBs] || 1) - 1;
+  const remaining = (tracker.counts.get(depthBs) || 1) - 1;
   if (remaining > 0) {
-    tracker.counts[depthBs] = remaining;
+    tracker.counts.set(depthBs, remaining);
     return;
   }
-  delete tracker.depths[depthBs];
-  delete tracker.counts[depthBs];
+  tracker.depths.delete(depthBs);
+  tracker.counts.delete(depthBs);
   clearDeeperQuotes(tracker, depthBs);
 }
 
@@ -1309,10 +1485,10 @@ function isLikelyClosingQuote(str, quotePos, quoteCode, valBs, tracker) {
   if (nextCh === 10 || nextCh === 13) return true;
   if (!tracker) return isOuterStructuralDelimiterAfter(str, quotePos + 1);
   const depthBs = resolveEffectiveQuoteDepth(valBs);
-  if ((tracker.depths[depthBs] || 0) === quoteCode) {
+  if ((tracker.depths.get(depthBs) || 0) === quoteCode) {
     return !isNestedSameQuoteOpen(tracker, str, quotePos, quoteCode, valBs, depthBs);
   }
-  const outerD0 = tracker.depths[0] || 0;
+  const outerD0 = tracker.depths.get(0) || 0;
   return Boolean(valBs > 0 && outerD0 !== 0 && nextCh === outerD0 && isClosingQuoteLookahead(str, quotePos + 2));
 }
 
@@ -1443,7 +1619,7 @@ function stepParamListBackslash(str, p, startPos, tracker) {
   if (!isPrecededByEquals(str, p, startPos) || isLikelyClosingQuote(str, afterBs, q, bs, tracker)) {
     return -1;
   }
-  const quoted = scanEscapedQuotedValue(str, afterBs + 1, q, bs, tracker ? tracker.depths[0] || 0 : 0);
+  const quoted = scanEscapedQuotedValue(str, afterBs + 1, q, bs, tracker ? tracker.depths.get(0) || 0 : 0);
   return quoted.nextPos > p ? quoted.nextPos : afterBs + 1;
 }
 
@@ -1456,7 +1632,7 @@ function stepParamListQuote(str, p, startPos, tracker) {
     if (!isPrecededByEquals(str, p, startPos) || isLikelyClosingQuote(str, p, ch, 0, tracker)) {
       return -1;
     }
-    const quoted = scanEscapedQuotedValuePlain(str, p + 1, ch, tracker ? tracker.depths[0] || 0 : 0);
+    const quoted = scanEscapedQuotedValuePlain(str, p + 1, ch, tracker ? tracker.depths.get(0) || 0 : 0);
     return quoted.nextPos > p + 1 ? quoted.nextPos : -1;
   }
   return p + 1;
@@ -1469,25 +1645,36 @@ function isParamListBoundaryAfterSpace(str, wsPos) {
   return tokEnd > afterWs && isNextFieldBoundaryToken(str.slice(afterWs, tokEnd));
 }
 
+function isParamListStopChar(ch) {
+  return ch === 10 || ch === 13 || ch === 125;
+}
+
+function isParamListSpaceBoundary(str, p, startPos, ch) {
+  return (ch === 32 || ch === 9) && p > startPos && isParamListBoundaryAfterSpace(str, p);
+}
+
+function trimTrailingHorizontalSpaces(str, startPos, endPos) {
+  let p = endPos;
+  while (p > startPos && (str.charCodeAt(p - 1) === 32 || str.charCodeAt(p - 1) === 9)) {
+    p -= 1;
+  }
+  return p;
+}
+
 function scanParamListAuthValue(str, startPos, tracker = null) {
   const n = str.length;
   let p = startPos;
   while (p < n) {
     const ch = str.charCodeAt(p);
-    if (ch === 10 || ch === 13 || ch === 125) break;
+    if (isParamListStopChar(ch) || isParamListSpaceBoundary(str, p, startPos, ch)) break;
     if (ch === 124 && p > startPos && str.charCodeAt(p - 1) === 32) {
       return p - 1;
-    }
-    if ((ch === 32 || ch === 9) && p > startPos && isParamListBoundaryAfterSpace(str, p)) {
-      break;
     }
     const next = stepParamListQuote(str, p, startPos, tracker);
     if (next < 0) break;
     p = next;
   }
-  while (p > startPos && (str.charCodeAt(p - 1) === 32 || str.charCodeAt(p - 1) === 9)) {
-    p -= 1;
-  }
+  p = trimTrailingHorizontalSpaces(str, startPos, p);
   return p > startPos ? p : null;
 }
 
@@ -1499,7 +1686,7 @@ function scanQuotedAt(str, pos, tracker = null) {
   if (quoteCode !== 34 && quoteCode !== 39) return null;
   if (isLikelyClosingQuote(str, quotePos, quoteCode, valBs, tracker)) return null;
   const contentStart = quotePos + 1;
-  const outerQuoteCode = valBs === 0 && tracker ? tracker.depths[0] || 0 : 0;
+  const outerQuoteCode = valBs === 0 && tracker ? tracker.depths.get(0) || 0 : 0;
   const { contentEnd, nextPos } = scanEscapedQuotedValue(str, contentStart, quoteCode, valBs, outerQuoteCode);
   return { contentStart, contentEnd, nextPos };
 }
@@ -1684,12 +1871,25 @@ function scanCliCookieRun(str, pos) {
 }
 
 function scanCliCookieArg(str, pos, tracker) {
-  let end = scanCliCookieRun(str, pos);
-  if (end > pos && str.charCodeAt(end - 1) === 61 && end < str.length) {
-    const quoted = scanQuotedAt(str, end, tracker);
-    if (quoted) end = quoted.nextPos;
+  let p = pos;
+  const n = str.length;
+  while (p < n) {
+    const runEnd = scanCliCookieRun(str, p);
+    if (runEnd > p) {
+      p = runEnd;
+      if (p < n && str.charCodeAt(p - 1) === 61) {
+        const quoted = scanQuotedAt(str, p, tracker);
+        if (quoted && quoted.nextPos > p) {
+          p = quoted.nextPos;
+        }
+      }
+      continue;
+    }
+    const quoted = scanQuotedAt(str, p, tracker);
+    if (!quoted || quoted.nextPos <= p) break;
+    p = quoted.nextPos;
   }
-  return end;
+  return p;
 }
 
 function scanCookieHeaderOrCliValue(str, valStart, singleCliToken, tracker) {
@@ -1701,18 +1901,51 @@ function scanCookieHeaderOrCliValue(str, valStart, singleCliToken, tracker) {
   return isSentinelRedactedValue(str.slice(valStart, cookieEnd)) ? null : cookieEnd;
 }
 
+function isCliCookieContinuationAt(str, nextPos, tracker) {
+  if (nextPos >= str.length) return false;
+  const nextCh = str.charCodeAt(nextPos);
+  if (isCliCookieTokenChar(nextCh)) return true;
+  if (nextCh === 34 || nextCh === 39 || nextCh === 92) {
+    const nextQuoted = scanQuotedAt(str, nextPos, tracker);
+    return Boolean(nextQuoted && nextQuoted.nextPos > nextPos);
+  }
+  return false;
+}
+
+function isDirectQuotedContinuationCookie(str, nextPos, isCookieHeader, singleCliToken, tracker) {
+  if (!isCookieHeader || nextPos >= str.length) return false;
+  if (str.charCodeAt(nextPos) === 61) return true;
+  return singleCliToken && isCliCookieContinuationAt(str, nextPos, tracker);
+}
+
+function scanDirectQuotedHeaderValue(str, valStart, isCookieHeader, singleCliToken, tracker) {
+  const directQuoted = scanQuotedAt(str, valStart, tracker);
+  if (!directQuoted || isDirectQuotedContinuationCookie(str, directQuoted.nextPos, isCookieHeader, singleCliToken, tracker)) {
+    return 0;
+  }
+  if (directQuoted.contentEnd <= directQuoted.contentStart) return -1;
+  if (isSentinelRedactedValue(str.slice(directQuoted.contentStart, directQuoted.contentEnd))) return -1;
+  return directQuoted.nextPos;
+}
+
+function scanPlainFallbackToken(str, valStart) {
+  const tokEnd = scanTokenRun(str, valStart);
+  if (tokEnd === valStart) return null;
+  const rawTok = str.slice(valStart, tokEnd);
+  if (isSentinelRedactedValue(rawTok) || JSON_LITERAL_KEYWORDS.has(rawTok.toLowerCase())) {
+    return null;
+  }
+  return tokEnd;
+}
+
 function scanUnquotedHeaderOrAuthValue(
   str,
   valStart,
   { isCookieHeader = false, isAuthHeader = false, singleCliToken = false, tracker = null } = {}
 ) {
   if (valStart >= str.length || str.startsWith('[REDACTED]', valStart)) return null;
-  const directQuoted = scanQuotedAt(str, valStart, tracker);
-  if (directQuoted && (!isCookieHeader || str.charCodeAt(directQuoted.nextPos) !== 61)) {
-    if (directQuoted.contentEnd <= directQuoted.contentStart) return null;
-    if (isSentinelRedactedValue(str.slice(directQuoted.contentStart, directQuoted.contentEnd))) return null;
-    return directQuoted.nextPos;
-  }
+  const quotedEnd = scanDirectQuotedHeaderValue(str, valStart, isCookieHeader, singleCliToken, tracker);
+  if (quotedEnd !== 0) return quotedEnd > 0 ? quotedEnd : null;
   if (isCookieHeader) {
     return scanCookieHeaderOrCliValue(str, valStart, singleCliToken, tracker);
   }
@@ -1722,14 +1955,7 @@ function scanUnquotedHeaderOrAuthValue(
   });
   if (schemeEnd === -1) return null;
   if (schemeEnd !== null) return schemeEnd;
-
-  const tokEnd = scanTokenRun(str, valStart);
-  if (tokEnd === valStart) return null;
-  const rawTok = str.slice(valStart, tokEnd);
-  if (isSentinelRedactedValue(rawTok) || JSON_LITERAL_KEYWORDS.has(rawTok.toLowerCase())) {
-    return null;
-  }
-  return tokEnd;
+  return scanPlainFallbackToken(str, valStart);
 }
 
 function isMatchingKeyBackslashDepth(openBs, closeBs) {
@@ -1807,7 +2033,7 @@ function tryMatchQuotedFieldValue(str, keyInfo, candidateStart, tracker) {
     return { replaceStart: -1, replaceEnd: -1, nextPos: keyInfo.keyCloseQuotePos + 1 };
   }
   const contentStart = valQuotePos + 1;
-  const outerQuoteCode = valBs === 0 && tracker ? tracker.depths[0] || 0 : 0;
+  const outerQuoteCode = valBs === 0 && tracker ? tracker.depths.get(0) || 0 : 0;
   const { contentEnd, nextPos } = scanEscapedQuotedValue(str, contentStart, valQuoteCode, valBs, outerQuoteCode);
   if (contentEnd > contentStart) {
     return { replaceStart: contentStart, replaceEnd: contentEnd, nextPos };
@@ -1891,7 +2117,7 @@ function redactQuotedSecretFields(str) {
   return lastCopied === 0 ? str : out + str.slice(lastCopied);
 }
 
-const API_KEY_PREFIXES = Object.freeze([
+const API_KEY_PREFIXES = deepFreeze([
   { prefix: 'sk-', minLen: 11 },
   { prefix: 'aiza', minLen: 16 },
   { prefix: 'gsk_', minLen: 12 },
@@ -1939,11 +2165,16 @@ function isSpaceSeparatedCliSecretFlag(leadHyphens, norm, sepPos, wordEnd, sepCh
   return leadHyphens === 1 && SINGLE_DASH_CLI_SECRET_FLAGS.has(norm);
 }
 
+function isMatchingSecretHeaderOrCliFlag(norm, leadHyphens) {
+  if (NORMALIZED_SECRET_HEADER_SET.has(norm) && norm !== 'auth') return true;
+  return leadHyphens >= 2 && CLI_ONLY_SECRET_FLAGS.has(norm);
+}
+
 function matchUnquotedHeaderAssignment(str, wordEnd, wordLower, tracker, leadHyphens = 0, singleCliToken = false) {
   if (wordLower.length < 3 || wordLower.length > 24) return null;
   const norm = wordLower.indexOf('-') !== -1 ? wordLower.replace(/-/g, '_') : wordLower;
-  if (!NORMALIZED_SECRET_HEADER_SET.has(norm) || norm === 'auth') return null;
-  const sepPos = skipHorizontalSpaces(str, wordEnd);
+  if (!isMatchingSecretHeaderOrCliFlag(norm, leadHyphens)) return null;
+  const sepPos = leadHyphens > 0 ? skipCliArgSpaces(str, wordEnd) : skipHorizontalSpaces(str, wordEnd);
   if (sepPos >= str.length) return null;
   const sepCh = str.charCodeAt(sepPos);
   let valStart;
@@ -2027,6 +2258,12 @@ function isCliBasicUserFlag(leadHyphens, lower) {
   return false;
 }
 
+function isCliCertFlag(leadHyphens, lower, rawFirstChar) {
+  if (leadHyphens === 1) return lower === 'e' && rawFirstChar === 69;
+  if (leadHyphens >= 2) return lower === 'cert' || lower === 'proxy-cert';
+  return false;
+}
+
 function findCharCodeInRange(str, start, end, targetCode) {
   for (let p = start; p < end; p += 1) {
     if (str.charCodeAt(p) === targetCode) return p;
@@ -2034,38 +2271,93 @@ function findCharCodeInRange(str, start, end, targetCode) {
   return -1;
 }
 
-function extractColonPasswordRange(str, start, end, nextPos) {
-  const colonPos = findCharCodeInRange(str, start, end, 58);
-  if (colonPos < start || colonPos + 1 >= end) return null;
+function extractColonPasswordRange(str, start, end, nextPos, { skipWindowsDrive = false } = {}) {
+  let searchStart = start;
+  if (
+    skipWindowsDrive &&
+    start + 2 < end &&
+    isAsciiLetter(str.charCodeAt(start)) &&
+    str.charCodeAt(start + 1) === 58 &&
+    (str.charCodeAt(start + 2) === 92 || str.charCodeAt(start + 2) === 47)
+  ) {
+    searchStart = start + 2;
+  }
+  const colonPos = findCharCodeInRange(str, searchStart, end, 58);
+  if (colonPos < searchStart || colonPos + 1 >= end) return null;
   if (str.startsWith('://', colonPos) || str.startsWith('[REDACTED]', colonPos + 1)) return null;
   return { start: colonPos + 1, end, nextPos };
 }
 
-function matchCliBasicUserFlag(str, wordEnd, wordLower, leadHyphens, tracker) {
-  if (leadHyphens === 1 && wordLower.length > 1 && wordLower.charCodeAt(0) === 117 && str.charCodeAt(wordEnd) === 58) {
-    const tokEnd = scanTokenRun(str, wordEnd);
-    return tokEnd > wordEnd ? extractColonPasswordRange(str, wordEnd, tokEnd, tokEnd) : null;
-  }
-  if (!isCliBasicUserFlag(leadHyphens, wordLower)) return null;
-  const sepPos = skipHorizontalSpaces(str, wordEnd);
-  if (sepPos >= str.length) return null;
+function resolveCliFlagArgStart(str, wordEnd, leadHyphens, allowAttached = false) {
+  const sepPos = skipCliArgSpaces(str, wordEnd);
+  if (sepPos >= str.length) return -1;
   const sepCh = str.charCodeAt(sepPos);
-  let valStart;
-  if (sepCh === 61) {
-    valStart = skipHorizontalSpaces(str, sepPos + 1);
-  } else if (sepPos > wordEnd && sepCh !== 45) {
-    valStart = sepPos;
-  } else if (leadHyphens === 1 && sepPos === wordEnd && (sepCh === 34 || sepCh === 39)) {
-    valStart = sepPos;
-  } else {
-    return null;
+  if (sepCh === 61) return skipHorizontalSpaces(str, sepPos + 1);
+  if (sepPos > wordEnd && sepCh !== 45) return sepPos;
+  if (leadHyphens === 1 && sepPos === wordEnd) {
+    if (sepCh === 34 || sepCh === 39) return sepPos;
+    if (allowAttached && (sepCh === 58 || sepCh === 47 || sepCh === 46 || sepCh === 92)) return sepPos;
   }
+  return -1;
+}
+
+function scanCliCertTokenRun(str, pos) {
+  let p = pos;
+  while (p < str.length) {
+    const ch = str.charCodeAt(p);
+    if (!isTokenChar(ch) && ch !== 92) break;
+    p += 1;
+  }
+  return p;
+}
+
+function scanCliColonArgEnd(str, startPos, tracker, isCert) {
+  let p = startPos;
+  const n = str.length;
+  while (p < n) {
+    const runEnd = isCert ? scanCliCertTokenRun(str, p) : scanTokenRun(str, p);
+    if (runEnd > p) {
+      p = runEnd;
+      continue;
+    }
+    const quoted = scanQuotedAt(str, p, tracker);
+    if (!quoted || quoted.nextPos <= p) break;
+    p = quoted.nextPos;
+  }
+  return p;
+}
+
+function scanCliColonSecretArg(str, valStart, tracker, opts) {
+  const isCert = Boolean(opts && opts.skipWindowsDrive);
   const quoted = scanQuotedAt(str, valStart, tracker);
   if (quoted) {
-    return extractColonPasswordRange(str, quoted.contentStart, quoted.contentEnd, quoted.nextPos);
+    const argEnd = scanCliColonArgEnd(str, quoted.nextPos, tracker, isCert);
+    if (argEnd > quoted.nextPos) {
+      return extractColonPasswordRange(str, valStart, argEnd, argEnd, opts);
+    }
+    return extractColonPasswordRange(str, quoted.contentStart, quoted.contentEnd, quoted.nextPos, opts);
   }
-  const tokEnd = scanTokenRun(str, valStart);
-  return tokEnd > valStart ? extractColonPasswordRange(str, valStart, tokEnd, tokEnd) : null;
+  const argEnd = scanCliColonArgEnd(str, valStart, tracker, isCert);
+  return argEnd > valStart ? extractColonPasswordRange(str, valStart, argEnd, argEnd, opts) : null;
+}
+
+function matchCliBasicUserFlag(str, candStart, wordEnd, wordLower, leadHyphens, tracker) {
+  if (leadHyphens === 1 && wordLower.length > 1 && str.charCodeAt(candStart) === 117) {
+    return scanCliColonSecretArg(str, candStart + 1, tracker);
+  }
+  if (!isCliBasicUserFlag(leadHyphens, wordLower)) return null;
+  const valStart = resolveCliFlagArgStart(str, wordEnd, leadHyphens, true);
+  return valStart >= 0 ? scanCliColonSecretArg(str, valStart, tracker) : null;
+}
+
+function matchCliCertPassFlag(str, candStart, wordEnd, wordLower, leadHyphens, tracker) {
+  const opts = { skipWindowsDrive: true };
+  if (leadHyphens === 1 && wordLower.length > 1 && str.charCodeAt(candStart) === 69) {
+    return scanCliColonSecretArg(str, candStart + 1, tracker, opts);
+  }
+  if (!isCliCertFlag(leadHyphens, wordLower, str.charCodeAt(candStart))) return null;
+  const valStart = resolveCliFlagArgStart(str, wordEnd, leadHyphens, true);
+  return valStart >= 0 ? scanCliColonSecretArg(str, valStart, tracker, opts) : null;
 }
 
 function extractCliCookieValueRange(str, start, end, nextPos) {
@@ -2081,13 +2373,26 @@ function extractCliCookieValueRange(str, start, end, nextPos) {
   return { start, end, nextPos };
 }
 
+function matchCliCookieValueAt(str, startPos, tracker) {
+  const quoted = scanQuotedAt(str, startPos, tracker);
+  if (quoted) {
+    if (isCliCookieContinuationAt(str, quoted.nextPos, tracker)) {
+      const argEnd = scanCliCookieArg(str, quoted.nextPos, tracker);
+      return extractCliCookieValueRange(str, startPos, argEnd, argEnd);
+    }
+    return extractCliCookieValueRange(str, quoted.contentStart, quoted.contentEnd, quoted.nextPos);
+  }
+  const argEnd = scanCliCookieArg(str, startPos, tracker);
+  return argEnd > startPos + 1 ? extractCliCookieValueRange(str, startPos, argEnd, argEnd) : null;
+}
+
 function matchCliCookieFlag(str, candStart, wordEnd, wordLower, leadHyphens, tracker) {
   if (leadHyphens !== 1 || str.charCodeAt(candStart) !== 98) return null;
   if (wordLower.length > 1) {
     const argEnd = scanCliCookieArg(str, candStart + 1, tracker);
     return argEnd > candStart + 2 ? extractCliCookieValueRange(str, candStart + 1, argEnd, argEnd) : null;
   }
-  const sepPos = skipHorizontalSpaces(str, wordEnd);
+  const sepPos = skipCliArgSpaces(str, wordEnd);
   if (sepPos >= str.length) return null;
   const sepCh = str.charCodeAt(sepPos);
   if (sepPos === wordEnd && sepCh !== 34 && sepCh !== 39) {
@@ -2095,12 +2400,7 @@ function matchCliCookieFlag(str, candStart, wordEnd, wordLower, leadHyphens, tra
     return argEnd > wordEnd + 1 ? extractCliCookieValueRange(str, wordEnd, argEnd, argEnd) : null;
   }
   if (sepCh === 45) return null;
-  const quoted = scanQuotedAt(str, sepPos, tracker);
-  if (quoted) {
-    return extractCliCookieValueRange(str, quoted.contentStart, quoted.contentEnd, quoted.nextPos);
-  }
-  const argEnd = scanCliCookieArg(str, sepPos, tracker);
-  return argEnd > sepPos + 1 ? extractCliCookieValueRange(str, sepPos, argEnd, argEnd) : null;
+  return matchCliCookieValueAt(str, sepPos, tracker);
 }
 
 function matchUnquotedWordCandidates(str, wordEnd, candidates, tracker) {
@@ -2118,8 +2418,11 @@ function matchUnquotedWordCandidates(str, wordEnd, candidates, tracker) {
     );
     if (headerEnd !== null) return { start: cand.start, end: headerEnd };
 
-    const cliUserHit = matchCliBasicUserFlag(str, wordEnd, cand.lower, cand.leadHyphens, tracker);
+    const cliUserHit = matchCliBasicUserFlag(str, cand.start, wordEnd, cand.lower, cand.leadHyphens, tracker);
     if (cliUserHit) return cliUserHit;
+
+    const cliCertHit = matchCliCertPassFlag(str, cand.start, wordEnd, cand.lower, cand.leadHyphens, tracker);
+    if (cliCertHit) return cliCertHit;
 
     const cliCookieHit = matchCliCookieFlag(str, cand.start, wordEnd, cand.lower, cand.leadHyphens, tracker);
     if (cliCookieHit) return cliCookieHit;
@@ -2140,6 +2443,17 @@ function scanWordEnd(str, start) {
 
 function isUnquotedWordStartAt(str, pos, ch) {
   return isAsciiWordOrHyphenChar(ch) && (pos === 0 || !isAsciiWordOrHyphenChar(str.charCodeAt(pos - 1)));
+}
+
+function resetQuoteTrackerIfCrossedLine(str, startPos, endPos, tracker) {
+  let lastNl = -1;
+  for (let p = startPos; p < endPos; p += 1) {
+    const c = str.charCodeAt(p);
+    if (c === 10 || c === 13) lastNl = p;
+  }
+  if (lastNl >= 0) {
+    resetQuoteTracker(tracker, lastNl + 1);
+  }
 }
 
 function redactUnquotedSecretsLinear(str) {
@@ -2168,7 +2482,9 @@ function redactUnquotedSecretsLinear(str) {
         out += str.slice(lastCopied, hit.start) + REDACTED_MARKER;
         lastCopied = hit.end;
       }
-      i = hit.nextPos !== undefined ? hit.nextPos : hit.end;
+      const nextIdx = hit.nextPos !== undefined ? hit.nextPos : hit.end;
+      resetQuoteTrackerIfCrossedLine(str, i, nextIdx, tracker);
+      i = nextIdx;
       continue;
     }
     i = wordEnd;
@@ -2232,9 +2548,9 @@ function findForbiddenSecretKeyDeepInner(value, depth, seen, state) {
   if (Array.isArray(value)) {
     return findForbiddenSecretInArray(value, depth, seen, state);
   }
-  for (const k of Object.keys(value)) {
+  for (const [k, child] of Object.entries(value)) {
     if (isForbiddenSecretFieldName(k)) return k;
-    const hit = findForbiddenSecretKeyDeepInner(value[k], depth + 1, seen, state);
+    const hit = findForbiddenSecretKeyDeepInner(child, depth + 1, seen, state);
     if (hit) return hit;
   }
   return null;
@@ -2256,7 +2572,7 @@ function findForbiddenSecretKeyDeep(value, depth = 0, seen = new WeakMap()) {
 }
 
 // ============================================================================
-// Fail-Closed Allowlist Error Sanitizer (Extenra v5.0.0 symmetric fallback)
+// Fail-Closed Allowlist Error Sanitizer (Extenra v6.0.0 symmetric fallback)
 // ============================================================================
 
 const STRICT_DIAGNOSTIC_CODE_RE = /^[A-Z][A-Z0-9_]{1,63}$/;
@@ -2423,21 +2739,83 @@ const ALLOWED_DIAGNOSTIC_CODE_SET = Object.freeze(
     'SETTINGS_LOCK_BUSY',
     'UNSUPPORTED_SETTINGS_SCHEMA_VERSION',
 
-    // Secrets / Ports / Updates / Host Dialog / MCP
+    // Secrets / Ports / Updates / Host Dialog / MCP / Modular Bundles (Extenra v6.0.0)
     'ERR_SECRETS_READ_NOT_ALLOWED',
     'ERR_SECRETS_NOT_DECLARED',
     'ERR_SECRETS_UNAVAILABLE',
     'ERR_SECRETS_SAVE_FAILED',
     'ERR_SECRETS_NET_BRIDGE_REQUIRED',
+    'ERR_SECRETS_EMPTY_VALUE',
+    'ERR_SECRETS_INVALID_KEY',
+    'ERR_SECRETS_INVALID_VALUE',
+    'ERR_SECRETS_MAX_KEYS_EXCEEDED',
+    'ERR_SECRETS_OPERATION_FAILED',
+    'ERR_SECRETS_QUOTA_EXCEEDED',
+    'ERR_SECRETS_VALUE_TOO_LARGE',
+    'ERR_SECRETS_VAULT_CORRUPTED',
+    'ERR_SECRETS_VAULT_UNAVAILABLE',
     'ERR_SECRET_HOST_MISMATCH',
     'ERR_SECRET_NOT_FOUND',
     'ERR_ASSET_CHECKSUM_MISMATCH',
     'ERR_ASSET_CHECKSUM_MISSING',
     'ERR_ASSET_DIGEST_MISMATCH',
+    'ERR_ARCHIVE_EMPTY',
+    'ERR_ARCHIVE_EXTRACT_FAILED',
+    'ERR_ARCHIVE_FILE_LIMIT_EXCEEDED',
+    'ERR_ARCHIVE_INTEGRITY_MISMATCH',
+    'ERR_ARCHIVE_INVALID_ENTRY_SIZE',
+    'ERR_ARCHIVE_SIZE_DRIFT',
+    'ERR_ARCHIVE_SIZE_LIMIT_EXCEEDED',
+    'ERR_ARCHIVE_UNSAFE_PATH',
+    'ERR_BUNDLE_DIR_LIMIT_EXCEEDED',
+    'ERR_BUNDLE_DUPLICATE_MODULE',
+    'ERR_BUNDLE_FILE_LIMIT_EXCEEDED',
+    'ERR_BUNDLE_MODULE_NOT_FOUND',
+    'ERR_BUNDLE_REGISTRY_SEALED',
+    'ERR_BUNDLE_ROOT_NOT_FOUND',
+    'ERR_BUNDLE_SIZE_LIMIT_EXCEEDED',
+    'ERR_BUNDLE_SNAPSHOT_FAILED',
+    'ERR_BUNDLE_SYMLINK_CYCLE',
+    'ERR_BUNDLE_SYMLINK_ESCAPE',
+    'ERR_BUNDLE_SYNTAX_INVALID',
+    'ERR_BUNDLE_UNSAFE_PATH',
+    'ERR_RENDERER_BUNDLE_CASE_COLLISION',
+    'ERR_RENDERER_BUNDLE_ENTRY_ESCAPE',
+    'ERR_RENDERER_BUNDLE_OVERLAP_FORBIDDEN',
+    'ERR_RENDERER_EXEC_TIMEOUT',
+    'ERR_RENDERER_KERNEL_UNAVAILABLE',
+    'ERR_RENDERER_SYMLINK_ESCAPE',
+    'ERR_MANIFEST_BUNDLE_INTEGRITY_MISMATCH',
+    'ERR_MANIFEST_FILE_NOT_FOUND',
+    'ERR_MANIFEST_INTEGRITY_MISMATCH',
+    'ERR_MANIFEST_INVALID_JSON',
+    'ERR_MANIFEST_NON_REGULAR_OR_SYMLINK',
+    'ERR_MANIFEST_SCHEMA_INVALID',
+    'ERR_AMBIGUOUS_MANIFEST',
+    'ERR_FORBIDDEN_ESM_REQUIRE',
+    'ERR_FORBIDDEN_EXTERNAL_REQUIRE',
+    'ERR_FORBIDDEN_PLUGIN_ID',
+    'ERR_FORBIDDEN_REQUIRE_PATH',
+    'ERR_HOST_LIB_FILE_NOT_FOUND',
+    'ERR_HOST_LIB_SHA256_MISMATCH',
+    'ERR_HOST_LIB_URL_MUST_BE_HTTPS',
+    'ERR_HOST_LIB_URL_UNSAFE',
+    'ERR_INVALID_HOST_LIB_SHA256',
+    'ERR_INVALID_HOST_LIB_URL',
+    'ERR_SDK_ESM_UNSUPPORTED_SYNTAX',
+    'ERR_TRUST_HASH_MISMATCH',
+    'ERR_TRUST_POLICY_MISSING_RENDERER_PIN',
+    'ERR_TRUST_POLICY_NOT_APPROVED',
+    'ERR_TRUST_POLICY_RENDERER_MODE_MISMATCH',
+    'ERR_TRUST_POLICY_RENDERER_SHA_MISMATCH',
+    'ERR_TRUST_RENDERER_SHA_REQUIRED',
+    'ERR_TRUST_SHA_CHANGED',
     'ERR_PLUGIN_UPDATE_BUSY',
     'ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL',
     'ERR_UNTRUSTED_ASSET_SOURCE',
+    'ERR_UNTRUSTED_DRAFT_RELEASE',
     'ERR_UNTRUSTED_NO_RELEASE',
+    'ERR_UNTRUSTED_PRERELEASE',
     'ERR_UPDATE_DOWNGRADE_BLOCKED',
     'ERR_UPDATE_PLUGIN_ID_MISMATCH',
     'ERR_UPDATE_REQUEST_RATE_LIMITED',
@@ -2445,10 +2823,15 @@ const ALLOWED_DIAGNOSTIC_CODE_SET = Object.freeze(
     'ERR_SETTINGS_BRIDGE_NOT_BOUND',
     'ERR_SETTINGS_BRIDGE_NOT_DECLARED',
     'ERR_STORAGE_QUOTA_EXCEEDED',
-    'ERR_NO_RESPONSE',
-    'ERR_FETCH_UNAVAILABLE',
-    'ERR_NET_LOOPBACK_NOT_ALLOWED',
-    'ERR_INSTANCE_DISPOSED',
+    'ERR_NET_CREDENTIALS_IN_URL_FORBIDDEN',
+    'ERR_NET_HTTPS_REQUIRED',
+    'ERR_NET_NON_STANDARD_HTTPS_PORT_FORBIDDEN',
+    'ERR_NET_REDIRECT_CHANNEL_SWITCH_FORBIDDEN',
+    'ERR_NET_SCHEME_FORBIDDEN',
+    'ERR_NET_TOO_MANY_REDIRECTS',
+    'ERR_NET_URL_TOO_LONG',
+    'ERR_NET_USER_HTTPS_HOST_LIMIT_EXCEEDED',
+    'ERR_NET_USER_HTTPS_HOST_NOT_APPROVED',
     'ERR_PORT_ROTATE_COOLDOWN',
     'ERR_PORT_TARGET_NOT_ALLOWED',
     'ERR_PORT_ALLOCATE_FAILED',
@@ -2512,6 +2895,7 @@ const ALLOWED_DIAGNOSTIC_CODE_SET = Object.freeze(
     'ERR_INVALID_UPDATE_METADATA',
     'ERR_INVALID_VERSION',
     'ERR_MAIN_HOOK_FORBIDDEN_IN_V3_PLUGIN',
+    'ERR_MAIN_HOOK_FORBIDDEN_IN_V4_PLUGIN',
     'ERR_MANIFEST_UNREADABLE',
     'ERR_MISSING_CAPABILITIES',
     'ERR_MISSING_DISPLAY_NAME',
@@ -2525,7 +2909,6 @@ const ALLOWED_DIAGNOSTIC_CODE_SET = Object.freeze(
     'ERR_RESTRICTED_LOCAL_LOOPBACK_FORBIDDEN',
     'ERR_RESTRICTED_SECRETS_FORBIDDEN',
     'ERR_RESTRICTED_SETTINGS_BRIDGE_FORBIDDEN',
-    'ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL',
     'ERR_UNDECLARED_RENDERER_CAPABILITY',
     'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION',
     'MANIFEST_NOT_FOUND',
@@ -2572,6 +2955,8 @@ const ENDPOINT_FIXED_MESSAGE_CODES = Object.freeze({
   'Endpoint URL hostname is empty': 'ERR_ENDPOINT_MALFORMED_URL',
 });
 
+const ENDPOINT_FIXED_MESSAGE_CODE_MAP = new Map(Object.entries(ENDPOINT_FIXED_MESSAGE_CODES));
+
 const SYS_ERR_CODE_MAP = Object.freeze({
   ECONNREFUSED: 'ERR_NET_CONNECTION_REFUSED',
   ECONNRESET: 'ERR_NET_CONNECTION_RESET',
@@ -2590,18 +2975,22 @@ const SYS_ERR_CODE_MAP = Object.freeze({
   EMFILE: 'ERR_FS_TOO_MANY_OPEN_FILES',
 });
 
+const SYS_ERR_CODE_LOOKUP = new Map(Object.entries(SYS_ERR_CODE_MAP));
+
 const CATEGORY_DEFAULT_SUMMARY = Object.freeze({
-  auth: 'Authentication is required or credentials were rejected.',
-  network: 'Network request failed.',
-  timeout: 'The operation timed out or was aborted.',
-  validation: 'The request or input did not pass validation.',
-  permission: 'The operation is not permitted by policy.',
-  conflict: 'A state or version conflict prevented completion.',
-  filesystem: 'A filesystem operation failed.',
-  unavailable: 'The requested capability or service is unavailable.',
-  rate_limit: 'Rate limit exceeded. Retry later.',
-  internal: 'An unexpected error occurred.',
+  [DIAGNOSTIC_CATEGORY.AUTH]: 'Authentication is required or credentials were rejected.',
+  [DIAGNOSTIC_CATEGORY.NETWORK]: 'Network request failed.',
+  [DIAGNOSTIC_CATEGORY.TIMEOUT]: 'The operation timed out or was aborted.',
+  [DIAGNOSTIC_CATEGORY.VALIDATION]: 'The request or input did not pass validation.',
+  [DIAGNOSTIC_CATEGORY.PERMISSION]: 'The operation is not permitted by policy.',
+  [DIAGNOSTIC_CATEGORY.CONFLICT]: 'A state or version conflict prevented completion.',
+  [DIAGNOSTIC_CATEGORY.FILESYSTEM]: 'A filesystem operation failed.',
+  [DIAGNOSTIC_CATEGORY.UNAVAILABLE]: 'The requested capability or service is unavailable.',
+  [DIAGNOSTIC_CATEGORY.RATE_LIMIT]: 'Rate limit exceeded. Retry later.',
+  [DIAGNOSTIC_CATEGORY.INTERNAL]: 'An unexpected error occurred.',
 });
+
+const CATEGORY_DEFAULT_SUMMARY_MAP = new Map(Object.entries(CATEGORY_DEFAULT_SUMMARY));
 
 const DIAGNOSTIC_CATEGORY_SET = ALLOWED_DIAGNOSTIC_CATEGORY_SET;
 
@@ -2634,7 +3023,7 @@ function sanitizeDiagnosticObject(rawDiagnostic, defaultCategory = DIAGNOSTIC_CA
     category,
     httpStatus,
     retryable: Boolean(rawDiagnostic.retryable),
-    safeSummary: CATEGORY_DEFAULT_SUMMARY[category] || CATEGORY_DEFAULT_SUMMARY.internal,
+    safeSummary: CATEGORY_DEFAULT_SUMMARY_MAP.get(category) || CATEGORY_DEFAULT_SUMMARY[DIAGNOSTIC_CATEGORY.INTERNAL],
   });
 }
 
@@ -2670,12 +3059,14 @@ function mapSysOrClosedCode(rawStr) {
   if (typeof rawStr !== 'string') return null;
   const trimmed = rawStr.trim();
   if (!trimmed) return null;
-  if (hasOwn(ENDPOINT_FIXED_MESSAGE_CODES, trimmed)) {
-    return ENDPOINT_FIXED_MESSAGE_CODES[trimmed];
+  const fixedMapped = ENDPOINT_FIXED_MESSAGE_CODE_MAP.get(trimmed);
+  if (fixedMapped) {
+    return fixedMapped;
   }
   const upper = trimmed.toUpperCase();
-  if (hasOwn(SYS_ERR_CODE_MAP, upper)) {
-    return SYS_ERR_CODE_MAP[upper];
+  const sysMapped = SYS_ERR_CODE_LOOKUP.get(upper);
+  if (sysMapped) {
+    return sysMapped;
   }
   const base = extractBaseReasonCode(trimmed);
   return isAllowedMessageCode(base) ? base : null;
@@ -2696,7 +3087,7 @@ function extractHttpStatusFromInput(obj) {
   return null;
 }
 
-const DIAGNOSTIC_CATEGORY_RULES = Object.freeze([
+const DIAGNOSTIC_CATEGORY_RULES = deepFreeze([
   { tokens: ['TIMEOUT', 'ABORTED'], category: DIAGNOSTIC_CATEGORY.TIMEOUT, retryable: true },
   { tokens: ['RATE_LIMIT', 'QUOTA'], category: DIAGNOSTIC_CATEGORY.RATE_LIMIT, retryable: true },
   { tokens: ['AUTH', 'SECRET_NOT_FOUND'], category: DIAGNOSTIC_CATEGORY.AUTH, retryable: false },
@@ -2792,7 +3183,7 @@ function extractTargetDiagnosticState(err) {
 }
 
 /**
- * Local Fail-Closed Allowlist error sanitizer symmetric with Extenra v5.0.0 `ctx.security.sanitizeError(err, opts?)`.
+ * Local Fail-Closed Allowlist error sanitizer symmetric with Extenra v6.0.0+ `ctx.security.sanitizeError(err, opts?)`.
  * Never echoes raw error messages, credentials, URLs, or local paths.
  *
  * @param {unknown} err
@@ -2816,7 +3207,7 @@ function sanitizeErrorLocal(err, opts) {
   const inferred = inferDiagnosticCategory(finalCode);
   const category = state.explicitCategory || inferred.category;
   const retryable = state.explicitRetryable !== null ? state.explicitRetryable : inferred.retryable;
-  const rawSummary = CATEGORY_DEFAULT_SUMMARY[category] || CATEGORY_DEFAULT_SUMMARY.internal;
+  const rawSummary = CATEGORY_DEFAULT_SUMMARY_MAP.get(category) || CATEGORY_DEFAULT_SUMMARY[DIAGNOSTIC_CATEGORY.INTERNAL];
   const safeSummary = rawSummary.length > maxSummaryLength ? rawSummary.slice(0, maxSummaryLength) : rawSummary;
 
   return Object.freeze({

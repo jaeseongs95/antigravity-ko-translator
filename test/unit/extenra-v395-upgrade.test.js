@@ -31,9 +31,9 @@ const { createObserverScheduler } = require('../../src/runtime/observer-schedule
 const { STORAGE_KEYS } = require('../../src/adapters/antigravity/storage-port');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V500_SHA = 'cf5ad056472f429139abf709a83a8021748298b4';
+const EXTENRA_V601_SHA = '10842a10cba5e2a33b1b8fde147fe561f3c4cf2b';
 
 function resolveExtenraRoot() {
   const candidates = [
@@ -394,10 +394,10 @@ test('ctx.lifecycle.signal aborts in-flight translations and disposes runtime on
   }
 });
 
-test('CI workflow pins sibling Extenra checkout to immutable v5.0.0 commit SHA', () => {
+test('CI workflow pins sibling Extenra checkout to immutable v6.0.1 commit SHA', () => {
   const yml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
-  assert.match(yml, new RegExp(`ref:\\s*${EXTENRA_V500_SHA}\\b`));
-  assert.match(yml, /Extenra v5\.0\.0/);
+  assert.match(yml, new RegExp(`ref:\\s*${EXTENRA_V601_SHA}\\b`));
+  assert.match(yml, /Extenra v6\.0\.1/);
 });
 
 test(
@@ -412,16 +412,16 @@ test(
     const { scanUnsafeSinksAst } = require(path.join(extenraRoot, 'packages', 'sdk', 'bin', 'ag-addon.js'));
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
 
-    // 1. Extenra v3.9.5 AST scanner reports 0 violations on built dist/renderer.js
-    const distCode = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
-    const astRes = scanUnsafeSinksAst(distCode, 'dist/renderer.js');
-    assert.equal(astRes.ok, true, `Extenra v3.9.5 AST violations: ${JSON.stringify(astRes.violations)}`);
+    // 1. Extenra AST scanner reports 0 violations on modular src/index.js
+    const entryCode = fs.readFileSync(path.join(REPO_ROOT, 'src', 'index.js'), 'utf8');
+    const astRes = scanUnsafeSinksAst(entryCode, 'src/index.js');
+    assert.equal(astRes.ok, true, `Extenra AST violations: ${JSON.stringify(astRes.violations)}`);
     assert.deepEqual(astRes.violations, []);
 
-    // 2. Boot real Extenra v3.9.5 test host & verify full framework integration
+    // 2. Boot real Extenra test host & verify full framework integration
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '5.0.0',
+      hostVersion: '6.0.0',
       themeMode: 'dark',
       initialSettings: {
         'ko-thought-translator': {
@@ -466,7 +466,7 @@ test(
 
     assert.ok(mountedCtx);
     try {
-      assert.equal(mountedCtx.env.hostVersion, '5.0.0');
+      assert.equal(mountedCtx.env.hostVersion, '6.0.0');
 
       // Settings page registered with showLocaleSwitch: false
       const pages = host.getSettingsPages();

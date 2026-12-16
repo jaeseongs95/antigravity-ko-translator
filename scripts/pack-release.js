@@ -2,13 +2,15 @@
 'use strict';
 
 /**
- * Deterministic Release Packager for `antigravity-ko-translator` (Extenra v5.0.0+ Trusted Auto-Update).
+ * Deterministic Release Packager for `antigravity-ko-translator`
+ * (Extenra v6.0.0+ `AddonManifest.v4` Modular Bundle + Trusted Auto-Update).
  *
  * Produces all GitHub Release assets ready for Extenra strict trusted-asset verification:
  *   1. `antigravity-ko-translator-v<version>.tar.gz` — deterministic POSIX USTAR archive
- *      (zero external tar binary) containing `addon-manifest.v3.json`, `package.json`,
- *      `plugin.json`, verified `dist/renderer.js`, `host/`, `scripts/`, `skills/`, `src/`, and `README.md`.
- *   2. Optional Userscript assets (`ko-thought-translator.user.js` + `ko-thought-translator.meta.js`)
+ *      (zero external tar binary) containing `addon-manifest.v4.json`, `package.json`,
+ *      `plugin.json`, `host/`, `scripts/`, `skills/`, `src/` (native modular CJS bundle,
+ *      zero `dist/renderer.js`), and `README.md`.
+ *   2. Optional SRI-pinned Userscript assets (`ko-thought-translator.user.js` + `.meta.js`)
  *      when built via `scripts/build-userscript.js` (default enabled unless `--skip-userscript`).
  *   3. `SHA256SUMS.txt` — canonical lowercase SHA-256 manifest matching every generated release asset.
  */
@@ -22,8 +24,13 @@ const { parseArgs } = require('node:util');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 
-const { buildBundle } = require('./build');
-const { buildUserscript, DEFAULT_UPDATE_BASE_URL } = require('./build-userscript');
+const { buildBundle, MANIFEST_REL_PATH } = require('./build');
+const {
+  buildUserscript,
+  DEFAULT_UPDATE_BASE_URL,
+  DEFAULT_HOST_LIB_URL,
+  DEFAULT_HOST_LIB_SHA256,
+} = require('./build-userscript');
 const { validateAddonManifestContract } = require('../host/addon-registry');
 const {
   WINDOWS_RESERVED_NAME_RE,
@@ -41,7 +48,7 @@ const RELEASE_ARCHIVE_PREFIX = 'antigravity-ko-translator';
 const STATIC_ROOT_FILES = Object.freeze([
   'LICENSE',
   'README.md',
-  'addon-manifest.v3.json',
+  MANIFEST_REL_PATH,
   'package-lock.json',
   'package.json',
   'plugin.json',
@@ -79,7 +86,11 @@ function writeUstarHeader({ name, size = 0, typeflag = '0', mode = '0000644' }) 
   let tarPrefix = '';
   if (Buffer.byteLength(tarName, 'utf8') > 100) {
     const slash = tarName.lastIndexOf('/');
-    if (slash > 0 && Buffer.byteLength(tarName.slice(0, slash), 'utf8') <= 155 && Buffer.byteLength(tarName.slice(slash + 1), 'utf8') <= 100) {
+    if (
+      slash > 0 &&
+      Buffer.byteLength(tarName.slice(0, slash), 'utf8') <= 155 &&
+      Buffer.byteLength(tarName.slice(slash + 1), 'utf8') <= 100
+    ) {
       tarPrefix = tarName.slice(0, slash);
       tarName = tarName.slice(slash + 1);
     } else {
@@ -207,7 +218,9 @@ function walkReleaseDirectory(baseRoot, curDir, rootPrefix, out) {
       const rel = assertSafeRelativeEntryPath(path.relative(baseRoot, full));
       out.push({
         name: `${rootPrefix}/${rel}`,
-        content: normalizePackagedFileContent(fs.readFileSync(full)),
+        content: normalizePackagedFileContent(
+          readRegularFileNoSymlink(full, { label: rel, rejectHardlinks: true })
+        ),
       });
     }
   }
@@ -239,23 +252,6 @@ function collectReleaseEntries(repoRoot, rootPrefix) {
       ),
     });
   }
-  const distDir = path.join(repoRoot, 'dist');
-  const distStat = lstatNoFollow(distDir);
-  if (!distStat) {
-    throw new Error(`ERR_RELEASE_MISSING_DIR:${distDir}`);
-  }
-  if (distStat.isSymbolicLink()) {
-    throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${distDir}`);
-  }
-  if (!distStat.isDirectory()) {
-    throw new Error(`ERR_RELEASE_NON_DIRECTORY:${distDir}`);
-  }
-  entries.push({
-    name: `${rootPrefix}/dist/renderer.js`,
-    content: normalizePackagedFileContent(
-      readRegularFileNoSymlink(path.join(distDir, 'renderer.js'), { rejectHardlinks: true })
-    ),
-  });
   for (const relDir of STATIC_DIRS) {
     collectDirectoryEntries(repoRoot, relDir, rootPrefix, entries);
   }
@@ -269,9 +265,9 @@ function formatSha256Sums(assetList) {
 }
 
 /**
- * Packages the deterministic `.tar.gz` archive, optional Userscript files, and `SHA256SUMS.txt` into `outDir`.
+ * Packages the deterministic `.tar.gz` archive, optional SRI-pinned Userscript files, and `SHA256SUMS.txt` into `outDir`.
  *
- * @param {{ repoRoot?: string, outDir: string, includeUserscript?: boolean, verifyBundle?: boolean, updateBaseUrl?: string, extenraBinPath?: string | null, nodeVersion?: string }} [options]
+ * @param {{ repoRoot?: string, outDir: string, includeUserscript?: boolean, verifyBundle?: boolean, updateBaseUrl?: string, hostLibUrl?: string, hostLibSha256?: string, hostLibFile?: string | null, extenraBinPath?: string | null, nodeVersion?: string }} [options]
  * @returns {Record<string, unknown>}
  */
 function packRelease({
@@ -280,6 +276,9 @@ function packRelease({
   includeUserscript = true,
   verifyBundle = true,
   updateBaseUrl = DEFAULT_UPDATE_BASE_URL,
+  hostLibUrl = DEFAULT_HOST_LIB_URL,
+  hostLibSha256 = DEFAULT_HOST_LIB_SHA256,
+  hostLibFile = null,
   extenraBinPath = null,
   nodeVersion = undefined,
 } = {}) {
@@ -293,11 +292,11 @@ function packRelease({
     assertSafeLocalPath(extenraBinPath, { label: 'extenraBinPath' });
   }
 
+  let bundleVerification = null;
   if (verifyBundle) {
-    buildBundle({
+    bundleVerification = buildBundle({
       checkOnly: true,
       repoRoot: resolvedRoot,
-      entryAbs: path.join(resolvedRoot, 'src', 'index.js'),
       nodeVersion,
     });
   }
@@ -306,7 +305,7 @@ function packRelease({
     readRegularFileNoSymlink(path.join(resolvedRoot, 'package.json'), { rejectHardlinks: true }).toString('utf8')
   );
   const manifest = JSON.parse(
-    readRegularFileNoSymlink(path.join(resolvedRoot, 'addon-manifest.v3.json'), { rejectHardlinks: true }).toString('utf8')
+    readRegularFileNoSymlink(path.join(resolvedRoot, MANIFEST_REL_PATH), { rejectHardlinks: true }).toString('utf8')
   );
   const version = String(pkg.version || '').trim();
   if (!version || manifest.version !== version) {
@@ -331,9 +330,12 @@ function packRelease({
   let userscriptResult = null;
   if (includeUserscript) {
     userscriptResult = buildUserscript({
-      manifestPath: path.join(resolvedRoot, 'addon-manifest.v3.json'),
+      manifestPath: path.join(resolvedRoot, MANIFEST_REL_PATH),
       outDir: resolvedOutDir,
       updateBaseUrl,
+      hostLibUrl,
+      hostLibSha256,
+      hostLibFile,
       extenraBinPath,
       nodeVersion,
     });
@@ -369,6 +371,7 @@ function packRelease({
     pluginId: manifest.pluginId,
     outDir: resolvedOutDir,
     entryCount: entries.length,
+    rendererBundleSha256: bundleVerification ? bundleVerification.rendererBundleSha256 : null,
     tarballName,
     tarballPath,
     tarballSha256: tarAsset.sha256,
@@ -389,6 +392,9 @@ function parsePackReleaseCliArgs(argv = process.argv.slice(2)) {
       'skip-userscript': { type: 'boolean', default: false },
       'skip-bundle-check': { type: 'boolean', default: false },
       'update-base-url': { type: 'string' },
+      'host-lib-url': { type: 'string' },
+      'host-lib-sha256': { type: 'string' },
+      'host-lib-file': { type: 'string' },
       'extenra-bin': { type: 'string' },
     },
   });
@@ -400,6 +406,9 @@ function parsePackReleaseCliArgs(argv = process.argv.slice(2)) {
     includeUserscript: !values['skip-userscript'],
     verifyBundle: !values['skip-bundle-check'],
     updateBaseUrl: values['update-base-url'] !== undefined ? values['update-base-url'] : DEFAULT_UPDATE_BASE_URL,
+    hostLibUrl: values['host-lib-url'] !== undefined ? values['host-lib-url'] : DEFAULT_HOST_LIB_URL,
+    hostLibSha256: values['host-lib-sha256'] !== undefined ? values['host-lib-sha256'] : DEFAULT_HOST_LIB_SHA256,
+    hostLibFile: values['host-lib-file'] || null,
     extenraBinPath: values['extenra-bin'] || null,
   };
 }

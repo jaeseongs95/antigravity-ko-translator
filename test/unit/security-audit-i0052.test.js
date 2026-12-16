@@ -976,9 +976,11 @@ test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototy
     },
   };
 
-  // Load built dist/renderer.js bundle exports alongside source createHostAwareFetch
-  const bundleCode = fs.readFileSync(path.join(REPO_ROOT, 'dist', 'renderer.js'), 'utf8');
+  // Load modular src/ bundle exports alongside source createHostAwareFetch
+  const { emitModularBundleForBrowser } = require('../../scripts/build');
+  const bundleCode = emitModularBundleForBrowser().source;
   const vmSandbox = { console, URL, setTimeout, clearTimeout, Promise, AbortController };
+  vmSandbox.globalThis = vmSandbox;
   vm.createContext(vmSandbox);
   vm.runInContext(bundleCode, vmSandbox);
   const bundleCreateHostAwareFetch = vmSandbox.__agyKoTranslatorBundleExports.createHostAwareFetch;
@@ -986,7 +988,7 @@ test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototy
 
   const fetchImpls = [
     ['source', createHostAwareFetch({ hostCapability: v3Ctx })],
-    ['dist/renderer.js', bundleCreateHostAwareFetch({ hostCapability: v3Ctx })],
+    ['modular-src', bundleCreateHostAwareFetch({ hostCapability: v3Ctx })],
   ];
 
   // F1: Raw headerName with trailing CRLF, surrounding whitespace, or prototype keys must fail closed

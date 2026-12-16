@@ -19,7 +19,7 @@ const { assertSafeRelativeEntryPath } = require('../../scripts/pack-release');
 const { assertSafeLocalPath } = require('../../scripts/fs-safety');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const SOURCE_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const SOURCE_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 
 test('I-0072: REDACT_SECRET_RE masks base64/JWT/+/:=/= Bearer and x-api-key tokens completely including UI error paths', async () => {
   const bearerBase64 = 'eyJhbGciOiJIUzI1NiJ9.abc+def/ghi==';

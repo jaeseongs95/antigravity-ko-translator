@@ -811,13 +811,13 @@ test(
       assert.fail('Sibling extenra repository is required to run real Extenra SDK parity tests in CI');
     }
   const sdk = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
-  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v3.json'), 'utf8'));
-  assert.equal(manifest.version, '5.0.2');
+  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v4.json'), 'utf8'));
+  assert.equal(manifest.version, '6.0.0');
   assert.equal(manifest.permissions.ui.dialogs, true);
 
   const host = sdk.createTestHost({
     surface: 'desktop',
-    hostVersion: '5.0.0',
+    hostVersion: '6.0.0',
     themeMode: 'light',
     initialSettings: {
       'ko-thought-translator': {

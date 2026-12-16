@@ -144,6 +144,11 @@ function buildTranslatedBlockElement(origEl, savedNodes, translatedText, targetD
     prevRestoredNodeText = null;
   };
 
+  const savedNodeMap = new Map();
+  for (let i = 0; i < nodes.length; i += 1) {
+    savedNodeMap.set(String(i), nodes[i]);
+  }
+
   let match;
   while ((match = CODE_PLACEHOLDER_RESTORE_REGEX.exec(text)) !== null) {
     if (match.index > lastIndex) {
@@ -151,9 +156,10 @@ function buildTranslatedBlockElement(origEl, savedNodes, translatedText, targetD
     } else {
       prevRestoredNodeText = null;
     }
-    const idx = Number.parseInt(match[1], 10);
-    if (nodes[idx]) {
-      const nodeClone = nodes[idx].cloneNode(true);
+    const idxKey = String(Number.parseInt(match[1], 10));
+    const savedNode = savedNodeMap.get(idxKey);
+    if (savedNode) {
+      const nodeClone = savedNode.cloneNode(true);
       out.appendChild(nodeClone);
       prevRestoredNodeText = nodeClone.textContent || '';
     } else {

@@ -53,11 +53,11 @@ const {
   SETTINGS_BACKUP_MAX_BYTES,
 } = require('../../src/adapters/antigravity/settings-backup');
 
+const { emitModularBundleForBrowser } = require('../../scripts/build');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v3.json');
+const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const BUNDLE_PATH = path.join(REPO_ROOT, 'dist', 'renderer.js');
-const EXTENRA_V500_SHA = 'cf5ad056472f429139abf709a83a8021748298b4';
+const EXTENRA_V601_SHA = '10842a10cba5e2a33b1b8fde147fe561f3c4cf2b';
 
 function resolveExtenraRoot() {
   const dir = path.resolve(REPO_ROOT, '..', 'extenra');
@@ -71,58 +71,58 @@ function resolveExtenraRoot() {
 // ============================================================================
 // TC-V500-01: AddonManifest.v3-only schema & Extenra >= 5.0.0 contract
 // ============================================================================
-test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v3-only schema and Extenra >= 5.0.0', () => {
-  assert.equal(PLUGIN_VERSION, '5.0.2');
+test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v4-only schema and Extenra >= 6.0.0', () => {
+  assert.equal(PLUGIN_VERSION, '6.0.0');
 
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
-  assert.equal(manifest.schemaVersion, 3);
+  assert.equal(manifest.schemaVersion, 4);
   assert.equal(manifest.apiVersion, 3);
-  assert.equal(manifest.version, '5.0.2');
-  assert.equal(manifest.compatibility.minHostVersion, '5.0.0');
+  assert.equal(manifest.version, '6.0.0');
+  assert.equal(manifest.compatibility.minHostVersion, '6.0.0');
   assert.equal(manifest.settingsBridge.rejectSecrets, true);
 
-  // Every schemaVersion !== 3 fails closed with ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION
-  for (const badSchema of [1, 2, 4, '3', null, undefined]) {
+  // Every schemaVersion !== 4 fails closed with ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION
+  for (const badSchema of [1, 2, 3, 5, '4', null, undefined]) {
     const res = validateAddonManifestContract({ ...manifest, schemaVersion: badSchema }, null, {
-      hostVersion: '5.0.0',
+      hostVersion: '6.0.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, false, `Expected schemaVersion=${String(badSchema)} to be rejected`);
     assert.equal(res.reason, 'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION');
   }
 
-  // entry.mainHookScript and capabilities:['mainHook'] are rejected with v3 error code
+  // entry.mainHookBundle/mainHookScript and capabilities:['mainHook'] are rejected with v4 error code
   const mainHookRes = validateAddonManifestContract(
-    { ...manifest, entry: { ...manifest.entry, mainHookScript: 'dist/main.js' } },
+    { ...manifest, entry: { ...manifest.entry, mainHookBundle: { rootDir: 'main', entryFile: 'index.js', format: 'cjs' } } },
     null,
-    { hostVersion: '5.0.0', checkFilesExist: false }
+    { hostVersion: '6.0.0', checkFilesExist: false }
   );
   assert.equal(mainHookRes.ok, false);
-  assert.equal(mainHookRes.reason, 'ERR_MAIN_HOOK_FORBIDDEN_IN_V3_PLUGIN');
+  assert.equal(mainHookRes.reason, 'ERR_MAIN_HOOK_FORBIDDEN_IN_V4_PLUGIN');
 
   const mainHookCapRes = validateAddonManifestContract(
     { ...manifest, capabilities: ['renderer', 'mainHook'] },
     null,
-    { hostVersion: '5.0.0', checkFilesExist: false }
+    { hostVersion: '6.0.0', checkFilesExist: false }
   );
   assert.equal(mainHookCapRes.ok, false);
-  assert.equal(mainHookCapRes.reason, 'ERR_MAIN_HOOK_FORBIDDEN_IN_V3_PLUGIN');
+  assert.equal(mainHookCapRes.reason, 'ERR_MAIN_HOOK_FORBIDDEN_IN_V4_PLUGIN');
 
-  // Extenra 4.1.0 is rejected; 5.0.0 is accepted
+  // Extenra 5.0.0 is rejected; 6.0.0 is accepted
   assert.equal(
-    validateAddonManifestContract(manifest, null, { hostVersion: '4.1.0', checkFilesExist: false }).reason,
+    validateAddonManifestContract(manifest, null, { hostVersion: '5.0.0', checkFilesExist: false }).reason,
     'ERR_HOST_VERSION_TOO_OLD'
   );
   assert.equal(
-    validateAddonManifestContract(manifest, null, { hostVersion: '5.0.0', checkFilesExist: false }).ok,
+    validateAddonManifestContract(manifest, null, { hostVersion: '6.0.0', checkFilesExist: false }).ok,
     true
   );
 
-  // host/cli buildStatusReport always reports AddonManifest.v3 and checks >= 5.0.0
+  // host/cli buildStatusReport always reports AddonManifest.v4 and checks >= 6.0.0
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v500-cli-'));
   try {
     const loaderPath = path.join(tmpDir, 'loader.js');
-    fs.writeFileSync(loaderPath, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"4.1.0"};\n', 'utf8');
+    fs.writeFileSync(loaderPath, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"5.0.0"};\n', 'utf8');
     const overrides = {
       MANIFEST_PATH: path.join(tmpDir, 'manifest.json'),
       LOADER_SCRIPT_PATH: loaderPath,
@@ -131,11 +131,11 @@ test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v3-only sche
       SETTINGS_PATH: path.join(tmpDir, 'settings.json'),
     };
     const oldReport = buildStatusReport(overrides);
-    assert.equal(oldReport.version, '5.0.2');
-    assert.equal(oldReport.manifestSchema, 'AddonManifest.v3');
+    assert.equal(oldReport.version, '6.0.0');
+    assert.equal(oldReport.manifestSchema, 'AddonManifest.v4');
     assert.equal(oldReport.addonHostCompatible, false);
 
-    fs.writeFileSync(loaderPath, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"5.0.0"};\n', 'utf8');
+    fs.writeFileSync(loaderPath, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.0.0"};\n', 'utf8');
     const okReport = buildStatusReport(overrides);
     assert.equal(okReport.addonHostCompatible, true);
   } finally {
@@ -358,12 +358,12 @@ test('TC-V500-03: quick-settings-ui ignores legacy statusbar globals/events/time
     assert.equal(commands.get(HOST_ACTION_IDS.toggleEngine).disposed, true);
     assert.equal(serviceUnsubs[0].unsubbed, true);
 
-    // 3. UI modal guidance references Extenra v5.0.0 when secrets vault is unavailable
+    // 3. UI modal guidance references Extenra v6.0.0 when secrets vault is unavailable
     const noSecretUi = createQuickSettingsUi({ win, doc, translator, hostCapability: createHostCapabilityAdapter(v3Ctx) });
     try {
       noSecretUi.openModal();
       const modalText = noSecretUi.getOpenModalRoot().textContent;
-      assert.match(modalText, /Extenra v5\.0\.0/);
+      assert.match(modalText, /Extenra v6\.0\.0/);
     } finally {
       noSecretUi.dispose();
     }
@@ -414,10 +414,10 @@ test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payl
   port.setJson(STORAGE_KEYS.cache, { 'google-translate||Hello': '안녕하세요' });
   assert.deepEqual(port.getJson(STORAGE_KEYS.cache), { 'google-translate||Hello': '안녕하세요' });
 
-  // 3. Built dist/renderer.js loads and executes cleanly inside minimal VM without TextEncoder global
-  const bundleCode = fs.readFileSync(BUNDLE_PATH, 'utf8');
+  // 3. Modular src/ bundle loads and executes cleanly inside minimal VM without TextEncoder global
+  const bundleCode = emitModularBundleForBrowser().source;
   const mod = { exports: {} };
-  const minimalCtx = vm.createContext({
+  const minimalScope = {
     module: mod,
     exports: mod.exports,
     console,
@@ -427,10 +427,12 @@ test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payl
     clearTimeout,
     setInterval,
     clearInterval,
-  });
+  };
+  minimalScope.globalThis = minimalScope;
+  const minimalCtx = vm.createContext(minimalScope);
   assert.equal(minimalCtx.TextEncoder, undefined);
-  vm.runInContext(bundleCode, minimalCtx, { filename: 'dist/renderer.js' });
-  assert.equal(mod.exports.PLUGIN_VERSION, '5.0.2');
+  vm.runInContext(bundleCode, minimalCtx, { filename: 'src/index.js' });
+  assert.equal(mod.exports.PLUGIN_VERSION, '6.0.0');
   const vmWin = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const vmTranslator = mod.exports.createKoTranslator({
@@ -439,7 +441,7 @@ test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payl
       settings: { enabled: true, translateStaticUi: true, translateThinking: true, showThinking: true, provider: 'google-translate' },
       fetchFn: async () => ({ ok: true, json: async () => [[['안녕하세요']]] }),
     });
-    assert.equal(vmTranslator.start().version, '5.0.2');
+    assert.equal(vmTranslator.start().version, '6.0.0');
     vmTranslator.dispose();
   } finally {
     vmWin.happyDOM.close();
@@ -449,11 +451,11 @@ test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payl
 // ============================================================================
 // TC-V500-05: CI workflow v5.0.0 SHA + ag-addon check & build-userscript alignment
 // ============================================================================
-test('TC-V500-05: CI pins Extenra v5.0.0 SHA + ag-addon check and build-userscript retires antigravity-addons alias & blocks internal TLDs', () => {
+test('TC-V500-05: CI pins Extenra v6.0.1 SHA + ag-addon check and build-userscript retires antigravity-addons alias & blocks internal TLDs', () => {
   const ciYml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
-  assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V500_SHA}\\b`));
-  assert.match(ciYml, /Extenra v5\.0\.0/);
-  assert.match(ciYml, /ag-addon\.js\s+check\s+--manifest\s+addon-manifest\.v3\.json/);
+  assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V601_SHA}\\b`));
+  assert.match(ciYml, /Extenra v6\.0\.1/);
+  assert.match(ciYml, /ag-addon\.js\s+check\s+--manifest\s+addon-manifest\.v4\.json/);
   assert.doesNotMatch(ciYml, /persist-credentials:\s*true/);
 
   // resolveExtenraBinPath never references legacy antigravity-addons directory
@@ -490,41 +492,30 @@ test(
       assert.fail('Sibling extenra v5.0.0 repository is required in CI');
     }
 
-    // 1. Standalone bundled Acorn 8.19 exists & legacy js-fallback-parser.js is gone in Extenra v5.0.0
+    // 1. Standalone bundled Acorn 8.19 exists & legacy js-fallback-parser.js is gone
     assert.equal(fs.existsSync(path.join(extenraRoot, 'packages', 'sdk', 'dist', 'acorn.cjs')), true);
     assert.equal(fs.existsSync(path.join(extenraRoot, 'packages', 'sdk', 'src', 'js-fallback-parser.js')), false);
 
-    // 2. Real ag-addon check CLI passes on addon-manifest.v3.json with 0 errors
-    const agAddonBin = path.join(extenraRoot, 'packages', 'sdk', 'bin', 'ag-addon.js');
-    const agJson = JSON.parse(
-      execFileSync(process.execPath, [agAddonBin, 'check', '--manifest', 'addon-manifest.v3.json'], {
-        cwd: REPO_ROOT,
-        encoding: 'utf8',
-      })
-    );
-    assert.equal(agJson.ok, true, `ag-addon check failed: ${JSON.stringify(agJson)}`);
-    assert.deepEqual(agJson.errors, []);
-
-    // 3. Real Extenra v5.0.0 manifest validator rejects 4.1.0 and accepts 5.0.0 across both profiles
+    // 2. Real Extenra v6.0.1 manifest validator rejects 5.0.0 and accepts 6.0.0 across both profiles
     const { validateAddonManifest } = require(path.join(extenraRoot, 'src', 'core', 'manifest-validator.js'));
     const { createTestHost } = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
 
     for (const hostProfileId of ['antigravity-desktop', 'antigravity-remote-web']) {
-      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '4.1.0', checkFilesExist: false });
+      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '5.0.0', checkFilesExist: false });
       assert.equal(oldRes.ok, false);
       assert.equal(oldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
 
-      const v5Res = validateAddonManifest(manifest, { hostProfileId, hostVersion: '5.0.0', checkFilesExist: false });
-      assert.equal(v5Res.ok, true, `Extenra v5.0.0 manifest validation failed on ${hostProfileId}: ${JSON.stringify(v5Res)}`);
-      assert.equal(v5Res.sourceSchemaVersion, 3);
+      const v6Res = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.0.0', checkFilesExist: false });
+      assert.equal(v6Res.ok, true, `Extenra v6.0.1 manifest validation failed on ${hostProfileId}: ${JSON.stringify(v6Res)}`);
+      assert.equal(v6Res.sourceSchemaVersion, 4);
     }
 
-    // 4. Real Extenra v5.0.0 createTestHost Desktop & Remote Web parity
+    // 3. Real Extenra v6.0.1 createTestHost Desktop & Remote Web parity
     for (const surface of ['desktop', 'remote-web']) {
       const host = createTestHost({
         surface,
-        hostVersion: '5.0.0',
+        hostVersion: '6.0.0',
         themeMode: 'dark',
         initialSettings:
           surface === 'desktop'
@@ -572,7 +563,7 @@ test(
       });
 
       try {
-        assert.equal(mountedCtx.env.hostVersion, '5.0.0');
+        assert.equal(mountedCtx.env.hostVersion, '6.0.0');
         assert.equal(mountedCtx.env.capabilities.hasStructuredDiagnostics, true);
 
         // DOMException prototype getter Zero-Raw-Echo via Extenra v5.0.0 ctx.security.sanitizeError

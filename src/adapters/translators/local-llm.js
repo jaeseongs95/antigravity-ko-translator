@@ -1,6 +1,6 @@
 'use strict';
 
-const { BUILTIN_PROVIDER_ID, LOCAL_LLM_FORMAT, LOCAL_LLM_FORMAT_ALIAS } = require('../../core/enums');
+const { BUILTIN_PROVIDER_ID, LOCAL_LLM_FORMAT, LOCAL_LLM_FORMAT_ALIAS, LLM_MESSAGE_ROLE } = require('../../core/enums');
 
 const {
   isCanonicalLoopbackHost,
@@ -146,8 +146,8 @@ function createLocalLlmAdapter({
               stream: false,
               options: { temperature: 0 },
               messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt },
+                { role: LLM_MESSAGE_ROLE.SYSTEM, content: systemPrompt },
+                { role: LLM_MESSAGE_ROLE.USER, content: userPrompt },
               ],
             }
           : {
@@ -155,8 +155,8 @@ function createLocalLlmAdapter({
               temperature: 0,
               stream: false,
               messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt },
+                { role: LLM_MESSAGE_ROLE.SYSTEM, content: systemPrompt },
+                { role: LLM_MESSAGE_ROLE.USER, content: userPrompt },
               ],
             };
       const res = await fetchFn(chatUrl, {

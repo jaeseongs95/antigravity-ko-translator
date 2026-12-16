@@ -560,7 +560,7 @@ test('v3.10.8: packed release tarball includes src/ and extracted host/cli.js + 
     );
     const cliStatus = JSON.parse(cliStatusOut);
     assert.equal(cliStatus.version, packed.version);
-    assert.equal(cliStatus.manifestSchema, 'AddonManifest.v3');
+    assert.equal(cliStatus.manifestSchema, 'AddonManifest.v4');
     assert.equal(cliStatus.settingsCorrupted, false);
 
     // 3. Official CLI entrypoint scripts/ensure_ko_thought_patch.js --status runs cleanly from tarball
@@ -575,7 +575,7 @@ test('v3.10.8: packed release tarball includes src/ and extracted host/cli.js + 
     );
     const patchStatus = JSON.parse(patchStatusOut);
     assert.equal(patchStatus.version, packed.version);
-    assert.equal(patchStatus.manifestSchema, 'AddonManifest.v3');
+    assert.equal(patchStatus.manifestSchema, 'AddonManifest.v4');
     assert.equal(patchStatus.settingsCorrupted, false);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -1,11 +1,11 @@
 {
-  "$schema": "https://github.com/jaeseongs95/extenra/schemas/addon-manifest.v3.schema.json",
-  "schemaVersion": 3,
+  "$schema": "https://github.com/jaeseongs95/extenra/schemas/addon-manifest.v4.schema.json",
+  "schemaVersion": 4,
   "apiVersion": 3,
   "pluginId": "ko-thought-translator",
   "displayName": "Antigravity Korean Thought & UI Translator",
-  "description": "Read-only Korean localization overlay for Antigravity Desktop & Remote Web with Google Translate, Local LLM, and Extenra ctx.secrets-backed External Cloud API adapters (OpenAI, Claude, Gemini, OpenAI-compatible).",
-  "version": "5.0.2",
+  "description": "Read-only Korean localization overlay for Antigravity Desktop & Remote Web with Google Translate, Local LLM, and Extenra ctx.secrets-backed External Cloud API adapters (OpenAI, Claude, Gemini, OpenAI-compatible) packaged as a native multi-file CJS AddonManifest.v4 renderer bundle.",
+  "version": "6.0.0",
   "trustLevel": "trusted",
   "compatibility": {
     "hostProfile": "antigravity-desktop",
@@ -17,13 +17,20 @@
       "desktop",
       "remote-web"
     ],
-    "minHostVersion": "5.0.0"
+    "minHostVersion": "6.0.0"
   },
   "capabilities": [
     "renderer"
   ],
   "entry": {
-    "rendererScript": "dist/renderer.js"
+    "rendererBundle": {
+      "rootDir": "src",
+      "entryFile": "index.js",
+      "format": "cjs"
+    }
+  },
+  "integrity": {
+    "rendererBundleSha256": "179fae81583ff7f18ae60ef1557b540cfac566cda10915c0b37fed6038bb61f1"
   },
   "permissions": {
     "ui": {
