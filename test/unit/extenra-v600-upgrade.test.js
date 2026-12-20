@@ -920,54 +920,75 @@ test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle 
 
     // 6. scripts/fs-safety.js OS-neutral system alias symlink validation (/var -> /private/var)
     const symStat = { isSymbolicLink: () => true };
-    const dirStat = { isDirectory: () => true };
-    const fileStat = { isDirectory: () => false };
+    const dirStat = { isSymbolicLink: () => false, isDirectory: () => true };
+    const fileStat = { isSymbolicLink: () => false, isDirectory: () => false };
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', symStat, {
         readlinkSync: () => 'private/var',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
       }),
       true
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/tmp', symStat, {
         readlinkSync: () => '/private/tmp',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
       }),
       true
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', symStat, {
         readlinkSync: () => '/evil/var',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => 'private/../private/var',
+        lstatSync: () => dirStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => '/private/var',
+        lstatSync: (p) => (p === '/private' ? { isSymbolicLink: () => true, isDirectory: () => true } : dirStat),
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => '/private/var',
+        lstatSync: (p) => (p === '/private/var' ? { isSymbolicLink: () => true, isDirectory: () => true } : dirStat),
       }),
       false
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', symStat, {
         readlinkSync: () => 'private/var',
-        statSync: () => fileStat,
+        lstatSync: () => fileStat,
       }),
       false
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/custom', symStat, {
         readlinkSync: () => 'private/custom',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
       }),
       false
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', { isSymbolicLink: () => false }, {
         readlinkSync: () => 'private/var',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
       }),
       false
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', symStat, {
         readlinkSync: () => '',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
       }),
       false
     );
@@ -976,6 +997,13 @@ test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle 
         readlinkSync: () => {
           throw new Error('EACCES');
         },
+        lstatSync: () => dirStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => '/private/var',
         statSync: () => dirStat,
       }),
       false

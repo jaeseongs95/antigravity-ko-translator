@@ -7,6 +7,7 @@ const {
   AUTHORITY_STOP_KIND,
   AUTHORITY_DECODE_KIND,
   deepFreeze,
+  createFrozenMembershipSet,
   hasOwn,
 } = require('./enums');
 
@@ -40,7 +41,7 @@ const CANONICAL_SECRET_KEY_NAMES = Object.freeze([
   'password',
 ]);
 
-const FORBIDDEN_SECRET_KEY_SET = Object.freeze(new Set(CANONICAL_SECRET_KEY_NAMES));
+const FORBIDDEN_SECRET_KEY_SET = createFrozenMembershipSet(CANONICAL_SECRET_KEY_NAMES);
 
 const SECRET_QUERY_PARAM_NAMES = Object.freeze([...CANONICAL_SECRET_KEY_NAMES, 'auth']);
 
@@ -55,8 +56,7 @@ const SECRET_HEADER_NAMES = Object.freeze([
   'x-secret',
 ]);
 
-const NORMALIZED_SECRET_FIELD_SET = Object.freeze(
-  new Set([
+const NORMALIZED_SECRET_FIELD_SET = createFrozenMembershipSet([
     ...CANONICAL_SECRET_KEY_NAMES,
     'auth_token',
     'authtoken',
@@ -109,19 +109,20 @@ const NORMALIZED_SECRET_FIELD_SET = Object.freeze(
     'masterkey',
     'encryption_key',
     'encryptionkey',
-  ])
-);
+]);
 
-const NORMALIZED_SECRET_PARAM_SET = Object.freeze(new Set([...NORMALIZED_SECRET_FIELD_SET, 'auth']));
+const NORMALIZED_SECRET_PARAM_SET = createFrozenMembershipSet([...NORMALIZED_SECRET_FIELD_SET, 'auth']);
 
-const NORMALIZED_SECRET_HEADER_SET = Object.freeze(
-  new Set([...NORMALIZED_SECRET_PARAM_SET, 'cookie', 'cookie2', 'set_cookie'])
-);
+const NORMALIZED_SECRET_HEADER_SET = createFrozenMembershipSet([
+  ...NORMALIZED_SECRET_PARAM_SET,
+  'cookie',
+  'cookie2',
+  'set_cookie',
+]);
 
-const COOKIE_HEADER_SET = new Set(['cookie', 'cookie2', 'set_cookie']);
-const AUTH_HEADER_SET = new Set(['authorization', 'proxy_authorization', 'x_authorization']);
-const SINGLE_DASH_CLI_SECRET_FLAGS = Object.freeze(
-  new Set([
+const COOKIE_HEADER_SET = createFrozenMembershipSet(['cookie', 'cookie2', 'set_cookie']);
+const AUTH_HEADER_SET = createFrozenMembershipSet(['authorization', 'proxy_authorization', 'x_authorization']);
+const SINGLE_DASH_CLI_SECRET_FLAGS = createFrozenMembershipSet([
     'password',
     'token',
     'secret',
@@ -132,11 +133,9 @@ const SINGLE_DASH_CLI_SECRET_FLAGS = Object.freeze(
     'auth_token',
     'authorization',
     'x_api_key',
-  ])
-);
+]);
 
-const CLI_ONLY_SECRET_FLAGS = Object.freeze(
-  new Set([
+const CLI_ONLY_SECRET_FLAGS = createFrozenMembershipSet([
     'oauth2_bearer',
     'pass',
     'proxy_pass',
@@ -147,10 +146,9 @@ const CLI_ONLY_SECRET_FLAGS = Object.freeze(
     'proxy_password',
     'proxy_passwd',
     'ftp_password',
-  ])
-);
+]);
 
-const SINGLE_TOKEN_AUTH_SCHEMES = new Set([
+const SINGLE_TOKEN_AUTH_SCHEMES = createFrozenMembershipSet([
   'bearer',
   'basic',
   'token',
@@ -164,7 +162,7 @@ const SINGLE_TOKEN_AUTH_SCHEMES = new Set([
   'dpop',
 ]);
 
-const PARAM_LIST_AUTH_SCHEMES = new Set([
+const PARAM_LIST_AUTH_SCHEMES = createFrozenMembershipSet([
   'digest',
   'oauth',
   'mac',
@@ -178,8 +176,8 @@ const PARAM_LIST_AUTH_SCHEMES = new Set([
   'sharedaccesssignature',
 ]);
 
-const JSON_LITERAL_KEYWORDS = new Set(['null', 'true', 'false']);
-const JSON_ESCAPE_WHITESPACE_CODES = new Set([110, 114, 116, 102, 98, 118]); // n, r, t, f, b, v
+const JSON_LITERAL_KEYWORDS = createFrozenMembershipSet(['null', 'true', 'false']);
+const JSON_ESCAPE_WHITESPACE_CODES = createFrozenMembershipSet([110, 114, 116, 102, 98, 118]); // n, r, t, f, b, v
 
 /**
  * Returns `true` when a value is a non-null, non-array plain record object (including `Object.create(null)`).
@@ -312,7 +310,7 @@ function isUrlParamKeyChar(code) {
   return isQuotedSecretKeyChar(code) || code === 43; // +
 }
 
-const EXTRA_TOKEN_CHAR_CODES = new Set([
+const EXTRA_TOKEN_CHAR_CODES = createFrozenMembershipSet([
   46, // .
   126, // ~
   43, // +
@@ -542,7 +540,7 @@ function getUrlParamEqualsLength(str, pos) {
   return hexPos > pos && isHexPairAt(str, hexPos, 51, 68, 100) ? hexPos + 2 - pos : 0;
 }
 
-const URL_AUTHORITY_HARD_STOP_CODES = new Set([
+const URL_AUTHORITY_HARD_STOP_CODES = createFrozenMembershipSet([
   34, // "
   35, // #
   47, // /
@@ -557,7 +555,7 @@ const URL_AUTHORITY_HARD_STOP_CODES = new Set([
   127,
 ]);
 
-const URL_USERINFO_SUBDELIM_CODES = new Set([
+const URL_USERINFO_SUBDELIM_CODES = createFrozenMembershipSet([
   38, // &
   39, // '
   40, // (
@@ -565,6 +563,8 @@ const URL_USERINFO_SUBDELIM_CODES = new Set([
   44, // ,
   59, // ;
 ]);
+
+const MAX_PERCENT_ENCODE_DEPTH = 8;
 
 function trimLeadingPercentDelimiter(str, start, colonPos) {
   if (start <= 0 || str.charCodeAt(start - 1) !== 37) return start;
@@ -606,11 +606,35 @@ function matchSlashAfterColon(str, pos, bs1, slash1) {
   return null;
 }
 
+function matchJsonOrHexSlashAt(str, pos) {
+  const n = str.length;
+  if (pos >= n || str.charCodeAt(pos) !== 92) return 0;
+  const bs = countBackslashes(str, pos);
+  if (bs !== 1 && bs !== 2) return 0;
+  const escPos = pos + bs;
+  if (escPos + 4 <= n) {
+    const x4 = str.slice(escPos, escPos + 3).toLowerCase();
+    if (x4 === 'x2f' || x4 === 'x5c') return bs + 3;
+  }
+  if (escPos + 5 <= n) {
+    const u5 = str.slice(escPos, escPos + 5).toLowerCase();
+    if (u5 === 'u002f' || u5 === 'u005c') return bs + 5;
+  }
+  return 0;
+}
+
 function matchEscapedDoubleSlashAfterColon(str, pos) {
   const bs1 = countBackslashes(str, pos + 1);
   const slash1 = pos + 1 + bs1;
   if (slash1 < str.length && str.charCodeAt(slash1) === 47) {
     return matchSlashAfterColon(str, pos, bs1, slash1);
+  }
+  const j1 = matchJsonOrHexSlashAt(str, pos + 1);
+  if (j1 > 0) {
+    const after1 = pos + 1 + j1;
+    const j2 = matchJsonOrHexSlashAt(str, after1);
+    if (j2 > 0) return { sepLen: 1 + j1 + j2, encodedLevel: 0 };
+    if (after1 < str.length && str.charCodeAt(after1) === 47) return { sepLen: 1 + j1 + 1, encodedLevel: 0 };
   }
   if ((bs1 === 2 || bs1 === 4) && slash1 < str.length) {
     return { sepLen: 1 + bs1, encodedLevel: 0 };
@@ -622,7 +646,7 @@ function matchEscapedDoubleSlashAfterColon(str, pos) {
 }
 
 function matchEncodedDoubleSlashAfterColon(str, pos) {
-  for (let level = 1; level <= 3; level += 1) {
+  for (let level = 1; level <= MAX_PERCENT_ENCODE_DEPTH; level += 1) {
     const unit = 1 + level * 2;
     const isSlashes =
       isPctAtLevel(str, pos + 1, level, 50, 70, 102) && isPctAtLevel(str, pos + 1 + unit, level, 50, 70, 102);
@@ -641,7 +665,7 @@ function matchUrlSchemeSeparator(str, pos) {
     return matchEscapedDoubleSlashAfterColon(str, pos);
   }
   if (ch !== 37) return null;
-  for (let level = 1; level <= 3; level += 1) {
+  for (let level = 1; level <= MAX_PERCENT_ENCODE_DEPTH; level += 1) {
     const unit = 1 + level * 2;
     if (!isPctAtLevel(str, pos, level, 51, 65, 97)) continue; // :
     const isSlashes =
@@ -650,6 +674,10 @@ function matchUrlSchemeSeparator(str, pos) {
       isPctAtLevel(str, pos + unit, level, 53, 67, 99) && isPctAtLevel(str, pos + unit * 2, level, 53, 67, 99);
     if (isSlashes || isBackslashes) {
       return { sepLen: unit * 3, encodedLevel: level };
+    }
+    const mixed = matchEscapedDoubleSlashAfterColon(str, pos + unit - 1);
+    if (mixed) {
+      return { sepLen: unit + mixed.sepLen - 1, encodedLevel: mixed.encodedLevel };
     }
   }
   return null;
@@ -796,7 +824,7 @@ function decodePercentUnitAt(str, p, maxPct25) {
 }
 
 function decodePlainAuthorityPercent(str, p, ctx) {
-  const unit = decodePercentUnitAt(str, p, 3);
+  const unit = decodePercentUnitAt(str, p, MAX_PERCENT_ENCODE_DEPTH);
   if (!unit) return { kind: AUTHORITY_DECODE_KIND.OPAQUE, step: 1, code: 0 };
   if (unit.byte === 64 || unit.byte === 58) {
     return { kind: AUTHORITY_DECODE_KIND.TOKEN, step: unit.step, code: unit.byte };
@@ -849,7 +877,7 @@ function countPercent25Prefix(str, pos, maxCount) {
 }
 
 function decodeEncodedAuthorityPercent(str, p, encodedLevel) {
-  const unit = decodePercentUnitAt(str, p, encodedLevel + 2);
+  const unit = decodePercentUnitAt(str, p, Math.max(MAX_PERCENT_ENCODE_DEPTH, encodedLevel + 2));
   if (!unit) return { kind: AUTHORITY_DECODE_KIND.OPAQUE, step: 1, code: 0 };
   if (unit.depth > encodedLevel) {
     if (unit.byte === 64 || unit.byte === 58) {
@@ -1006,7 +1034,7 @@ function hasForbiddenSecretUrlParam(rawUrl) {
   return false;
 }
 
-const URL_PARAM_STOP_CODES = new Set([
+const URL_PARAM_STOP_CODES = createFrozenMembershipSet([
   127,
   38, // &
   59, // ;
@@ -1019,7 +1047,7 @@ const URL_PARAM_STOP_CODES = new Set([
   92, // \
 ]);
 
-const FORM_PARAM_BOUNDARY_CODES = new Set([
+const FORM_PARAM_BOUNDARY_CODES = createFrozenMembershipSet([
   9, // \t
   10, // \n
   13, // \r
@@ -1055,8 +1083,8 @@ function hasFormKeySpecialChar(rawKey) {
   return false;
 }
 
-const HEX_ESC_WHITESPACE_SET = Object.freeze(new Set(['x0a', 'x0d', 'x09', 'x20']));
-const UNICODE_ESC_WHITESPACE_SET = Object.freeze(new Set(['u000a', 'u000d', 'u0009', 'u0020']));
+const HEX_ESC_WHITESPACE_SET = createFrozenMembershipSet(['x0a', 'x0d', 'x09', 'x0b', 'x0c', 'x20']);
+const UNICODE_ESC_WHITESPACE_SET = createFrozenMembershipSet(['u000a', 'u000d', 'u0009', 'u000b', 'u000c', 'u0020']);
 
 function isEscapedWhitespaceBefore(str, pos, prev) {
   if (pos >= 2 && str.charCodeAt(pos - 2) === 92 && JSON_ESCAPE_WHITESPACE_CODES.has(prev)) {
@@ -1110,6 +1138,22 @@ function skipHorizontalSpaces(str, pos) {
   return p;
 }
 
+function getEscapedCliSpaceLength(str, pos) {
+  const n = str.length;
+  if (pos + 1 >= n || str.charCodeAt(pos) !== 92) return 0;
+  const next = str.charCodeAt(pos + 1);
+  if (next === 10 || next === 13 || JSON_ESCAPE_WHITESPACE_CODES.has(next)) {
+    return 2;
+  }
+  if (pos + 4 <= n && HEX_ESC_WHITESPACE_SET.has(str.slice(pos + 1, pos + 4).toLowerCase())) {
+    return 4;
+  }
+  if (pos + 6 <= n && UNICODE_ESC_WHITESPACE_SET.has(str.slice(pos + 1, pos + 6).toLowerCase())) {
+    return 6;
+  }
+  return 0;
+}
+
 function skipCliArgSpaces(str, pos) {
   let p = pos;
   const n = str.length;
@@ -1119,12 +1163,10 @@ function skipCliArgSpaces(str, pos) {
       p += 1;
       continue;
     }
-    if (ch === 92 && p + 1 < n) {
-      const next = str.charCodeAt(p + 1);
-      if (next === 10 || next === 13 || JSON_ESCAPE_WHITESPACE_CODES.has(next)) {
-        p += 2;
-        continue;
-      }
+    const escLen = getEscapedCliSpaceLength(str, p);
+    if (escLen > 0) {
+      p += escLen;
+      continue;
     }
     break;
   }
@@ -1262,7 +1304,7 @@ function redactSecretUrlParamsLinear(str) {
   return lastCopied === 0 ? str : out + str.slice(lastCopied);
 }
 
-const QUOTE_OPEN_CONTEXT_CODES = new Set([
+const QUOTE_OPEN_CONTEXT_CODES = createFrozenMembershipSet([
   9, // \t
   10, // \n
   13, // \r
@@ -1280,7 +1322,7 @@ const QUOTE_OPEN_CONTEXT_CODES = new Set([
   124, // |
 ]);
 
-const CLOSING_LOOKAHEAD_CODES = new Set([
+const CLOSING_LOOKAHEAD_CODES = createFrozenMembershipSet([
   9, // \t
   10, // \n
   13, // \r
@@ -1406,7 +1448,7 @@ function getLineQuoteEntry(tracker, str, quoteCode, depthBs) {
   return entry;
 }
 
-const NESTED_QUOTE_REJECT_NEXT_CODES = new Set([
+const NESTED_QUOTE_REJECT_NEXT_CODES = createFrozenMembershipSet([
   34, // "
   39, // '
   41, // )
@@ -1713,7 +1755,7 @@ function isCustomAuthStopBoundary(str, p) {
   return false;
 }
 
-const CUSTOM_AUTH_PROSE_STOP_WORDS = new Set([
+const CUSTOM_AUTH_PROSE_STOP_WORDS = createFrozenMembershipSet([
   'failed',
   'error',
   'with',
@@ -1870,6 +1912,23 @@ function scanCliCookieRun(str, pos) {
   return p;
 }
 
+function isCookiePairStartAt(str, pos) {
+  const n = str.length;
+  if (pos >= n || str.startsWith('[REDACTED]', pos)) return false;
+  const first = str.charCodeAt(pos);
+  if (first === 45 || !isAsciiWordOrHyphenChar(first)) return false;
+  let p = pos + 1;
+  while (p < n) {
+    const ch = str.charCodeAt(p);
+    if (ch === 61) {
+      return p + 1 < n;
+    }
+    if (!isAsciiWordOrHyphenChar(ch) && ch !== 46) return false;
+    p += 1;
+  }
+  return false;
+}
+
 function scanCliCookieArg(str, pos, tracker) {
   let p = pos;
   const n = str.length;
@@ -1881,6 +1940,12 @@ function scanCliCookieArg(str, pos, tracker) {
         const quoted = scanQuotedAt(str, p, tracker);
         if (quoted && quoted.nextPos > p) {
           p = quoted.nextPos;
+        }
+      }
+      if (p < n && str.charCodeAt(p - 1) === 59) {
+        const afterSp = skipCliArgSpaces(str, p);
+        if (afterSp > p && isCookiePairStartAt(str, afterSp)) {
+          p = afterSp;
         }
       }
       continue;
@@ -1904,6 +1969,10 @@ function scanCookieHeaderOrCliValue(str, valStart, singleCliToken, tracker) {
 function isCliCookieContinuationAt(str, nextPos, tracker) {
   if (nextPos >= str.length) return false;
   const nextCh = str.charCodeAt(nextPos);
+  if (nextCh === 59) {
+    const afterSemi = skipCliArgSpaces(str, nextPos + 1);
+    if (afterSemi > nextPos + 1 && isCookiePairStartAt(str, afterSemi)) return true;
+  }
   if (isCliCookieTokenChar(nextCh)) return true;
   if (nextCh === 34 || nextCh === 39 || nextCh === 92) {
     const nextQuoted = scanQuotedAt(str, nextPos, tracker);
@@ -2162,12 +2231,12 @@ function matchStandaloneBearerOrBasic(str, wordEnd, wordLower, tracker) {
 function isSpaceSeparatedCliSecretFlag(leadHyphens, norm, sepPos, wordEnd, sepCh) {
   if (sepPos <= wordEnd || sepCh === 45) return false;
   if (leadHyphens >= 2) return true;
-  return leadHyphens === 1 && SINGLE_DASH_CLI_SECRET_FLAGS.has(norm);
+  return leadHyphens === 1 && (SINGLE_DASH_CLI_SECRET_FLAGS.has(norm) || CLI_ONLY_SECRET_FLAGS.has(norm));
 }
 
 function isMatchingSecretHeaderOrCliFlag(norm, leadHyphens) {
   if (NORMALIZED_SECRET_HEADER_SET.has(norm) && norm !== 'auth') return true;
-  return leadHyphens >= 2 && CLI_ONLY_SECRET_FLAGS.has(norm);
+  return leadHyphens >= 1 && CLI_ONLY_SECRET_FLAGS.has(norm);
 }
 
 function matchUnquotedHeaderAssignment(str, wordEnd, wordLower, tracker, leadHyphens = 0, singleCliToken = false) {
@@ -2252,8 +2321,8 @@ function buildUnquotedWordCandidates(str, wordStart, wordLower) {
   return candidates;
 }
 
-function isCliBasicUserFlag(leadHyphens, lower) {
-  if (leadHyphens === 1) return lower === 'u';
+function isCliBasicUserFlag(leadHyphens, lower, rawFirstChar) {
+  if (leadHyphens === 1) return rawFirstChar === 117 || rawFirstChar === 85;
   if (leadHyphens >= 2) return lower === 'user' || lower === 'proxy-user';
   return false;
 }
@@ -2342,10 +2411,11 @@ function scanCliColonSecretArg(str, valStart, tracker, opts) {
 }
 
 function matchCliBasicUserFlag(str, candStart, wordEnd, wordLower, leadHyphens, tracker) {
-  if (leadHyphens === 1 && wordLower.length > 1 && str.charCodeAt(candStart) === 117) {
+  const firstCh = str.charCodeAt(candStart);
+  if (leadHyphens === 1 && wordLower.length > 1 && (firstCh === 117 || firstCh === 85)) {
     return scanCliColonSecretArg(str, candStart + 1, tracker);
   }
-  if (!isCliBasicUserFlag(leadHyphens, wordLower)) return null;
+  if (!isCliBasicUserFlag(leadHyphens, wordLower, firstCh)) return null;
   const valStart = resolveCliFlagArgStart(str, wordEnd, leadHyphens, true);
   return valStart >= 0 ? scanCliColonSecretArg(str, valStart, tracker) : null;
 }
@@ -2389,6 +2459,9 @@ function matchCliCookieValueAt(str, startPos, tracker) {
 function matchCliCookieFlag(str, candStart, wordEnd, wordLower, leadHyphens, tracker) {
   if (leadHyphens !== 1 || str.charCodeAt(candStart) !== 98) return null;
   if (wordLower.length > 1) {
+    if (str.charCodeAt(candStart + 1) === 61) {
+      return matchCliCookieValueAt(str, candStart + 2, tracker);
+    }
     const argEnd = scanCliCookieArg(str, candStart + 1, tracker);
     return argEnd > candStart + 2 ? extractCliCookieValueRange(str, candStart + 1, argEnd, argEnd) : null;
   }
@@ -2396,6 +2469,9 @@ function matchCliCookieFlag(str, candStart, wordEnd, wordLower, leadHyphens, tra
   if (sepPos >= str.length) return null;
   const sepCh = str.charCodeAt(sepPos);
   if (sepPos === wordEnd && sepCh !== 34 && sepCh !== 39) {
+    if (sepCh === 61) {
+      return matchCliCookieValueAt(str, sepPos + 1, tracker);
+    }
     const argEnd = scanCliCookieArg(str, wordEnd, tracker);
     return argEnd > wordEnd + 1 ? extractCliCookieValueRange(str, wordEnd, argEnd, argEnd) : null;
   }
@@ -2583,8 +2659,7 @@ const DEFAULT_MAX_SUMMARY_LENGTH = 160;
 const MIN_SUMMARY_LENGTH = 32;
 const MAX_SUMMARY_LENGTH = 240;
 
-const ALLOWED_DIAGNOSTIC_CODE_SET = Object.freeze(
-  new Set([
+const ALLOWED_DIAGNOSTIC_CODE_SET = createFrozenMembershipSet([
     // Lifecycle & General
     'ABORTED',
     'DISPOSED',
@@ -2941,8 +3016,7 @@ const ALLOWED_DIAGNOSTIC_CODE_SET = Object.freeze(
     'INVALID_MANIFEST_OBJECT',
     'INVALID_SETTINGS_PATCH',
     'INVALID_TIMEOUT_MS',
-  ])
-);
+]);
 
 const ENDPOINT_FIXED_MESSAGE_CODES = Object.freeze({
   'Endpoint URL must be a non-empty string': 'ERR_ENDPOINT_MALFORMED_URL',

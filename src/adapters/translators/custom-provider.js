@@ -1,6 +1,6 @@
 'use strict';
 
-const { DANGEROUS_PROTO_KEY, DANGEROUS_PROTO_KEYS, hasOwn } = require('../../core/enums');
+const { DANGEROUS_PROTO_KEY, DANGEROUS_PROTO_KEYS, createFrozenMembershipSet, hasOwn } = require('../../core/enums');
 
 const { normalizeProviderId } = require('../../core/provider-registry');
 const { BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('./provider-constants');
@@ -23,7 +23,7 @@ const {
 } = require('../../core/secret-redactor');
 
 const HEADER_NAME_REGEX = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-const FORBIDDEN_HEADER_NAMES = new Set([
+const FORBIDDEN_HEADER_NAMES = createFrozenMembershipSet([
   DANGEROUS_PROTO_KEY.PROTO,
   DANGEROUS_PROTO_KEY.PROTOTYPE,
   DANGEROUS_PROTO_KEY.CONSTRUCTOR,

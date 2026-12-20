@@ -1170,7 +1170,7 @@ test('I-0122: translation-service immediately aborts active single and batch req
   }
 });
 
-test('I-0126: scripts/check-public-text-hygiene.js detects vulnerable symbols, paths, bypass syntax, audit IDs, and unfinished PR verification', () => {
+test('I-0126: scripts/check-public-text-hygiene.js detects vulnerable symbols, paths, bypass syntax, audit IDs, and unfinished PR verification', (t) => {
   // 1. Detects all forbidden disclosure classes in commit / PR / release-note text
   const dirtySamples = [
     { kind: 'commit', text: 'fix: reject raw @ userinfo and non-canonical slashes in endpoint-validator', expectedRule: 'internal-module-name' },
@@ -1214,6 +1214,14 @@ test('I-0126: scripts/check-public-text-hygiene.js detects vulnerable symbols, p
   assert.deepEqual(relRes.violations, []);
 
   // 5. Isolated synthetic git repo tests scanCommitRange (shallow-clone & tarball safe) + parseCliArgs + runHygieneCheck + CLI subprocess
+  const gitProbe = require('node:child_process').spawnSync('git', ['--version'], { stdio: 'ignore' });
+  if (gitProbe.error && gitProbe.error.code === 'ENOENT') {
+    if (process.env.CI === 'true') {
+      assert.fail('git binary is required in CI');
+    }
+    t.skip('git binary not available in PATH');
+    return;
+  }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-hygiene-'));
   try {
     const gitRepoDir = path.join(tmpDir, 'synthetic-repo');

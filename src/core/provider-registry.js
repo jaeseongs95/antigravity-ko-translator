@@ -55,7 +55,9 @@ function createProviderRegistry({ aliasMap = null } = {}) {
     for (const listener of Array.from(listeners)) {
       try {
         listener(event);
-      } catch (_err) {}
+      } catch (_err) {
+        // Isolate failing subscriber so subsequent registry listeners still receive updates.
+      }
     }
   }
 

@@ -355,11 +355,14 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
     throw new RangeError('Endpoint URL hostname must not contain consecutive dots');
   }
 
+  const rawHost = rawAuthority.startsWith('[')
+    ? rawAuthority.slice(0, rawAuthority.indexOf(']') + 1)
+    : rawAuthority.split(':')[0];
   const cleanHost = stripBracketsAndTrailingDots(parsed.hostname);
   if (!cleanHost) {
     throw new RangeError('Endpoint URL hostname is empty');
   }
-  if (isCanonicalLoopbackHost(cleanHost)) {
+  if (isCanonicalLoopbackHost(cleanHost) && isCanonicalLoopbackHost(rawHost)) {
     return parsed;
   }
 

@@ -1,5 +1,7 @@
 'use strict';
 
+const { createFrozenMembershipSet } = require('./enums');
+
 const PLACEHOLDER_TOKEN_REGEX = /(?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】)/gi;
 const QUOTED_KO_AND_URL_REGEX =
   /"(?=[^"\n]{0,139}[가-힣])[^"\n]{1,140}"|“(?=[^”\n]{0,139}[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]{0,79}[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+/g;
@@ -13,7 +15,7 @@ const RESTORE_TOKEN_WITH_PARTICLE_REGEX =
   /(?:⟦|\[|【)\s*T(\d+)\s*(?:⟧|\]|】)(?:(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)]))?/gi;
 const QUOTED_KOREAN_PARTICLE_REGEX =
   /(?<![가-힣A-Za-z0-9_.-])([가-힣A-Za-z0-9_.-]+)(['"`”’⟧\]】]+)(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)])/g;
-const TRAILING_TOKEN_STRIP_CHARS = new Set(["'", '"', '`', '”', '’', '⟧', ']', '】', ')', '}', '/']);
+const TRAILING_TOKEN_STRIP_CHARS = createFrozenMembershipSet(["'", '"', '`', '”', '’', '⟧', ']', '】', ')', '}', '/']);
 const TWO_LATIN_LETTERS_RE = /[A-Za-z]{2}/;
 const HANGUL_SYLLABLE_RE = /[가-힣]/;
 const CJK_KANA_TEST_RE = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;

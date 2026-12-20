@@ -34,6 +34,7 @@ const {
   isCanonicalLoopbackHost,
   isForbiddenInternalHostname,
   isForbiddenIp,
+  safeParseUrl,
 } = require('../src/adapters/translators/endpoint-validator');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -110,7 +111,7 @@ function validateHttpsPublicUrl(rawUrl) {
   if (!rawAuthority || rawAuthority.includes('@')) {
     return null;
   }
-  const parsed = URL.parse(rawUrl);
+  const parsed = safeParseUrl(rawUrl);
   if (
     !parsed ||
     parsed.protocol !== 'https:' ||

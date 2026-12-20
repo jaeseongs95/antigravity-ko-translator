@@ -42,7 +42,9 @@ function createDisposableRegistry() {
       stack.push(() => {
         try {
           clearFn(id);
-        } catch (_err) {}
+        } catch (_err) {
+          // Best-effort timer teardown so remaining disposables still run.
+        }
       });
     }
     return id;
@@ -53,7 +55,9 @@ function createDisposableRegistry() {
       stack.push(() => {
         try {
           clearFn(id);
-        } catch (_err) {}
+        } catch (_err) {
+          // Best-effort timer teardown so remaining disposables still run.
+        }
       });
     }
     return id;
@@ -72,7 +76,9 @@ function createDisposableRegistry() {
         if (typeof target.removeEventListener === 'function') {
           target.removeEventListener(type, listener, options);
         }
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort listener detach on potentially destroyed DOM targets.
+      }
     };
     stack.push(off);
     return off;
@@ -80,12 +86,16 @@ function createDisposableRegistry() {
 
   function disposeAll(fullRestore = false) {
     const full = Boolean(fullRestore);
+    const errors = [];
     while (stack.length > 0) {
       const fn = stack.pop();
       try {
         fn(full);
-      } catch (_err) {}
+      } catch (err) {
+        errors.push(err);
+      }
     }
+    return errors;
   }
 
   return {

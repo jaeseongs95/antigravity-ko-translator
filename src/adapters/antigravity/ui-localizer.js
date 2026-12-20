@@ -1,5 +1,6 @@
 'use strict';
 
+const { createFrozenMembershipSet } = require('../../core/enums');
 const { isAlreadyKoreanOrNonEnglish } = require('../../core/text-tokenizer');
 
 // D-0042 & Rev5-F7: 100% standard CSS selectors ONLY (ZERO non-standard attribute-name wildcards like [data-line-*]).
@@ -26,10 +27,10 @@ const TEXT_EXCLUDED_SELECTOR = 'textarea, ' + BASE_EXCLUDED_SELECTOR;
 
 const STATIC_UI_SUBTREE_PRUNE_SELECTOR = TEXT_EXCLUDED_SELECTOR;
 
-const ALLOWED_LOCALIZED_ATTRS = new Set(['placeholder', 'title', 'aria-label']);
+const ALLOWED_LOCALIZED_ATTRS = createFrozenMembershipSet(['placeholder', 'title', 'aria-label']);
 const EXCLUDED_CODE_DATA_ATTR_PREFIX_REGEX =
   /^data-(?:line-|quotable|diff-|code-|token-|syntax-|file-path|file-uri|symbol-|lsp-)/i;
-const ALWAYS_PRUNED_TAG_NAMES = new Set([
+const ALWAYS_PRUNED_TAG_NAMES = createFrozenMembershipSet([
   'STYLE',
   'SCRIPT',
   'CODE',

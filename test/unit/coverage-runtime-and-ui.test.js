@@ -1864,7 +1864,7 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
     const root = ui.getOpenModalRoot();
 
     // Persistence label: remote-bridge -> session-memory -> unknown -> throwing has()
-    assert.match(root.querySelector('[data-testid="ko-qs-cloud-key-status"]').textContent, /Remote Bridge/);
+    assert.match(root.querySelector('[data-testid="ko-qs-cloud-key-status"]').textContent, /원격 브리지/);
     persistenceMode = 'session-memory';
     const presetSel = root.querySelector('[data-testid="ko-qs-cloud-preset"]');
     presetSel.value = 'anthropic';

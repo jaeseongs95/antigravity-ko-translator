@@ -214,17 +214,24 @@ function makeBaseBackupPayload(overrides = {}) {
 
 function withIsolatedCleanGitRepo(fn) {
   const cp = require('node:child_process');
-  const gitBin = process.platform === 'win32' ? 'C:\\Program Files\\Git\\cmd\\git.exe' : '/usr/bin/git';
+  const probe = cp.spawnSync('git', ['--version'], { stdio: 'ignore' });
+  if (probe.error && probe.error.code === 'ENOENT') {
+    if (process.env.CI === 'true') {
+      assert.fail('git binary is required in CI');
+    }
+    return false;
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-hygiene-git-'));
   try {
-    cp.execFileSync(gitBin, ['init'], { cwd: dir, stdio: 'pipe' });
-    cp.execFileSync(gitBin, ['config', 'user.email', 'ci@example.com'], { cwd: dir, stdio: 'pipe' });
-    cp.execFileSync(gitBin, ['config', 'user.name', 'CI Test'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync('git', ['init'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync('git', ['config', 'user.email', 'ci@example.com'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync('git', ['config', 'user.name', 'CI Test'], { cwd: dir, stdio: 'pipe' });
     fs.writeFileSync(path.join(dir, 'README.md'), '# Clean Test Repo\n', 'utf8');
-    cp.execFileSync(gitBin, ['add', 'README.md'], { cwd: dir, stdio: 'pipe' });
-    cp.execFileSync(gitBin, ['commit', '-m', 'chore: initialize clean test fixture'], { cwd: dir, stdio: 'pipe' });
-    const headSha = cp.execFileSync(gitBin, ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
-    return fn(dir, headSha);
+    cp.execFileSync('git', ['add', 'README.md'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync('git', ['commit', '-m', 'chore: initialize clean test fixture'], { cwd: dir, stdio: 'pipe' });
+    const headSha = cp.execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+    fn(dir, headSha);
+    return true;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -961,7 +968,7 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
 // 8. I-0136 / I-0137 / I-0126: CI workflow hygiene triggers + dynamic all-module detection + public docs scan
 // ============================================================================
 
-test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates and check-public-text-hygiene catches all production JS modules, unprefixed file:line, and public docs', () => {
+test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates and check-public-text-hygiene catches all production JS modules, unprefixed file:line, and public docs', (t) => {
   const ciYml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ciYml, /pull_request:\s*\r?\n\s*types:\s*\[opened,\s*synchronize,\s*reopened,\s*edited\]/);
   assert.match(ciYml, /github\.event_name == 'push'/);
@@ -1019,11 +1026,12 @@ test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates 
   }
 
   // Zero-SHA push scan against an isolated temp git repo works cleanly without depending on REPO_ROOT/.git
-  withIsolatedCleanGitRepo((tmpGitDir, gitHead) => {
+  const ranGit = withIsolatedCleanGitRepo((tmpGitDir, gitHead) => {
     const pushZeroRes = scanPushRange('0000000000000000000000000000000000000000', gitHead, { cwd: tmpGitDir });
     assert.ok(pushZeroRes.scanned >= 1);
     assert.equal(pushZeroRes.violations.length, 0);
   });
+  if (!ranGit) t.skip('git binary not available in PATH');
 });
 
 // ============================================================================
@@ -1215,7 +1223,7 @@ test('I-0141: host/config-store.js saveTranslatorSettings and sanitizeCustomProv
 //     strict boolean, hyphenated bodyTemplate secrets, cycle/DAG DoS, force-push & CLI args
 // ============================================================================
 
-test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes, Cookie/Digest/x-apikey/token chars, V2 read guard, strict allowRemoteHttps, hyphenated secrets, DAG/cycle safety, and hygiene CLI', async () => {
+test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes, Cookie/Digest/x-apikey/token chars, V2 read guard, strict allowRemoteHttps, hyphenated secrets, DAG/cycle safety, and hygiene CLI', async (t) => {
   // B-1 & B-2: Matrix semicolon / %3B before ? or without ?, plus %3D and %26 symmetry
   const matrixAndPctUrls = [
     'https://openrouter.ai/api/v1;api_key=SEMI_PATH_SEC',
@@ -1359,11 +1367,12 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
   assert.throws(() => parseCliArgs(['--kind', 'bogus']), /ERR_INVALID_HYGIENE_KIND/);
   assert.throws(() => parseCliArgs(['--unknown-flag']), /ERR_UNKNOWN_CLI_ARG/);
   assert.ok(scanPublicText('fix: Secret-Redactor.js and BOOTSTRAP.js', { kind: 'commit' }).length >= 2);
-  withIsolatedCleanGitRepo((tmpGitDir, gitHead) => {
+  const ranGit = withIsolatedCleanGitRepo((tmpGitDir, gitHead) => {
     const forcePushRes = scanPushRange('f'.repeat(40), gitHead, { cwd: tmpGitDir });
     assert.ok(forcePushRes.scanned >= 1);
     assert.equal(forcePushRes.violations.length, 0);
   });
+  if (!ranGit) t.skip('git binary not available in PATH');
 
   // NB-6: Windows DOS device names rejected as pluginId even without entry.rendererBundle
   const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v4.json'));
@@ -1388,17 +1397,8 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
   }
 
   // 2) runHygieneCheck --before-sha/--after-sha in an isolated git repo without origin/main
-  const tmpGitRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-hyg-git-'));
-  const gitBin = process.platform === 'win32' ? 'C:\\Program Files\\Git\\cmd\\git.exe' : '/usr/bin/git';
-  try {
+  const ranPushGit = withIsolatedCleanGitRepo((tmpGitRepo, headSha) => {
     const { execFileSync } = require('node:child_process');
-    execFileSync(gitBin, ['init'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    execFileSync(gitBin, ['config', 'user.email', 'test@example.com'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    execFileSync(gitBin, ['config', 'user.name', 'Test'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    fs.writeFileSync(path.join(tmpGitRepo, 'a.txt'), 'ok\n', 'utf8');
-    execFileSync(gitBin, ['add', 'a.txt'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    execFileSync(gitBin, ['commit', '-m', 'chore: clean test commit'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    const headSha = execFileSync(gitBin, ['rev-parse', 'HEAD'], { cwd: tmpGitRepo, encoding: 'utf8' }).trim();
     const cleanPush = runHygieneCheck(
       { beforeSha: 'f'.repeat(40), afterSha: headSha },
       { repoRoot: tmpGitRepo }
@@ -1407,18 +1407,17 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
     assert.equal(cleanPush.scanned, 1);
 
     fs.writeFileSync(path.join(tmpGitRepo, 'b.txt'), 'ok2\n', 'utf8');
-    execFileSync(gitBin, ['add', 'b.txt'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    execFileSync(gitBin, ['commit', '-m', 'fix: I-0136 leaked audit id'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    const badHead = execFileSync(gitBin, ['rev-parse', 'HEAD'], { cwd: tmpGitRepo, encoding: 'utf8' }).trim();
+    execFileSync('git', ['add', 'b.txt'], { cwd: tmpGitRepo, stdio: 'pipe' });
+    execFileSync('git', ['commit', '-m', 'fix: I-0136 leaked audit id'], { cwd: tmpGitRepo, stdio: 'pipe' });
+    const badHead = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tmpGitRepo, encoding: 'utf8' }).trim();
     const badPush = runHygieneCheck(
       { beforeSha: '0'.repeat(40), afterSha: badHead },
       { repoRoot: tmpGitRepo }
     );
     assert.equal(badPush.ok, false);
     assert.ok(badPush.violations.some((v) => v.rule === 'internal-audit-id'));
-  } finally {
-    fs.rmSync(tmpGitRepo, { recursive: true, force: true });
-  }
+  });
+  if (!ranPushGit) t.skip('git binary not available in PATH');
 
   // 3) validateStrictHostSettingsSnapshot non-object data & whitespace/uppercase provider normalization
   const badDataMock = createNativeV3Mock();

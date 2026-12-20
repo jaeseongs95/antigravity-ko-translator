@@ -3,8 +3,8 @@
   "schemaVersion": 4,
   "apiVersion": 3,
   "pluginId": "ko-thought-translator",
-  "displayName": "Antigravity Korean Thought & UI Translator",
-  "description": "Read-only Korean localization overlay for Antigravity Desktop & Remote Web with Google Translate, Local LLM, and Extenra ctx.secrets-backed External Cloud API adapters (OpenAI, Claude, Gemini, OpenAI-compatible) packaged as a native multi-file CJS AddonManifest.v4 renderer bundle.",
+  "displayName": "Antigravity 2.0 한국어 번역기 (Desktop & Remote Web)",
+  "description": "Antigravity 2.0 데스크톱 앱과 원격 웹에서 Thinking(추론 과정)과 영문 고정 UI를 순수 읽기 전용 DOM 오버레이로 한국어 표시하는 AddonManifest.v4 네이티브 다중 파일 CJS 모듈 번들 플러그인입니다(Google 번역·로컬 LLM·Extenra ctx.secrets 기반 외부 클라우드 API 지원).",
   "version": "6.0.0",
   "trustLevel": "trusted",
   "compatibility": {
@@ -30,7 +30,7 @@
     }
   },
   "integrity": {
-    "rendererBundleSha256": "179fae81583ff7f18ae60ef1557b540cfac566cda10915c0b37fed6038bb61f1"
+    "rendererBundleSha256": "20eaed2202fe2a974c1c63a42496ac4c88e8480aa384fa3b2304ad10877133c2"
   },
   "permissions": {
     "ui": {

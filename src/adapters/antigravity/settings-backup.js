@@ -11,7 +11,7 @@
  *   reserved built-in provider aliases, duplicate custom provider IDs, and > 16 custom providers.
  */
 
-const { DANGEROUS_PROTO_KEYS, LOCAL_LLM_FORMAT, LOCAL_LLM_FORMAT_ALIAS } = require('../../core/enums');
+const { DANGEROUS_PROTO_KEYS, LOCAL_LLM_FORMAT, LOCAL_LLM_FORMAT_ALIAS, createFrozenMembershipSet } = require('../../core/enums');
 const { DEFAULT_PROVIDER_ID, BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('../translators/provider-constants');
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../translators/default-providers');
 const { resolveKnownCloudPresetId, validateCloudApiConfig } = require('../translators/cloud-api');
@@ -30,7 +30,7 @@ const {
 const SETTINGS_BACKUP_MAX_BYTES = 65536;
 const SETTINGS_BACKUP_FILENAME = 'ko-translator-settings-backup.json';
 const DANGEROUS_JSON_KEYS = DANGEROUS_PROTO_KEYS;
-const BUILTIN_PROVIDER_SET = new Set(BUILTIN_PROVIDER_IDS);
+const BUILTIN_PROVIDER_SET = createFrozenMembershipSet(BUILTIN_PROVIDER_IDS);
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const BOOLEAN_SETTING_KEYS = Object.freeze([
   'enabled',

@@ -14,6 +14,7 @@ const {
   UI_FEEDBACK_KIND,
   DIAGNOSTIC_CATEGORY,
   hasOwn,
+  createFrozenMembershipSet,
 } = require('../../core/enums');
 
 /**
@@ -95,6 +96,7 @@ const MODAL_CSS = `
 .ko-qs-card {
   box-sizing: border-box;
   width: min(492px, calc(100vw - 32px));
+  max-width: 100%;
   max-height: calc(100vh - 96px);
   max-height: var(--ag-overlay-max-height, calc(100dvh - 96px - env(safe-area-inset-bottom, 0px)));
   min-height: 0;
@@ -108,7 +110,14 @@ const MODAL_CSS = `
   overflow: hidden;
   font-size: 13px;
   line-height: 1.45;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   font-family: var(--ag-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif);
+}
+@media (max-width: 380px) {
+  .ko-qs-card {
+    width: min(492px, calc(100vw - 16px));
+  }
 }
 .ko-qs-card[data-embedded="true"] {
   width: 100%;
@@ -233,7 +242,13 @@ const MODAL_CSS = `
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
+}
+.ko-qs-banner > span {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .ko-qs-banner[hidden] {
   display: none;
@@ -264,6 +279,8 @@ const MODAL_CSS = `
   background: rgba(255, 255, 255, 0.03);
   color: var(--ag-text, #dce3f0);
   cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -282,10 +299,16 @@ const MODAL_CSS = `
   font-weight: 700;
   font-size: 13px;
   color: var(--ag-text, #f4f7fc);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .ko-qs-engine-desc {
   font-size: 11px;
   color: var(--ag-text-muted, #9ba7bc);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .ko-qs-hint {
   margin: 6px 0 0 0;
@@ -371,10 +394,16 @@ const MODAL_CSS = `
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+@media (max-width: 460px) {
+  .ko-qs-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
 .ko-qs-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 .ko-qs-field label {
   font-size: 11px;
@@ -383,6 +412,7 @@ const MODAL_CSS = `
 }
 .ko-qs-input, .ko-qs-select {
   width: 100%;
+  min-width: 0;
   padding: 7px 9px;
   border-radius: 8px;
   border: 1px solid var(--ag-border, rgba(255, 255, 255, 0.14));
@@ -403,6 +433,7 @@ const MODAL_CSS = `
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
 }
 .ko-qs-toggles {
@@ -530,6 +561,7 @@ const MODAL_CSS = `
 .ko-qs-btn-group {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .ko-qs-btn {
@@ -554,12 +586,12 @@ const MODAL_CSS = `
   cursor: not-allowed;
 }
 .ko-qs-btn-primary {
-  background: var(--ag-accent, #3d7eff);
-  border-color: var(--ag-accent, #4f8cff);
+  background: #1d4ed8;
+  border-color: #2563eb;
   color: #ffffff;
 }
 .ko-qs-btn-primary:hover:not(:disabled) {
-  background: #5390ff;
+  background: #1e40af;
 }
 .ko-qs-btn-danger {
   border-color: rgba(242, 95, 92, 0.45);
@@ -569,6 +601,7 @@ const MODAL_CSS = `
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 12px 16px;
   border-top: 1px solid var(--ag-border, rgba(255, 255, 255, 0.08));
@@ -593,6 +626,8 @@ const MODAL_CSS = `
 .ko-qs-test-result {
   font-size: 11.5px;
   color: var(--ag-text-muted, #9ba7bc);
+  min-width: 0;
+  flex: 1 1 140px;
 }
 .ko-qs-test-result[data-kind="ok"] {
   color: #7ee2a8;
@@ -711,6 +746,12 @@ const MODAL_CSS = `
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+.ko-qs-card[data-layout="mobile"] .ko-qs-update-meta,
+.ko-qs-card[data-layout="mobile"] .ko-qs-backup-label,
+.ko-qs-card[data-layout="mobile"] .ko-qs-bridge-status {
+  flex: 0 0 auto;
+  width: 100%;
+}
 .ko-qs-card[data-theme="light"] {
   color-scheme: light;
   background: var(--ag-surface, #ffffff);
@@ -747,6 +788,79 @@ const MODAL_CSS = `
   background: rgba(220, 38, 38, 0.12);
   color: #b91c1c;
   border-color: rgba(220, 38, 38, 0.35);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-badge[data-state="off"] {
+  background: rgba(15, 23, 42, 0.07);
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-banner {
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.35);
+  color: #991b1b;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-secret-pill {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #334155;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-secret-pill[data-state="saved"] {
+  background: rgba(22, 163, 74, 0.10);
+  border-color: rgba(22, 163, 74, 0.34);
+  color: #166534;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-secret-pill[data-state="warn"] {
+  background: rgba(217, 119, 6, 0.12);
+  border-color: rgba(217, 119, 6, 0.36);
+  color: #92400e;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-btn {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: var(--ag-text, #0f172a);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-btn:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.1);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-btn-primary {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-btn-primary:hover:not(:disabled) {
+  background: #1e40af;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-btn-danger {
+  background: rgba(220, 38, 38, 0.06);
+  border-color: rgba(185, 28, 28, 0.45);
+  color: #991b1b;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-btn-danger:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.12);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-close {
+  background: rgba(15, 23, 42, 0.04);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #334155;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-input,
+.ko-qs-card[data-theme="light"] .ko-qs-select {
+  background: var(--ag-surface-alt, #f8fafc);
+  border-color: rgba(15, 23, 42, 0.2);
+  color: var(--ag-text, #0f172a);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-inline-meta,
+.ko-qs-card[data-theme="light"] .ko-qs-section-label,
+.ko-qs-card[data-theme="light"] .ko-qs-engine-desc,
+.ko-qs-card[data-theme="light"] .ko-qs-hint,
+.ko-qs-card[data-theme="light"] .ko-qs-field label,
+.ko-qs-card[data-theme="light"] .ko-qs-toggle-sub,
+.ko-qs-card[data-theme="light"] .ko-qs-cache-label,
+.ko-qs-card[data-theme="light"] .ko-qs-backup-label,
+.ko-qs-card[data-theme="light"] .ko-qs-update-sub,
+.ko-qs-card[data-theme="light"] .ko-qs-feedback,
+.ko-qs-card[data-theme="light"] .ko-qs-test-result {
+  color: var(--ag-text-muted, #475569);
 }
 .ko-qs-card[data-theme="light"] .ko-qs-feedback[data-kind="ok"],
 .ko-qs-card[data-theme="light"] .ko-qs-test-result[data-kind="ok"],
@@ -859,7 +973,7 @@ const UPDATE_ERROR_MESSAGES = Object.freeze({
 
 const UPDATE_ERROR_MESSAGE_MAP = new Map(Object.entries(UPDATE_ERROR_MESSAGES));
 
-const HOST_APPROVAL_UPDATE_REASONS = new Set([
+const HOST_APPROVAL_UPDATE_REASONS = createFrozenMembershipSet([
   'ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL',
   'ERR_UPDATE_PERMISSION_EXPANSION_REQUIRES_USER',
   'ERR_AUTO_UPDATE_DISABLED_BY_POLICY',
@@ -1422,12 +1536,25 @@ function wireUpdatesBar({
       if (typeof unsubUpdates === 'function') {
         activeCardCleanups.push(unsubUpdates);
       }
-    } catch (_err) {}
+    } catch (_err) {
+      if (!isCardClosed()) {
+        hostHintEl.textContent = '실시간 업데이트 알림 구독에 실패했습니다. [업데이트 확인] 버튼으로 수동 확인해 주세요.';
+        hostHintEl.hidden = false;
+      }
+    }
   }
 
   Promise.resolve(updatesFacade.getStatus())
     .then((initialStatus) => applyStatus(initialStatus))
-    .catch(() => {});
+    .catch((err) => {
+      if (isCardClosed()) return;
+      applyStatus({
+        ok: false,
+        supported: true,
+        updateAvailable: false,
+        reason: sanitizeUiErrorCode(err, 'ERR_UPDATE_STATUS_FAILED', securityFacade),
+      });
+    });
 }
 
 function computeStatusbarMeta(status) {
@@ -1678,6 +1805,12 @@ function createQuickSettingsUi({
   let activeCardCleanups = [];
   const cleanupListeners = [];
   const hostRegistrations = [];
+  const hostRegistrationErrors = [];
+
+  function recordHostRegistrationError(area, err) {
+    const code = sanitizeUiErrorCode(err, 'ERR_HOST_REGISTRATION_FAILED', securityFacade);
+    hostRegistrationErrors.push(Object.freeze({ area, code }));
+  }
 
   function cleanupActiveCard() {
     while (activeCardCleanups.length > 0) {
@@ -1813,13 +1946,13 @@ function createQuickSettingsUi({
       srTitle.style.padding = '0';
       srTitle.style.margin = '-1px';
       srTitle.style.overflow = 'hidden';
-      srTitle.style.clip = 'rect(0, 0, 0, 0)';
+      srTitle.style.clipPath = 'inset(50%)';
       srTitle.style.whiteSpace = 'nowrap';
       srTitle.style.border = '0';
     }
     dlg.appendChild(srTitle);
 
-    let bodyEl = dlg;
+    let bodyEl;
     const shadowHost = targetDoc.createElement('div');
     shadowHost.className = 'addon-host-modal-shadow-host';
     dlg.appendChild(shadowHost);
@@ -1842,8 +1975,42 @@ function createQuickSettingsUi({
     }
 
     let closed = false;
+    const FOCUSABLE_SELECTOR =
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+    const getFocusableInModal = () => {
+      if (!bodyEl || typeof bodyEl.querySelectorAll !== 'function') return [];
+      return Array.from(bodyEl.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => {
+        if (!el || el.hidden) return false;
+        if (typeof el.closest === 'function' && el.closest('[hidden]')) return false;
+        return typeof el.focus === 'function';
+      });
+    };
+    const trapTabFocus = (ev) => {
+      const items = getFocusableInModal();
+      if (items.length === 0) return;
+      const rootNode = typeof bodyEl.getRootNode === 'function' ? bodyEl.getRootNode() : null;
+      const activeEl =
+        (rootNode && rootNode.activeElement) || (targetDoc && targetDoc.activeElement) || null;
+      const idx = items.indexOf(activeEl);
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (ev.shiftKey) {
+        if (idx <= 0) {
+          if (typeof ev.preventDefault === 'function') ev.preventDefault();
+          last.focus();
+        }
+      } else if (idx === -1 || idx >= items.length - 1) {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        first.focus();
+      }
+    };
     const onKeyDown = (ev) => {
-      if (!ev || ev.key !== 'Escape' || ev.isComposing || ev.keyCode === 229) return;
+      if (!ev) return;
+      if (ev.key === 'Tab') {
+        trapTabFocus(ev);
+        return;
+      }
+      if (ev.key !== 'Escape' || ev.isComposing || ev.keyCode === 229) return;
       if (typeof ev.preventDefault === 'function') ev.preventDefault();
       close();
     };
@@ -2224,15 +2391,14 @@ function createQuickSettingsUi({
       });
       btn.addEventListener('keydown', (ev) => {
         if (!ev) return;
-        let nextIdx = -1;
+        let nextIdx;
         if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') nextIdx = optIdx + 1;
         else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') nextIdx = optIdx - 1;
         else if (ev.key === 'Home') nextIdx = 0;
         else if (ev.key === 'End') nextIdx = engineOptions.length - 1;
-        if (nextIdx >= -1 && (ev.key === 'ArrowRight' || ev.key === 'ArrowDown' || ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' || ev.key === 'Home' || ev.key === 'End')) {
-          if (typeof ev.preventDefault === 'function') ev.preventDefault();
-          selectEngineByIndex(nextIdx);
-        }
+        else return;
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        selectEngineByIndex(nextIdx);
       });
       engineButtons.set(opt.id, btn);
       engineGrid.appendChild(btn);
@@ -2290,6 +2456,7 @@ function createQuickSettingsUi({
     modelInput.id = 'ko-qs-llm-model-input';
     modelInput.type = 'text';
     modelInput.className = 'ko-qs-input';
+    modelInput.setAttribute('spellcheck', 'false');
     modelInput.setAttribute('data-testid', 'ko-qs-llm-model');
     modelInput.value = String(llmCfg.model || 'gemma3:4b');
     modelInput.placeholder = 'gemma3:4b';
@@ -2312,6 +2479,7 @@ function createQuickSettingsUi({
     urlInput.id = 'ko-qs-llm-url-input';
     urlInput.type = 'text';
     urlInput.className = 'ko-qs-input';
+    urlInput.setAttribute('spellcheck', 'false');
     urlInput.setAttribute('data-testid', 'ko-qs-llm-url');
     urlInput.value = String(llmCfg.baseUrl || 'http://127.0.0.1:11434');
     urlInput.placeholder = 'http://127.0.0.1:11434';
@@ -2463,6 +2631,7 @@ function createQuickSettingsUi({
     const cloudModelInput = targetDoc.createElement('input');
     cloudModelInput.type = 'text';
     cloudModelInput.className = 'ko-qs-input ko-qs-model-custom';
+    cloudModelInput.setAttribute('spellcheck', 'false');
     cloudModelInput.id = 'ko-qs-cloud-model-input';
     cloudModelInput.setAttribute('aria-label', '외부 API 모델 ID 직접 입력');
     cloudModelInput.setAttribute('data-testid', 'ko-qs-cloud-model');
@@ -2475,10 +2644,13 @@ function createQuickSettingsUi({
     cloudModelField.appendChild(cloudModelInput);
 
     const CLOUD_CUSTOM_MODEL_VALUE = '__custom__';
+    const MAX_FETCHED_MODELS_CACHE = 24;
     const fetchedModelsCache = new Map();
     const savedPresetId = initPreset.id;
     const savedPresetModel = String(cloudCfg.model || '').trim();
     let modelFetchSeq = 0;
+    let llmTestSeq = 0;
+    let cloudTestSeq = 0;
 
     function populateCloudModelSelect(models, desiredModel, { preserveCustomMode = false } = {}) {
       const list = Array.isArray(models) ? models : [];
@@ -2565,6 +2737,7 @@ function createQuickSettingsUi({
     cloudUrlInput.id = 'ko-qs-cloud-url-input';
     cloudUrlInput.type = 'url';
     cloudUrlInput.className = 'ko-qs-input';
+    cloudUrlInput.setAttribute('spellcheck', 'false');
     cloudUrlInput.setAttribute('data-testid', 'ko-qs-cloud-url');
     let initBaseUrl = String(cloudCfg.baseUrl || initPreset.baseUrl);
     try {
@@ -2661,7 +2834,7 @@ function createQuickSettingsUi({
 
     function formatPersistenceLabel(mode) {
       if (mode === SECRETS_PERSISTENCE_MODE.OS_ENCRYPTED) return 'OS 암호화';
-      if (mode === SECRETS_PERSISTENCE_MODE.REMOTE_BRIDGE) return 'Remote Bridge';
+      if (mode === SECRETS_PERSISTENCE_MODE.REMOTE_BRIDGE) return '원격 브리지';
       if (mode === SECRETS_PERSISTENCE_MODE.SESSION_MEMORY) return '세션 메모리';
       if (mode === SECRETS_PERSISTENCE_MODE.UNAVAILABLE) return '사용 불가';
       return '미지원';
@@ -2723,8 +2896,12 @@ function createQuickSettingsUi({
           fetchFn: effectiveFetch,
           signal: reqCtrl.signal,
         });
-        if (seq !== modelFetchSeq || presetSelect.value !== activePresetId) return false;
+        if (seq !== modelFetchSeq || disposed || cardClosed || presetSelect.value !== activePresetId) return false;
         if (res.ok && Array.isArray(res.models) && res.models.length > 0) {
+          if (!fetchedModelsCache.has(cacheKey) && fetchedModelsCache.size >= MAX_FETCHED_MODELS_CACHE) {
+            const oldestKey = fetchedModelsCache.keys().next().value;
+            if (oldestKey !== undefined) fetchedModelsCache.delete(oldestKey);
+          }
           fetchedModelsCache.set(cacheKey, res.models);
           const preserveCustom = cloudModelSelect.value === CLOUD_CUSTOM_MODEL_VALUE;
           populateCloudModelSelect(res.models, cloudModelInput.value, { preserveCustomMode: preserveCustom });
@@ -2741,8 +2918,10 @@ function createQuickSettingsUi({
         return false;
       } finally {
         reqCtrl.cleanup();
-        cloudModelRefreshBtn.textContent = '불러오기';
-        cloudModelRefreshBtn.disabled = !secretsFacade.available;
+        if (seq === modelFetchSeq && !disposed && !cardClosed) {
+          cloudModelRefreshBtn.textContent = '불러오기';
+          cloudModelRefreshBtn.disabled = !secretsFacade.available;
+        }
       }
     }
 
@@ -2813,18 +2992,21 @@ function createQuickSettingsUi({
     apiKeyDelBtn.addEventListener('click', async () => {
       if (!secretsFacade.available) return;
       const activePresetId = presetSelect.value;
+      const activeCacheKey = `${activePresetId}|${String(cloudUrlInput.value || '').trim()}`;
       const secretKey = getCloudSecretKeyForPreset(activePresetId);
       apiKeyDelBtn.disabled = true;
       try {
         await secretsFacade.delete(secretKey);
-        const cacheKey = `${activePresetId}|${String(cloudUrlInput.value || '').trim()}`;
-        fetchedModelsCache.delete(cacheKey);
+        fetchedModelsCache.delete(activeCacheKey);
+        if (disposed || cardClosed || presetSelect.value !== activePresetId) return;
         populateCloudModelSelect([], activePresetId === savedPresetId ? savedPresetModel : '');
         apiKeyInput.value = '';
         cloudTestResultEl.textContent = '저장된 API 키를 삭제했습니다.';
         cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
       } finally {
-        await refreshCloudKeyStatus({ autoLoadModels: false });
+        if (!disposed && !cardClosed && presetSelect.value === activePresetId) {
+          await refreshCloudKeyStatus({ autoLoadModels: false });
+        }
       }
     });
 
@@ -2989,7 +3171,7 @@ function createQuickSettingsUi({
 
     mountRoot.appendChild(card);
 
-    function setFeedback(message, kind = 'info') {
+    function setFeedback(message, kind = UI_FEEDBACK_KIND.INFO) {
       feedbackEl.textContent = redactUiText(message);
       feedbackEl.setAttribute('data-kind', kind);
     }
@@ -3084,6 +3266,7 @@ function createQuickSettingsUi({
       syncActionButtonsDisabled();
       try {
         let patch;
+        let secretSavedBeforeSettings = false;
         if (resetToDefaults) {
           patch = {
             enabled: true,
@@ -3101,7 +3284,7 @@ function createQuickSettingsUi({
           } catch (err) {
             setFeedback(
               formatUiInputOrProbeError(err, securityFacade, { fallbackCode: 'ERR_INVALID_LLM_CONFIG' }),
-              'err'
+              UI_FEEDBACK_KIND.ERR
             );
             return;
           }
@@ -3112,16 +3295,19 @@ function createQuickSettingsUi({
             } catch (err) {
               setFeedback(
                 formatUiInputOrProbeError(err, securityFacade, { fallbackCode: 'ERR_INVALID_CLOUD_CONFIG' }),
-                'err'
+                UI_FEEDBACK_KIND.ERR
               );
               return;
             }
             setFeedback('API 키를 안전하게 저장하는 중...', UI_FEEDBACK_KIND.INFO);
             const secretRes = await persistPendingCloudSecretIfEntered();
             if (!secretRes.ok) {
-              setFeedback(formatErrorMessage(secretRes, securityFacade), UI_FEEDBACK_KIND.ERR);
+              if (!disposed && !cardClosed) {
+                setFeedback(formatErrorMessage(secretRes, securityFacade), UI_FEEDBACK_KIND.ERR);
+              }
               return;
             }
+            secretSavedBeforeSettings = secretRes.saved === true;
           }
           const derivedToggles = deriveToggleSaveState({
             translateStaticUi: staticUiChk.checked,
@@ -3136,12 +3322,33 @@ function createQuickSettingsUi({
           };
         }
 
-        setFeedback('설정을 저장하는 중...', UI_FEEDBACK_KIND.INFO);
-        const res = await translator.saveSettings(patch);
-        if (!res || res.ok !== true) {
-          setFeedback(formatErrorMessage(res, securityFacade), UI_FEEDBACK_KIND.ERR);
+        if (!disposed && !cardClosed) {
+          setFeedback('설정을 저장하는 중...', UI_FEEDBACK_KIND.INFO);
+        }
+        let res;
+        try {
+          res = await translator.saveSettings(patch);
+        } catch (err) {
+          if (!disposed && !cardClosed) {
+            const saveErrCode = sanitizeUiErrorCode(err, 'ERR_SETTINGS_SAVE_FAILED', securityFacade);
+            const partialMsg = secretSavedBeforeSettings
+              ? `API 키는 저장되었으나 설정 저장에 실패했습니다 (${saveErrCode}). 다시 [저장 및 적용]을 눌러 재시도해 주세요.`
+              : formatErrorMessage(err, securityFacade);
+            setFeedback(partialMsg, UI_FEEDBACK_KIND.ERR);
+          }
           return;
         }
+        if (!res || res.ok !== true) {
+          if (!disposed && !cardClosed) {
+            const baseErrMsg = formatErrorMessage(res, securityFacade);
+            const msg = secretSavedBeforeSettings
+              ? `API 키는 안전하게 저장되었으나 설정 저장에 실패했습니다. (${baseErrMsg}) 다시 [저장 및 적용]을 눌러 재시도해 주세요.`
+              : baseErrMsg;
+            setFeedback(msg, UI_FEEDBACK_KIND.ERR);
+          }
+          return;
+        }
+        if (disposed) return;
         banner.hidden = true;
         setFeedback('저장 및 적용 완료', UI_FEEDBACK_KIND.OK);
         uiFeedback.showToast({
@@ -3175,6 +3382,7 @@ function createQuickSettingsUi({
       testBtn.disabled = true;
       testResultEl.textContent = '연결 확인 중...';
       testResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
+      const seq = ++llmTestSeq;
       const reqCtrl = createLinkedAbortController(5000);
       try {
         const probeUrl = buildProbeUrl(nextLlm.baseUrl, nextLlm.apiFormat);
@@ -3184,6 +3392,7 @@ function createQuickSettingsUi({
           redirect: 'error',
           signal: reqCtrl.signal,
         });
+        if (seq !== llmTestSeq || disposed || cardClosed) return;
         if (!res || !res.ok) {
           const validStatus = res && Number.isInteger(res.status) && res.status >= 100 && res.status <= 599 ? res.status : null;
           testResultEl.textContent = validStatus
@@ -3195,13 +3404,16 @@ function createQuickSettingsUi({
         let modelCount = null;
         try {
           const data = await res.json();
+          if (seq !== llmTestSeq || disposed || cardClosed) return;
           if (data && Array.isArray(data.models)) modelCount = data.models.length;
           else if (data && Array.isArray(data.data)) modelCount = data.data.length;
         } catch (_jsonErr) {}
+        if (seq !== llmTestSeq || disposed || cardClosed) return;
         testResultEl.textContent =
           modelCount !== null ? `연결 성공 · 모델 ${modelCount}개 확인` : '연결 성공';
         testResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.OK);
       } catch (err) {
+        if (seq !== llmTestSeq || disposed || cardClosed) return;
         testResultEl.textContent = formatUiInputOrProbeError(err, securityFacade, {
           fallbackCode: 'ERR_NET_REQUEST_FAILED',
           prefix: '연결 실패',
@@ -3209,7 +3421,9 @@ function createQuickSettingsUi({
         testResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
       } finally {
         reqCtrl.cleanup();
-        testBtn.disabled = false;
+        if (seq === llmTestSeq && !disposed && !cardClosed) {
+          testBtn.disabled = false;
+        }
       }
     }
 
@@ -3237,14 +3451,17 @@ function createQuickSettingsUi({
       cloudTestBtn.disabled = true;
       cloudTestResultEl.textContent = 'API 연결 및 키 확인 중...';
       cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
+      const seq = ++cloudTestSeq;
       try {
         const secretSave = await persistPendingCloudSecretIfEntered();
+        if (seq !== cloudTestSeq || disposed || cardClosed) return;
         if (!secretSave.ok) {
           cloudTestResultEl.textContent = formatErrorMessage(secretSave, securityFacade);
           cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
           return;
         }
         const hasKey = await secretsFacade.has(getCloudSecretKeyForPreset(nextCloud.preset));
+        if (seq !== cloudTestSeq || disposed || cardClosed) return;
         if (!hasKey) {
           cloudTestResultEl.textContent = 'API 키가 등록되지 않았습니다. 키를 입력한 뒤 다시 테스트해 주세요.';
           cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
@@ -3257,6 +3474,7 @@ function createQuickSettingsUi({
             fetchFn: effectiveFetch,
             signal: reqCtrl.signal,
           });
+          if (seq !== cloudTestSeq || disposed || cardClosed) return;
           if (probe.ok) {
             cloudTestResultEl.textContent = probe.sample
               ? redactUiText(`연결 성공 · 응답: ${probe.sample}`)
@@ -3270,7 +3488,9 @@ function createQuickSettingsUi({
           reqCtrl.cleanup();
         }
       } finally {
-        cloudTestBtn.disabled = !secretsFacade.available;
+        if (seq === cloudTestSeq && !disposed && !cardClosed) {
+          cloudTestBtn.disabled = !secretsFacade.available;
+        }
       }
     }
 
@@ -3284,6 +3504,7 @@ function createQuickSettingsUi({
           content: JSON.stringify(payload, null, 2) + '\n',
           mimeType: 'application/json;charset=utf-8',
         });
+        if (disposed || cardClosed) return;
         if (!res || res.ok !== true) {
           const exportCode = sanitizeUiErrorCode(res, 'ERR_FILE_EXPORT_FAILED', securityFacade);
           const msg = `설정 내보내기 실패 (${exportCode})`;
@@ -3295,7 +3516,9 @@ function createQuickSettingsUi({
         setFeedback(okMsg, UI_FEEDBACK_KIND.OK);
         uiFeedback.showToast({ message: okMsg, variant: UI_TOAST_VARIANT.SUCCESS, durationMs: 2600 });
       } finally {
-        exportBtn.disabled = false;
+        if (!disposed && !cardClosed) {
+          exportBtn.disabled = false;
+        }
       }
     }
 
@@ -3404,7 +3627,18 @@ function createQuickSettingsUi({
     }
 
     function runClearCacheNow() {
-      translator.retranslateNow(true);
+      const statusAfterClear = translator.retranslateNow(true);
+      if (statusAfterClear && statusAfterClear.disposed) {
+        setFeedback('번역기 런타임이 종료되어 캐시를 초기화하지 못했습니다.', UI_FEEDBACK_KIND.ERR);
+        return;
+      }
+      if (statusAfterClear && statusAfterClear.lastError) {
+        const errCode = sanitizeUiErrorCode(statusAfterClear.lastError, 'ERR_UNKNOWN', securityFacade);
+        const errMsg = `캐시 초기화 후 재번역 중 오류가 발생했습니다 (${errCode}).`;
+        setFeedback(errMsg, UI_FEEDBACK_KIND.ERR);
+        uiFeedback.showToast({ message: errMsg, variant: UI_TOAST_VARIANT.ERROR, durationMs: 2600 });
+        return;
+      }
       const msg = '번역 캐시를 초기화했습니다.';
       setFeedback(msg, UI_FEEDBACK_KIND.OK);
       uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.INFO, durationMs: 2200 });
@@ -3497,8 +3731,15 @@ function createQuickSettingsUi({
 
     // IME-safe Enter submit inside text inputs
     for (const inp of [urlInput, modelInput, timeoutInput, cloudUrlInput, cloudModelInput, cloudTimeoutInput, apiKeyInput]) {
+      let isImeComposing = false;
+      inp.addEventListener('compositionstart', () => {
+        isImeComposing = true;
+      });
+      inp.addEventListener('compositionend', () => {
+        isImeComposing = false;
+      });
       inp.addEventListener('keydown', (ev) => {
-        if (!ev || ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229) return;
+        if (!ev || ev.key !== 'Enter' || isImeComposing || ev.isComposing || ev.keyCode === 229) return;
         if (typeof ev.preventDefault === 'function') ev.preventDefault();
         void handleSave({ resetToDefaults: false });
       });
@@ -3638,6 +3879,7 @@ function createQuickSettingsUi({
       targetWin,
       'keydown',
       (ev) => {
+        if (ev && (ev.isComposing || ev.keyCode === 229)) return;
         if (ev && (ev.key === 'Shift' || ev.shiftKey)) {
           shiftKeyDown = true;
         }
@@ -3728,7 +3970,9 @@ function createQuickSettingsUi({
           },
         });
         if (pageReg) hostRegistrations.push(pageReg);
-      } catch (_err) {}
+      } catch (err) {
+        recordHostRegistrationError('registerSettingsPage', err);
+      }
     }
 
     // Tier-1 Commands (`AddonContextV3`)
@@ -3740,7 +3984,9 @@ function createQuickSettingsUi({
           run: () => openModal(),
         });
         if (openReg) hostRegistrations.push(openReg);
-      } catch (_err) {}
+      } catch (err) {
+        recordHostRegistrationError('registerCommand.openQuickSettings', err);
+      }
       try {
         const toggleReg = v3Ctx.ui.registerCommand(HOST_ACTION_IDS.toggleEngine, {
           label: getToggleEngineCommandLabel(),
@@ -3751,7 +3997,9 @@ function createQuickSettingsUi({
           v3ToggleCommandHandle = toggleReg;
           hostRegistrations.push(toggleReg);
         }
-      } catch (_err) {}
+      } catch (err) {
+        recordHostRegistrationError('registerCommand.toggleEngine', err);
+      }
     }
 
     if (v3Ctx && v3Ctx.services && typeof v3Ctx.services.onDidChange === 'function') {
@@ -3764,7 +4012,9 @@ function createQuickSettingsUi({
         if (typeof unsubService === 'function') {
           hostRegistrations.push(unsubService);
         }
-      } catch (_err) {}
+      } catch (err) {
+        recordHostRegistrationError('services.onDidChange', err);
+      }
     }
 
     syncStatusbarButton();
@@ -3819,6 +4069,7 @@ function createQuickSettingsUi({
     syncStatusbarButton,
     isModalOpen: () => Boolean(activePortal),
     getOpenModalRoot: () => (activeModalHandles ? activeModalHandles.mountRoot : null),
+    getHostRegistrationErrors: () => hostRegistrationErrors.slice(),
   };
 }
 

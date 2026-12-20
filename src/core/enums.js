@@ -27,6 +27,59 @@ function deepFreeze(value, seen = new WeakSet()) {
   return Object.freeze(value);
 }
 
+/**
+ * Creates a genuinely immutable membership set backed by a private frozen null-prototype lookup
+ * table and frozen array (zero `[[SetData]]` internal slot, zero mutator methods).
+ *
+ * @param {Iterable<string | number>} values
+ * @returns {Readonly<{ size: number, has: (value: unknown) => boolean, values: () => IterableIterator<string | number>, [Symbol.iterator]: () => IterableIterator<string | number> }>}
+ */
+function createFrozenMembershipSet(values) {
+  const strEntries = [];
+  const numEntries = [];
+  const items = [];
+  const seenStr = new Set();
+  const seenNum = new Set();
+  for (const raw of values) {
+    if (typeof raw === 'string') {
+      if (!seenStr.has(raw)) {
+        seenStr.add(raw);
+        strEntries.push([raw, true]);
+        items.push(raw);
+      }
+    } else if (typeof raw === 'number') {
+      if (!seenNum.has(raw)) {
+        seenNum.add(raw);
+        numEntries.push([String(raw), true]);
+        items.push(raw);
+      }
+    } else {
+      throw new TypeError('createFrozenMembershipSet only accepts string or number values');
+    }
+  }
+  const strTable = Object.freeze(Object.fromEntries(strEntries));
+  const numTable = Object.freeze(Object.fromEntries(numEntries));
+  Object.freeze(items);
+  const ownProp = Object.prototype.hasOwnProperty;
+  return Object.freeze({
+    __proto__: null,
+    get size() {
+      return items.length;
+    },
+    has(value) {
+      if (typeof value === 'string') return ownProp.call(strTable, value);
+      if (typeof value === 'number') return ownProp.call(numTable, String(value));
+      return false;
+    },
+    values() {
+      return items.values();
+    },
+    [Symbol.iterator]() {
+      return items.values();
+    },
+  });
+}
+
 const BUILTIN_PROVIDER_ID = Object.freeze({
   __proto__: null,
   GOOGLE_TRANSLATE: 'google-translate',
@@ -183,7 +236,7 @@ const DANGEROUS_PROTO_KEY = Object.freeze({
   PROTOTYPE: 'prototype',
 });
 
-const DANGEROUS_PROTO_KEYS = Object.freeze(new Set(Object.values(DANGEROUS_PROTO_KEY)));
+const DANGEROUS_PROTO_KEYS = createFrozenMembershipSet(Object.values(DANGEROUS_PROTO_KEY));
 
 const DIAGNOSTIC_CATEGORY = Object.freeze({
   __proto__: null,
@@ -199,7 +252,7 @@ const DIAGNOSTIC_CATEGORY = Object.freeze({
   INTERNAL: 'internal',
 });
 
-const ALLOWED_DIAGNOSTIC_CATEGORY_SET = Object.freeze(new Set(Object.values(DIAGNOSTIC_CATEGORY)));
+const ALLOWED_DIAGNOSTIC_CATEGORY_SET = createFrozenMembershipSet(Object.values(DIAGNOSTIC_CATEGORY));
 
 /**
  * ES2020-compatible own-property check (does not require ES2022 `Object.hasOwn`).
@@ -214,6 +267,7 @@ function hasOwn(obj, key) {
 
 module.exports = {
   deepFreeze,
+  createFrozenMembershipSet,
   BUILTIN_PROVIDER_ID,
   DEFAULT_PROVIDER_ID,
   BUILTIN_PROVIDER_IDS,

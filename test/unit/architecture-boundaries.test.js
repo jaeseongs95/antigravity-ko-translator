@@ -154,3 +154,25 @@ test('Quality gate invariant (I-0050): sonar-project.properties has zero exclusi
     }
   }
 });
+
+test('Dynamic code execution ban: src/, host/, and scripts/ contain zero vm.*, eval(, or new Function', () => {
+  const forbiddenExecPatterns = [
+    /\brequire\s*\(\s*['"](?:node:)?vm['"]\s*\)/,
+    /\bvm\.compileFunction\b/,
+    /\bnew\s+vm\.Script\b/,
+    /\beval\s*\(/,
+    /\bnew\s+Function\s*\(/,
+  ];
+  const files = [
+    ...walkJsFiles(path.join(REPO_ROOT, 'src')),
+    ...walkJsFiles(path.join(REPO_ROOT, 'host')),
+    ...walkJsFiles(path.join(REPO_ROOT, 'scripts')),
+  ];
+  for (const file of files) {
+    const src = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(REPO_ROOT, file);
+    for (const re of forbiddenExecPatterns) {
+      assert.equal(re.test(src), false, `Forbidden dynamic code execution pattern ${re} found in ${rel}`);
+    }
+  }
+});

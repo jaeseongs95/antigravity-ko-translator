@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { resolveHostPaths } = require('./paths');
-const { DANGEROUS_PROTO_KEYS, TRUST_LEVEL } = require('../src/core/enums');
+const { DANGEROUS_PROTO_KEYS, TRUST_LEVEL, createFrozenMembershipSet } = require('../src/core/enums');
 const { hasDangerousProtoKey } = require('../src/core/secret-redactor');
 const {
   MANIFEST_SCHEMA_VERSION,
@@ -47,8 +47,7 @@ const WINDOWS_RESERVED_ENTRY_BASE_RE = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM
 const BUNDLE_ENTRY_EXT_RE = /\.(?:js|cjs)$/i;
 const BUNDLE_TEST_FILE_RE = /\.(?:test|spec)\.(?:js|cjs)$/i;
 const FORBIDDEN_IDS = DANGEROUS_PROTO_KEYS;
-const RESERVED_SETTINGS_FILES = Object.freeze(
-  new Set([
+const RESERVED_SETTINGS_FILES = createFrozenMembershipSet([
     'trust-policy.json',
     'trusted-sources.json',
     'plugin-sources.json',
@@ -63,8 +62,7 @@ const RESERVED_SETTINGS_FILES = Object.freeze(
     'index.json',
     'build-manifest.json',
     'package.json',
-  ])
-);
+]);
 
 /**
  * @typedef {object} ManifestValidationResult
@@ -649,7 +647,9 @@ function readInstalledAddonHostVersion(loaderScriptPath) {
       if (parsed && typeof parsed.hostVersion === 'string' && parseSemver(parsed.hostVersion)) {
         return parsed.hostVersion.trim();
       }
-    } catch (_parseErr) {}
+    } catch (_parseErr) {
+      // HOST_CFG object literal may contain non-JSON syntax; fall through to hostVersion regex match.
+    }
   }
   const verMatch = src.match(/"hostVersion"\s*:\s*"([^"]+)"/);
   if (verMatch && verMatch[1] && parseSemver(verMatch[1])) {

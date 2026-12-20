@@ -23,7 +23,6 @@ const { createTranslationService } = require('../core/translation-service');
 const {
   isAllowedDiagnosticCode,
   sanitizeErrorLocal,
-  redactSensitiveText,
   isPlainRecordObject,
   hasDangerousProtoKey,
   findForbiddenSecretKey,
@@ -338,7 +337,9 @@ function createTranslatorRuntime({
     for (const fn of Array.from(llmConfigSubscribers)) {
       try {
         fn(state.llmConfig);
-      } catch (_err) {}
+      } catch (_err) {
+        // Isolate throwing config subscriber from sibling listeners
+      }
     }
   }
 
@@ -346,7 +347,9 @@ function createTranslatorRuntime({
     for (const fn of Array.from(cloudApiConfigSubscribers)) {
       try {
         fn(state.cloudApiConfig);
-      } catch (_err) {}
+      } catch (_err) {
+        // Isolate throwing config subscriber from sibling listeners
+      }
     }
   }
 
@@ -558,12 +561,16 @@ function createTranslatorRuntime({
     if (typeof onStatus === 'function') {
       try {
         onStatus(snap);
-      } catch (_err) {}
+      } catch (_err) {
+        // Isolate throwing external status callback
+      }
     }
     for (const fn of Array.from(statusListeners)) {
       try {
         fn(snap);
-      } catch (_err) {}
+      } catch (_err) {
+        // Isolate throwing status subscriber from sibling listeners
+      }
     }
   }
 
@@ -593,7 +600,9 @@ function createTranslatorRuntime({
         if (diag && typeof diag.code === 'string' && isAllowedDiagnosticCode(diag.code)) {
           return diag.code;
         }
-      } catch (_err) {}
+      } catch (_err) {
+        // Fall back to local error redactor when host sanitizer throws
+      }
     }
     return sanitizeErrorLocal(raw, { fallbackCode: 'ERR_UNKNOWN' }).code;
   }
@@ -786,7 +795,9 @@ function createTranslatorRuntime({
       if (typeof unsubscribeSettings === 'function') {
         disposables.register(unsubscribeSettings);
       }
-    } catch (_err) {}
+    } catch (_err) {
+      applyFailClosed('ERR_SETTINGS_BRIDGE_READ_FAILED', { corrupted: false });
+    }
   }
 
   if (hostLifecycleSignal && typeof hostLifecycleSignal.addEventListener === 'function') {
@@ -801,10 +812,14 @@ function createTranslatorRuntime({
         if (typeof hostLifecycleSignal.removeEventListener === 'function') {
           try {
             hostLifecycleSignal.removeEventListener('abort', onLifecycleAbort);
-          } catch (_err) {}
+          } catch (_err) {
+            // Best-effort abort listener cleanup
+          }
         }
       });
-    } catch (_err) {}
+    } catch (_err) {
+      scanError = 'ERR_LIFECYCLE_ABORT_SUBSCRIBE_FAILED';
+    }
   }
 
   function start() {
@@ -835,7 +850,9 @@ function createTranslatorRuntime({
         if (typeof unsubTheme === 'function') {
           disposables.register(unsubTheme);
         }
-      } catch (_err) {}
+      } catch (_err) {
+        scanError = 'ERR_THEME_SUBSCRIBE_FAILED';
+      }
     }
 
     if (state.enabled) {
@@ -974,7 +991,9 @@ function createTranslatorRuntime({
     if (hostAdapter.styleId && hostCapability && typeof hostCapability.removeStyle === 'function') {
       try {
         hostCapability.removeStyle(hostAdapter.styleId);
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort host style teardown during dispose
+      }
     }
     hostStyleInjected = false;
     const styleEl = hostAdapter.styleId && targetDoc.getElementById && targetDoc.getElementById(hostAdapter.styleId);

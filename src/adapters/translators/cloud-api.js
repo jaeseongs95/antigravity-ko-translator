@@ -1,6 +1,6 @@
 'use strict';
 
-const { BUILTIN_PROVIDER_ID, CLOUD_API_PROTOCOL, CLOUD_API_PRESET, LLM_MESSAGE_ROLE, hasOwn } = require('../../core/enums');
+const { BUILTIN_PROVIDER_ID, CLOUD_API_PROTOCOL, CLOUD_API_PRESET, LLM_MESSAGE_ROLE, createFrozenMembershipSet } = require('../../core/enums');
 
 /**
  * External Cloud LLM Translation Adapter (OpenAI · Anthropic Claude · Google Gemini · OpenAI-Compatible)
@@ -469,7 +469,7 @@ const CLOUD_API_PROVIDER_ERROR_CODE_MAP = Object.freeze({
   timeout: 'ERR_CLOUD_API_TIMEOUT',
 });
 
-const CLOUD_API_PROVIDER_CODE_SET = Object.freeze(new Set(Object.values(CLOUD_API_PROVIDER_ERROR_CODE_MAP)));
+const CLOUD_API_PROVIDER_CODE_SET = createFrozenMembershipSet(Object.values(CLOUD_API_PROVIDER_ERROR_CODE_MAP));
 const CLOUD_API_PROVIDER_ERROR_CODE_LOOKUP = new Map(Object.entries(CLOUD_API_PROVIDER_ERROR_CODE_MAP));
 
 const CLOUD_API_KOREAN_ERROR_MESSAGES = Object.freeze({
@@ -555,7 +555,7 @@ async function readCloudErrorResponse(res) {
   }
   if (!rawText) return { rawBodyForParamProbe: '', providerCode: '' };
   const bounded = rawText.length > MAX_ERROR_BODY_PROBE_BYTES ? rawText.slice(0, MAX_ERROR_BODY_PROBE_BYTES) : rawText;
-  let providerCode = '';
+  let providerCode;
   try {
     providerCode = extractAllowlistedProviderCodeFromJson(JSON.parse(bounded));
   } catch (_jsonErr) {
@@ -663,7 +663,7 @@ const GEMINI_NON_TEXT_MODEL_RE =
   /(?:^|-)(?:imagen|veo|embedding|aqa|tts|image|audio|live|robotics|computer-use|deep-research|bisociative)(?:$|-)/i;
 const GEMINI_DEPRECATED_DESC_RE = /(?:deprecated|discontinued|retired|shut\s*down|legacy\s+model)/i;
 const GEMINI_NUMBERED_REV_RE = /-\d{3}$/;
-const INACTIVE_STATUS_SET = new Set(['deprecated', 'retired', 'inactive', 'shutdown', 'discontinued', 'legacy']);
+const INACTIVE_STATUS_SET = createFrozenMembershipSet(['deprecated', 'retired', 'inactive', 'shutdown', 'discontinued', 'legacy']);
 const MAX_RETURNED_CLOUD_MODELS = 200;
 
 function isInactiveModelMetadata(item, nowMs = Date.now()) {

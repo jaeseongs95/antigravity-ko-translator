@@ -8,7 +8,7 @@ const {
 const INLINE_PROTECTED_DOM_SELECTOR = 'code, pre, kbd, a, span.font-mono';
 const WHOLE_CODE_BLOCK_SELECTOR =
   'pre, code, .code-block, .shiki, .cm-editor, .monaco-editor, .xterm, [class*="language-"], [data-code-block], [data-diff-line]';
-const CODE_PLACEHOLDER_RESTORE_REGEX = /(?:⟦|\[|【)\s*C(\d+)\s*(?:⟧|\]|】)/gi;
+const CODE_PLACEHOLDER_RESTORE_REGEX = /[⟦[【]\s*C(\d+)\s*[⟧\]】]/gi;
 const LEADING_PARTICLE_AFTER_CODE_REGEX =
   /^(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)])/;
 

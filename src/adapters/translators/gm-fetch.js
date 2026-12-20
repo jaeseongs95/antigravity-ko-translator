@@ -22,14 +22,10 @@ const { safeParseUrl } = require('./endpoint-validator');
  * @returns {Function | null}
  */
 function detectGmXhr(globalScope) {
-  try {
-    if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
-  } catch (_err) {}
-  try {
-    if (typeof GM === 'object' && GM && typeof GM.xmlHttpRequest === 'function') {
-      return GM.xmlHttpRequest.bind(GM);
-    }
-  } catch (_err) {}
+  if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
+  if (typeof GM === 'object' && GM && typeof GM.xmlHttpRequest === 'function') {
+    return GM.xmlHttpRequest.bind(GM);
+  }
   const scope = globalScope || (typeof globalThis !== 'undefined' ? globalThis : null);
   if (scope && typeof scope.GM_xmlhttpRequest === 'function') {
     return scope.GM_xmlhttpRequest.bind(scope);
@@ -114,7 +110,9 @@ function createUserscriptFetch({
           if (reqHandle && typeof reqHandle.abort === 'function') {
             reqHandle.abort();
           }
-        } catch (_err) {}
+        } catch (_err) {
+          // Best-effort abort during cancellation; promise still rejects with AbortError below.
+        }
         reject(makeAbortError());
       };
 
@@ -122,7 +120,9 @@ function createUserscriptFetch({
         if (signal && typeof signal.removeEventListener === 'function') {
           try {
             signal.removeEventListener('abort', onAbort);
-          } catch (_err) {}
+          } catch (_err) {
+            // Best-effort listener detach during settlement teardown.
+          }
         }
       };
 
@@ -188,7 +188,7 @@ function createUserscriptFetch({
           settled = true;
           cleanup();
           const isAbort = Boolean(err && typeof err === 'object' && err.name === 'AbortError');
-          reject(isAbort ? makeAbortError() : new Error('GM_XHR_NETWORK_ERROR'));
+          reject(isAbort ? makeAbortError() : new Error('GM_XHR_NETWORK_ERROR', { cause: err }));
         }
       }
     });

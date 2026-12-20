@@ -413,9 +413,9 @@ function matchCPattern(t, norm, lower) {
   }
   s = matchBulletTail(norm, lower, 'compacting');
   if (s) return `컨텍스트 압축 중 \u00b7 ${formatDurationKo(s)}`;
-  let m = /^Checkpoint\s+#(\d+)\s*\(Steps\s+(\d+)\s*([–\u2013-])\s*(\d+)\)\s*\(Intent Only\)$/i.exec(t);
+  let m = /^Checkpoint\s+#(\d+)\s*\(Steps\s+(\d+)\s*([\u2013-])\s*(\d+)\)\s*\(Intent Only\)$/i.exec(t);
   if (m) return `체크포인트 #${m[1]} (단계 ${m[2]}${m[3]}${m[4]}) (의도만 요약)`;
-  m = /^Checkpoint\s+#(\d+)\s*\(Steps\s+(\d+)\s*([–\u2013-])\s*(\d+)\)$/i.exec(t);
+  m = /^Checkpoint\s+#(\d+)\s*\(Steps\s+(\d+)\s*([\u2013-])\s*(\d+)\)$/i.exec(t);
   if (m) return `체크포인트 #${m[1]} (단계 ${m[2]}${m[3]}${m[4]})`;
   m = /^Checkpoint\s+#(\d+)\s*\(Intent Only\)$/i.exec(t);
   if (m) return `체크포인트 #${m[1]} (의도만 요약)`;
@@ -439,7 +439,7 @@ function matchTPattern(t, norm, lower, translateStaticUiSync) {
   if (m) return `생각하는 중 (${m[1]}초)…`;
   m = /^Turn\s+(\d+)\s+of\s+(\d+)$/i.exec(t);
   if (m) return `전체 ${m[2]}개 중 ${m[1]}번째 턴`;
-  m = /^Turns\s+(\d+)\s*([–\u2013-])\s*(\d+)$/i.exec(t);
+  m = /^Turns\s+(\d+)\s*([\u2013-])\s*(\d+)$/i.exec(t);
   if (m) return `${m[1]}${m[2]}${m[3]}번째 턴`;
   m = /^Turn\s+(\d+)$/i.exec(t);
   if (m) return `${m[1]}번째 턴`;
@@ -559,7 +559,7 @@ function matchUPattern(t, norm, lower, translateStaticUiSync) {
   if (lower === 'updated just now') return '방금 업데이트됨';
   let m = UPDATED_AGO_RE.exec(t);
   if (m) return `${m[1]}${mapTimeUnitKo(m[2])} 전 업데이트됨`;
-  m = /^Using browser\s*(?:·|\u00b7|\u2022)\s*Thinking\s*\((\d+)s\)\s*(?:…|\.\.\.)?$/i.exec(t);
+  m = /^Using browser\s*[\u00b7\u2022]\s*Thinking\s*\((\d+)s\)\s*(?:…|\.\.\.)?$/i.exec(t);
   if (m) return `브라우저 사용 중 \u00b7 생각하는 중 (${m[1]}초)…`;
   const s = matchBulletTail(norm, lower, 'using browser');
   if (s) return `브라우저 사용 중 \u00b7 ${translateStaticUiSync(s) || s}`;

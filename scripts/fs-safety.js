@@ -8,12 +8,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { createFrozenMembershipSet } = require('../src/core/enums');
 
 // Reject Windows reserved device names including space-padded variants (`CON `, `NUL `, `AUX .txt`, `CONIN$`, `CONOUT$`).
 const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9]|lpt[0-9])(?:[\s.]|$)/i;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 // Standard POSIX/macOS OS-level root system alias symlinks (`/var -> /private/var`, `/tmp -> /private/tmp`, `/etc -> /private/etc`).
-const SYSTEM_ALIAS_SYMLINK_DIRS = Object.freeze(new Set(['/var', '/tmp', '/etc']));
+const SYSTEM_ALIAS_SYMLINK_DIRS = createFrozenMembershipSet(['/var', '/tmp', '/etc']);
 
 /**
  * Returns `fs.lstatSync(filePath)` without following symlinks, or `null` when `ENOENT`.
@@ -91,23 +92,31 @@ function assertSafeLocalPath(rawPath, { label = 'path', resolveFn = path.resolve
 
 /**
  * Returns `true` only for root-level OS system directory aliases (`/var`, `/tmp`, `/etc`)
- * whose symlink target resolves strictly to `/private<dirPath>` and points to a directory.
+ * whose literal symlink target is exactly `private<dirPath>` or `/private<dirPath>` (no `..`
+ * traversal) and where both `/private` and `/private<dirPath>` are verified via `lstatSync`
+ * to be non-symlink directories.
  *
  * @param {string} dirPath
  * @param {import('node:fs').Stats | null} st
- * @param {{ readlinkSync: typeof fs.readlinkSync, statSync: typeof fs.statSync }} [fsImpl]
+ * @param {{ readlinkSync: typeof fs.readlinkSync, lstatSync?: typeof fs.lstatSync }} [fsImpl]
  * @returns {boolean}
  */
 function isAllowedSystemAliasSymlinkSync(dirPath, st, fsImpl = fs) {
   if (!st || !st.isSymbolicLink() || !SYSTEM_ALIAS_SYMLINK_DIRS.has(dirPath)) return false;
+  const lstatFn = typeof fsImpl.lstatSync === 'function' ? fsImpl.lstatSync.bind(fsImpl) : null;
+  if (!lstatFn) return false;
   try {
     const linkTarget = fsImpl.readlinkSync(dirPath);
     if (typeof linkTarget !== 'string' || !linkTarget) return false;
-    const resolved = path.posix.resolve(path.posix.dirname(dirPath), linkTarget);
-    if (resolved !== `/private${dirPath}`) return false;
-    const targetStat = fsImpl.statSync(dirPath);
-    return Boolean(targetStat && targetStat.isDirectory());
+    const expectedAbs = `/private${dirPath}`;
+    const expectedRel = expectedAbs.slice(1);
+    if (linkTarget !== expectedAbs && linkTarget !== expectedRel) return false;
+    const privateStat = lstatFn('/private');
+    if (!privateStat || privateStat.isSymbolicLink() || !privateStat.isDirectory()) return false;
+    const targetStat = lstatFn(expectedAbs);
+    return Boolean(targetStat && !targetStat.isSymbolicLink() && targetStat.isDirectory());
   } catch (_err) {
+    // Fail closed: any readlink/lstat error rejects the symlink alias.
     return false;
   }
 }

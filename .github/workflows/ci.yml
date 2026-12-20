@@ -49,11 +49,30 @@ jobs:
             echo "Nexus npm mirror secrets not configured; using default npm registry."
             exit 0
           fi
-          base="${NEXUS_MIRROR_URL%/}"
-          host="${base#https://}"
-          host="${host#http://}"
+          validated="$(node -e '
+            const raw = (process.env.NEXUS_MIRROR_URL || "").trim();
+            if (!raw || /[\s\u0000-\u001f\u007f]/.test(raw) || raw.includes("\\")) {
+              process.stderr.write("Invalid NEXUS_MIRROR_URL format.\n");
+              process.exit(1);
+            }
+            const u = URL.parse(raw);
+            if (!u || u.protocol !== "https:" || !u.hostname || u.username || u.password || u.search || u.hash || raw.includes("?") || raw.includes("#")) {
+              process.stderr.write("NEXUS_MIRROR_URL must be a clean https:// origin URL without credentials, query, or fragment.\n");
+              process.exit(1);
+            }
+            const pathClean = u.pathname.replace(/\/+$/, "");
+            if (pathClean.includes("..")) {
+              process.stderr.write("NEXUS_MIRROR_URL path must not contain traversal segments.\n");
+              process.exit(1);
+            }
+            const base = u.origin + pathClean;
+            const authScope = u.host + pathClean;
+            process.stdout.write(JSON.stringify({ base, authScope }));
+          ')"
+          base="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).base)' "$validated")"
+          auth_scope="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).authScope)' "$validated")"
           umask 077
-          printf 'registry=%s/repository/npm-group/\n//%s/repository/npm-group/:_authToken=${NEXUS_NPM_TOKEN}\n' "$base" "$host" > "$HOME/.npmrc"
+          printf 'registry=%s/repository/npm-group/\n//%s/repository/npm-group/:_authToken=${NEXUS_NPM_TOKEN}\n' "$base" "$auth_scope" > "$HOME/.npmrc"
       - name: Install Extenra dependencies
         working-directory: extenra
         env:
@@ -64,6 +83,10 @@ jobs:
         env:
           NEXUS_NPM_TOKEN: ${{ secrets.NEXUS_NPM_TOKEN }}
         run: npm ci
+      - name: Clean up temporary npm mirror configuration
+        if: always()
+        shell: bash
+        run: rm -f "$HOME/.npmrc"
       - name: Verify modular bundle integrity and run full test suite (0 skipped)
         working-directory: ko-thought-translator
         run: npm test

@@ -12,6 +12,7 @@ const {
   UI_THEME,
   UI_LAYOUT,
   DIAGNOSTIC_CATEGORY,
+  createFrozenMembershipSet,
 } = require('../../core/enums');
 
 /**
@@ -36,7 +37,6 @@ const {
 } = require('../translators/cloud-api');
 const { validateCustomProviderSpec } = require('../translators/custom-provider');
 const {
-  FORBIDDEN_SECRET_KEY_SET,
   SECRET_QUERY_RE,
   isPlainRecordObject,
   hasForbiddenSecretUrlParam,
@@ -61,7 +61,7 @@ const {
 } = require('../translators/endpoint-validator');
 
 const V3_SETTINGS_STORAGE_KEY = 'ko_translator_settings_v1';
-const ALLOWED_NET_HTTPS_HOSTS = new Set([
+const ALLOWED_NET_HTTPS_HOSTS = createFrozenMembershipSet([
   'translate.googleapis.com',
   'api.openai.com',
   'api.anthropic.com',
@@ -73,7 +73,7 @@ const ALLOWED_NET_HTTPS_HOSTS = new Set([
   'api.mistral.ai',
   'api.together.xyz',
 ]);
-const ALLOWED_NET_LOOPBACK_PORTS = new Set([11434]);
+const ALLOWED_NET_LOOPBACK_PORTS = createFrozenMembershipSet([11434]);
 const FORBIDDEN_KEYS = DANGEROUS_PROTO_KEYS;
 const SETTINGS_CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const BOOLEAN_SETTING_KEYS = Object.freeze([
@@ -83,9 +83,11 @@ const BOOLEAN_SETTING_KEYS = Object.freeze([
   'translateStaticUi',
 ]);
 const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
-const CUSTOM_URL_ERROR_RE = /(?:endpointUrl|URL|protocol|loopback|HTTPS|hostname|IP|userinfo|control char)/i;
+const CUSTOM_URL_ERROR_RE = /endpointUrl|URL|protocol|loopback|HTTPS|hostname|IP|userinfo|control char/i;
 const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-const KNOWN_CLOUD_SECRET_KEYS = new Set(Object.values(CLOUD_API_PRESETS).map((preset) => preset.secretKey));
+const KNOWN_CLOUD_SECRET_KEYS = createFrozenMembershipSet(
+  Object.values(CLOUD_API_PRESETS).map((preset) => preset.secretKey)
+);
 
 function isAddonContextV3(candidate) {
   return Boolean(
@@ -493,7 +495,7 @@ function prepareStrictV3SettingsWrite(raw, fallbackBase = buildDefaultSettings()
   return { ok: true, reason: null, data: out };
 }
 
-const ALLOWED_TOP_LEVEL_SETTINGS_KEYS = new Set([
+const ALLOWED_TOP_LEVEL_SETTINGS_KEYS = createFrozenMembershipSet([
   'schemaVersion',
   'enabled',
   'translateThinking',
@@ -512,10 +514,7 @@ function isTrivialCleanTopLevelSnapshot(data) {
   for (const k of Object.keys(data)) {
     if (!ALLOWED_TOP_LEVEL_SETTINGS_KEYS.has(k)) return false;
   }
-  if (typeof data.provider === 'string' && data.provider !== data.provider.trim().toLowerCase()) {
-    return false;
-  }
-  return true;
+  return !(typeof data.provider === 'string' && data.provider !== data.provider.trim().toLowerCase());
 }
 
 function validateStrictHostSettingsSnapshot(rawSnap) {
@@ -585,7 +584,7 @@ function sanitizeStoredSettings(raw, fallback = buildDefaultSettings()) {
     let allowRemoteHttps =
       srcLlm.allowRemoteHttps !== undefined ? srcLlm.allowRemoteHttps === true : next.llmConfig.allowRemoteHttps === true;
     const candidateBaseUrl = srcLlm.baseUrl !== undefined ? srcLlm.baseUrl : next.llmConfig.baseUrl;
-    let baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
+    let baseUrl;
     if (
       typeof candidateBaseUrl === 'string' &&
       candidateBaseUrl.trim() &&
@@ -1006,7 +1005,9 @@ function createHostAwareFetch({ hostCapability = null, fallbackFetch = null } = 
       if (signal && onAbort && typeof signal.removeEventListener === 'function') {
         try {
           signal.removeEventListener('abort', onAbort);
-        } catch (_err) {}
+        } catch (_err) {
+          // Best-effort abort listener cleanup
+        }
       }
     }
   };
@@ -1044,7 +1045,9 @@ function createV3StorageSettingsBridge(v3Ctx) {
     for (const cb of Array.from(listeners)) {
       try {
         cb(snap);
-      } catch (_err) {}
+      } catch (_err) {
+        // Isolate throwing settings subscriber from sibling listeners
+      }
     }
   }
 
@@ -1063,7 +1066,9 @@ function createV3StorageSettingsBridge(v3Ctx) {
         revision += 1;
         emitSnapshot(makeFrozenSnap(currentData, revision));
       })
-      .catch(() => {});
+      .catch(() => {
+        // Non-fatal initial storage hydration failure; keep in-memory defaults until explicit save or change event
+      });
 
     if (typeof storage.onDidChange === 'function') {
       try {
@@ -1077,7 +1082,9 @@ function createV3StorageSettingsBridge(v3Ctx) {
           revision += 1;
           emitSnapshot(makeFrozenSnap(currentData, revision));
         });
-      } catch (_err) {}
+      } catch (_err) {
+        // Host storage adapter does not permit change subscription; rely on explicit saveSnapshots
+      }
     }
   }
 
@@ -1149,7 +1156,9 @@ function createV3StorageSettingsBridge(v3Ctx) {
       if (typeof storageUnsub === 'function') {
         try {
           storageUnsub();
-        } catch (_err) {}
+        } catch (_err) {
+          // Best-effort subscription teardown
+        }
         storageUnsub = null;
       }
     },
@@ -1175,7 +1184,9 @@ function createSecretsFacade(v3Ctx) {
       if (typeof s.getPersistenceMode === 'function') {
         try {
           return s.getPersistenceMode();
-        } catch (_err) {}
+        } catch (_err) {
+          // Fall back to declared capability metadata when host query throws
+        }
       }
       return (v3Ctx.env && v3Ctx.env.capabilities && v3Ctx.env.capabilities.secretsPersistence) || SECRETS_PERSISTENCE_MODE.OS_ENCRYPTED;
     },
@@ -1564,10 +1575,7 @@ function isDisallowedExternalHostname(rawHostname) {
   if (isCanonicalLoopbackHost(cleanHost) || isForbiddenIp(cleanHost)) {
     return true;
   }
-  if (!cleanHost.includes('.') && !cleanHost.includes(':')) {
-    return true;
-  }
-  return false;
+  return !cleanHost.includes('.') && !cleanHost.includes(':');
 }
 
 function createExternalNavFacade(v3Ctx) {
@@ -1647,7 +1655,9 @@ function createDomCapabilityMethods(v3Ctx) {
       if (domApi && typeof domApi.getNoTranslateSelector === 'function') {
         try {
           return domApi.getNoTranslateSelector();
-        } catch (_err) {}
+        } catch (_err) {
+          // Optional host DOM helper failed; fall back to built-in exclusion selector
+        }
       }
       return null;
     },
@@ -1661,7 +1671,9 @@ function createDomCapabilityMethods(v3Ctx) {
       if (domApi && typeof domApi.queryAnchor === 'function') {
         try {
           return domApi.queryAnchor(anchorKey);
-        } catch (_err) {}
+        } catch (_err) {
+          // Optional host DOM anchor helper failed; fall back to default query strategy
+        }
       }
       return null;
     },
@@ -1720,12 +1732,17 @@ function createHostCapabilityAdapter(rawHostCapability) {
   function wrapStrictHostSave(getSettingsFn, saveFn) {
     return async function strictSaveSettings(nextData) {
       let currentBase = buildDefaultSettings();
-      try {
-        const currentSnap = typeof getSettingsFn === 'function' ? getSettingsFn() : null;
+      if (typeof getSettingsFn === 'function') {
+        let currentSnap;
+        try {
+          currentSnap = getSettingsFn();
+        } catch (_err) {
+          return Object.freeze({ ok: false, reason: 'ERR_SETTINGS_BRIDGE_READ_FAILED', snapshot: null });
+        }
         if (currentSnap && currentSnap.data && typeof currentSnap.data === 'object') {
           currentBase = sanitizeStoredSettings(currentSnap.data, currentBase) || currentBase;
         }
-      } catch (_err) {}
+      }
       const prepared = prepareStrictV3SettingsWrite(nextData, currentBase, { mergeWithBase: false });
       if (!prepared.ok) {
         return Object.freeze({ ok: false, reason: prepared.reason, snapshot: null });
@@ -1746,7 +1763,9 @@ function createHostCapabilityAdapter(rawHostCapability) {
   if (fallbackStorageBridge && typeof v3Ctx.lifecycle.onDispose === 'function') {
     try {
       v3Ctx.lifecycle.onDispose(() => fallbackStorageBridge.dispose());
-    } catch (_err) {}
+    } catch (_err) {
+      // Best-effort lifecycle teardown registration for fallback storage bridge
+    }
   }
 
   const adapted = {
