@@ -9,8 +9,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 const { Window } = require('happy-dom');
+const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -182,21 +182,15 @@ test('v5.0.1: src/ modular bundle executes cleanly under a strict ES2020 environ
   assert.equal(/\bObject\.hasOwn\s*\(/.test(bundleCode), false, 'modular src/ bundle must not call Object.hasOwn');
   assert.equal(/\.replaceAll\s*\(/.test(bundleCode), false, 'modular src/ bundle must not call String.prototype.replaceAll');
 
-  const sandbox = {
-    console,
-    setTimeout,
-    clearTimeout,
-    URL,
-    TextEncoder,
-    TextDecoder,
-    AbortController,
-    window: undefined,
-    document: undefined,
-  };
-  sandbox.globalThis = sandbox;
-  const ctx = vm.createContext(sandbox);
-  vm.runInContext('delete Object.hasOwn; delete String.prototype.replaceAll;', ctx);
-  assert.doesNotThrow(() => vm.runInContext(bundleCode, ctx));
+  const out = JSON.parse(
+    runModularBundleInSubprocess(`
+      delete Object.hasOwn;
+      delete String.prototype.replaceAll;
+      const exportsObj = require(process.argv[2]);
+      process.stdout.write(JSON.stringify({ ok: typeof exportsObj.createKoTranslator === 'function' }));
+    `)
+  );
+  assert.equal(out.ok, true);
 });
 
 // 5. Frozen enums & null-prototype containers (prototype pollution immunity)

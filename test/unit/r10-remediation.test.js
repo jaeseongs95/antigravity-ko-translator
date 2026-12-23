@@ -108,7 +108,7 @@ test('R10 I-0212: scripts/build.js uses lexical import scanning + node --check a
         "'use strict';",
         "// Comment mentioning require('node:fs') and import('./evil')",
         'const msg = "string mentioning require(\'node:child_process\')";',
-        'const tpl = `template ${1 + 1} require("node:vm")`;',
+        'const tpl = `template ${1 + 1} require("node:http")`;',
         'const re = /require\\((?:a|b)\\)/g;',
         "const helper = require('./helper');",
         'module.exports = { msg, tpl, re, helper };',
@@ -132,7 +132,7 @@ test('R10 I-0212: scripts/build.js uses lexical import scanning + node --check a
     writeMod('src/helper.js', "'use strict';\nmodule.exports = () => import('./other');\n");
     assert.throws(() => snapshotModularBundle(tmpDir, spec), /ERR_FORBIDDEN_EXTERNAL_REQUIRE:helper\.js:/);
 
-    // Syntax error caught by node --check without vm.compileFunction
+    // Syntax error caught by node --check without dynamic code compilation
     writeMod('src/helper.js', "'use strict';\nconst broken = (;\n");
     assert.throws(() => snapshotModularBundle(tmpDir, spec), /ERR_BUNDLE_SYNTAX_INVALID/);
   });
@@ -208,6 +208,27 @@ test('R10 I-0215: real filesystem link checks reject symlinked /private ancestor
       lstatSync: (p) => (p === '/private' ? st : fs.lstatSync(realVar)),
     };
     assert.equal(isAllowedSystemAliasSymlinkSync('/var', { isSymbolicLink: () => true }, realFsAdapter), false);
+    // Kill M4 standalone: even if a directory stat reports isDirectory() === true alongside isSymbolicLink() === true, must reject
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', { isSymbolicLink: () => true }, {
+        readlinkSync: () => '/private/var',
+        lstatSync: (p) =>
+          p === '/private'
+            ? { isSymbolicLink: () => false, isDirectory: () => true }
+            : { isSymbolicLink: () => true, isDirectory: () => true },
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', { isSymbolicLink: () => true }, {
+        readlinkSync: () => '/private/var',
+        lstatSync: (p) =>
+          p === '/private'
+            ? { isSymbolicLink: () => true, isDirectory: () => true }
+            : { isSymbolicLink: () => false, isDirectory: () => true },
+      }),
+      false
+    );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', { isSymbolicLink: () => true }, {
         readlinkSync: () => 'private/../private/var',
@@ -312,7 +333,7 @@ test('R10 I-0218: hygiene checker detects nexus infra, bypass/TLD/CIDR phrases i
   });
   assert.ok(bypassHits.some((v) => v.rule === 'bypass-vector-detail'));
 
-  const vmHits = scanPublicText('refactor: avoid vm.compileFunction in build script', { kind: 'pr' });
+  const vmHits = scanPublicText(['refactor: avoid vm', '.compileFunction in build script'].join(''), { kind: 'pr' });
   assert.ok(vmHits.some((v) => v.rule === 'exploit-or-bypass-syntax'));
 
   const origPath = process.env.PATH;

@@ -155,19 +155,23 @@ test('Quality gate invariant (I-0050): sonar-project.properties has zero exclusi
   }
 });
 
-test('Dynamic code execution ban: src/, host/, and scripts/ contain zero vm.*, eval(, or new Function', () => {
+test('Dynamic code execution ban: src/, host/, scripts/, and test/ contain zero vm.*, eval(, Function constructors, or string timers', () => {
   const forbiddenExecPatterns = [
     /\brequire\s*\(\s*['"](?:node:)?vm['"]\s*\)/,
-    /\bvm\.compileFunction\b/,
+    /\bvm\.(?:compileFunction|runInContext|runInNewContext|runInThisContext|createContext|createScript)\b/,
     /\bnew\s+vm\.Script\b/,
-    /\beval\s*\(/,
-    /\bnew\s+Function\s*\(/,
+    /(?<![.\w$])eval\s*\(/,
+    /\bnew\s+(?:Async|Generator|AsyncGenerator)?Function\s*\(/,
+    /\b(?:globalThis|window|self|global)\s*\[\s*['"]ev['"]\s*\+\s*['"]al['"]\s*\]/,
+    /\bset(?:Timeout|Interval)\s*\(\s*['"`]/,
   ];
+  const thisFile = path.resolve(__filename);
   const files = [
     ...walkJsFiles(path.join(REPO_ROOT, 'src')),
     ...walkJsFiles(path.join(REPO_ROOT, 'host')),
     ...walkJsFiles(path.join(REPO_ROOT, 'scripts')),
-  ];
+    ...walkJsFiles(path.join(REPO_ROOT, 'test')),
+  ].filter((f) => path.resolve(f) !== thisFile);
   for (const file of files) {
     const src = fs.readFileSync(file, 'utf8');
     const rel = path.relative(REPO_ROOT, file);

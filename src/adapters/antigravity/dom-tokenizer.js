@@ -19,7 +19,9 @@ function isWholeProtectedCodeBlock(el) {
   if (typeof el.matches === 'function') {
     try {
       if (el.matches(WHOLE_CODE_BLOCK_SELECTOR)) return true;
-    } catch (_err) {}
+    } catch (_err) {
+      // Malformed/unsupported CSS selector engine must fail safe to non-matching.
+    }
   }
   if (typeof el.querySelector === 'function') {
     try {
@@ -46,7 +48,9 @@ function isWholeProtectedCodeBlock(el) {
         }
         if (!hasDirectText) return true;
       }
-    } catch (_err) {}
+    } catch (_err) {
+      // Host DOM wrapper inspection is best-effort; continue with direct tokenization.
+    }
   }
   return false;
 }

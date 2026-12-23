@@ -960,8 +960,8 @@ test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.sto
   assert.deepEqual(adapted.getSettings().data.customProviders, []);
 });
 
-test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototype rejection and single-pass immutable snapshot against getter TOCTOU (source + built dist/renderer.js)', async () => {
-  const vm = require('node:vm');
+test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototype rejection and single-pass immutable snapshot against getter TOCTOU (source + built modular bundle)', async () => {
+  const { loadModularBundleTemp } = require('../helpers/run-modular-bundle');
   const capturedCalls = [];
   const v3Ctx = {
     apiVersion: 3,
@@ -977,19 +977,15 @@ test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototy
   };
 
   // Load modular src/ bundle exports alongside source createHostAwareFetch
-  const { emitModularBundleForBrowser } = require('../../scripts/build');
-  const bundleCode = emitModularBundleForBrowser().source;
-  const vmSandbox = { console, URL, setTimeout, clearTimeout, Promise, AbortController };
-  vmSandbox.globalThis = vmSandbox;
-  vm.createContext(vmSandbox);
-  vm.runInContext(bundleCode, vmSandbox);
-  const bundleCreateHostAwareFetch = vmSandbox.__agyKoTranslatorBundleExports.createHostAwareFetch;
-  assert.equal(typeof bundleCreateHostAwareFetch, 'function');
+  const bundleHandle = loadModularBundleTemp();
+  try {
+    const bundleCreateHostAwareFetch = bundleHandle.exports.createHostAwareFetch;
+    assert.equal(typeof bundleCreateHostAwareFetch, 'function');
 
-  const fetchImpls = [
-    ['source', createHostAwareFetch({ hostCapability: v3Ctx })],
-    ['modular-src', bundleCreateHostAwareFetch({ hostCapability: v3Ctx })],
-  ];
+    const fetchImpls = [
+      ['source', createHostAwareFetch({ hostCapability: v3Ctx })],
+      ['modular-src', bundleCreateHostAwareFetch({ hostCapability: v3Ctx })],
+    ];
 
   // F1: Raw headerName with trailing CRLF, surrounding whitespace, or prototype keys must fail closed
   const protoKeyObj = {};
@@ -1076,6 +1072,9 @@ test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototy
     assert.equal(mapReads, 1, `${label}: opts.secretHeaders must be read exactly once`);
     assert.equal(capturedCalls.length, 1);
     assert.equal(capturedCalls[0].netInit.secretHeaders.Authorization.secretKey, 'cloud_api_key_openai_compat');
+  }
+  } finally {
+    bundleHandle.cleanup();
   }
 });
 

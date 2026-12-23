@@ -375,9 +375,12 @@ function decodeUrlKeyOnce(raw) {
   return out;
 }
 
+const MAX_PERCENT_ENCODE_DEPTH = 12;
+const MAX_BACKSLASH_ESCAPE_DEPTH = 8;
+
 function decodeUrlKeyBounded(raw) {
   let cur = raw;
-  for (let pass = 0; pass < 4; pass += 1) {
+  for (let pass = 0; pass < MAX_PERCENT_ENCODE_DEPTH; pass += 1) {
     if (cur.indexOf('%') === -1 && (pass > 0 || cur.indexOf('+') === -1)) break;
     const next = decodeUrlKeyOnce(cur);
     if (next === cur) break;
@@ -514,7 +517,7 @@ function isEncodedDelimiterHexAt(str, hexPos) {
   );
 }
 
-function getEncodedHexOffset(str, pos, maxExtraLevels = 3) {
+function getEncodedHexOffset(str, pos, maxExtraLevels = MAX_PERCENT_ENCODE_DEPTH) {
   if (str.charCodeAt(pos) !== 37) return -1;
   let hexPos = pos + 1;
   for (let lvl = 0; lvl < maxExtraLevels; lvl += 1) {
@@ -528,7 +531,7 @@ function getUrlParamDelimiterLength(str, pos) {
   const ch = str.charCodeAt(pos);
   if (ch === 38 || ch === 59 || ch === 35 || ch === 63) return 1;
   if (ch !== 37) return 0;
-  const hexPos = getEncodedHexOffset(str, pos, 3);
+  const hexPos = getEncodedHexOffset(str, pos, MAX_PERCENT_ENCODE_DEPTH);
   return hexPos > pos && isEncodedDelimiterHexAt(str, hexPos) ? hexPos + 2 - pos : 0;
 }
 
@@ -536,7 +539,7 @@ function getUrlParamEqualsLength(str, pos) {
   const ch = str.charCodeAt(pos);
   if (ch === 61) return 1;
   if (ch !== 37) return 0;
-  const hexPos = getEncodedHexOffset(str, pos, 3);
+  const hexPos = getEncodedHexOffset(str, pos, MAX_PERCENT_ENCODE_DEPTH);
   return hexPos > pos && isHexPairAt(str, hexPos, 51, 68, 100) ? hexPos + 2 - pos : 0;
 }
 
@@ -564,11 +567,9 @@ const URL_USERINFO_SUBDELIM_CODES = createFrozenMembershipSet([
   59, // ;
 ]);
 
-const MAX_PERCENT_ENCODE_DEPTH = 8;
-
 function trimLeadingPercentDelimiter(str, start, colonPos) {
   if (start <= 0 || str.charCodeAt(start - 1) !== 37) return start;
-  const hexPos = getEncodedHexOffset(str, start - 1, 3);
+  const hexPos = getEncodedHexOffset(str, start - 1, MAX_PERCENT_ENCODE_DEPTH);
   if (hexPos + 2 > colonPos || !isValidHexPairAt(str, hexPos)) return start;
   const byte = hexDigitValue(str.charCodeAt(hexPos)) * 16 + hexDigitValue(str.charCodeAt(hexPos + 1));
   return isSchemeChar(byte) && byte !== 43 ? start : hexPos + 2;
@@ -606,41 +607,78 @@ function matchSlashAfterColon(str, pos, bs1, slash1) {
   return null;
 }
 
-function matchJsonOrHexSlashAt(str, pos) {
+function countBackslashesBounded(str, pos, maxCount) {
+  let p = pos;
+  const limit = Math.min(str.length, pos + maxCount);
+  while (p < limit && str.charCodeAt(p) === 92) {
+    p += 1;
+  }
+  return p - pos;
+}
+
+function matchJsonOrHexCodeAt(str, pos, xCodes, uCodes) {
   const n = str.length;
   if (pos >= n || str.charCodeAt(pos) !== 92) return 0;
-  const bs = countBackslashes(str, pos);
-  if (bs !== 1 && bs !== 2) return 0;
+  const bs = countBackslashesBounded(str, pos, MAX_BACKSLASH_ESCAPE_DEPTH + 1);
+  if (bs < 1 || bs > MAX_BACKSLASH_ESCAPE_DEPTH) return 0;
   const escPos = pos + bs;
-  if (escPos + 4 <= n) {
-    const x4 = str.slice(escPos, escPos + 3).toLowerCase();
-    if (x4 === 'x2f' || x4 === 'x5c') return bs + 3;
+  if (escPos + 3 <= n) {
+    const x3 = str.slice(escPos, escPos + 3).toLowerCase();
+    if (xCodes.has(x3)) return bs + 3;
   }
   if (escPos + 5 <= n) {
     const u5 = str.slice(escPos, escPos + 5).toLowerCase();
-    if (u5 === 'u002f' || u5 === 'u005c') return bs + 5;
+    if (uCodes.has(u5)) return bs + 5;
   }
   return 0;
 }
 
-function matchEscapedDoubleSlashAfterColon(str, pos) {
-  const bs1 = countBackslashes(str, pos + 1);
-  const slash1 = pos + 1 + bs1;
-  if (slash1 < str.length && str.charCodeAt(slash1) === 47) {
-    return matchSlashAfterColon(str, pos, bs1, slash1);
+const JSON_HEX_SLASH_X = createFrozenMembershipSet(['x2f', 'x5c']);
+const JSON_HEX_SLASH_U = createFrozenMembershipSet(['u002f', 'u005c']);
+const JSON_HEX_COLON_X = createFrozenMembershipSet(['x3a']);
+const JSON_HEX_COLON_U = createFrozenMembershipSet(['u003a']);
+const JSON_HEX_AT_X = createFrozenMembershipSet(['x40']);
+const JSON_HEX_AT_U = createFrozenMembershipSet(['u0040']);
+
+function matchJsonOrHexSlashAt(str, pos) {
+  return matchJsonOrHexCodeAt(str, pos, JSON_HEX_SLASH_X, JSON_HEX_SLASH_U);
+}
+
+function matchJsonOrHexColonAt(str, pos) {
+  return matchJsonOrHexCodeAt(str, pos, JSON_HEX_COLON_X, JSON_HEX_COLON_U);
+}
+
+function matchSingleEscapedSlashOrPctAt(str, pos) {
+  if (pos >= str.length) return 0;
+  const ch = str.charCodeAt(pos);
+  if (ch === 47) return 1;
+  if (ch === 92) return matchJsonOrHexSlashAt(str, pos);
+  if (ch === 37) {
+    const unit = decodePercentUnitAt(str, pos, MAX_PERCENT_ENCODE_DEPTH);
+    if (unit && (unit.byte === 47 || unit.byte === 92)) return unit.step;
   }
-  const j1 = matchJsonOrHexSlashAt(str, pos + 1);
-  if (j1 > 0) {
-    const after1 = pos + 1 + j1;
-    const j2 = matchJsonOrHexSlashAt(str, after1);
-    if (j2 > 0) return { sepLen: 1 + j1 + j2, encodedLevel: 0 };
-    if (after1 < str.length && str.charCodeAt(after1) === 47) return { sepLen: 1 + j1 + 1, encodedLevel: 0 };
+  return 0;
+}
+
+function matchEscapedDoubleSlashAfterColon(str, pos, colonLen = 1) {
+  const afterColon = pos + colonLen;
+  const bs1 = countBackslashes(str, afterColon);
+  const slash1 = afterColon + bs1;
+  if (slash1 < str.length && str.charCodeAt(slash1) === 47) {
+    const res = matchSlashAfterColon(str, afterColon - 1, bs1, slash1);
+    return res ? { sepLen: colonLen + res.sepLen - 1, encodedLevel: res.encodedLevel } : null;
+  }
+  const s1 = matchSingleEscapedSlashOrPctAt(str, afterColon);
+  if (s1 > 0) {
+    const s2 = matchSingleEscapedSlashOrPctAt(str, afterColon + s1);
+    if (s2 > 0) return { sepLen: colonLen + s1 + s2, encodedLevel: 0 };
   }
   if ((bs1 === 2 || bs1 === 4) && slash1 < str.length) {
-    return { sepLen: 1 + bs1, encodedLevel: 0 };
+    return { sepLen: colonLen + bs1, encodedLevel: 0 };
   }
-  if (bs1 === 0 && pos + 1 < str.length && str.charCodeAt(pos + 1) === 37) {
-    return matchEncodedDoubleSlashAfterColon(str, pos);
+  if (bs1 === 0 && afterColon < str.length && str.charCodeAt(afterColon) === 37) {
+    const enc = matchEncodedDoubleSlashAfterColon(str, afterColon - 1);
+    return enc ? { sepLen: colonLen + enc.sepLen - 1, encodedLevel: enc.encodedLevel } : null;
   }
   return null;
 }
@@ -662,7 +700,11 @@ function matchEncodedDoubleSlashAfterColon(str, pos) {
 function matchUrlSchemeSeparator(str, pos) {
   const ch = str.charCodeAt(pos);
   if (ch === 58) {
-    return matchEscapedDoubleSlashAfterColon(str, pos);
+    return matchEscapedDoubleSlashAfterColon(str, pos, 1);
+  }
+  if (ch === 92) {
+    const colonEscLen = matchJsonOrHexColonAt(str, pos);
+    return colonEscLen > 0 ? matchEscapedDoubleSlashAfterColon(str, pos, colonEscLen) : null;
   }
   if (ch !== 37) return null;
   for (let level = 1; level <= MAX_PERCENT_ENCODE_DEPTH; level += 1) {
@@ -675,9 +717,9 @@ function matchUrlSchemeSeparator(str, pos) {
     if (isSlashes || isBackslashes) {
       return { sepLen: unit * 3, encodedLevel: level };
     }
-    const mixed = matchEscapedDoubleSlashAfterColon(str, pos + unit - 1);
+    const mixed = matchEscapedDoubleSlashAfterColon(str, pos, unit);
     if (mixed) {
-      return { sepLen: unit + mixed.sepLen - 1, encodedLevel: mixed.encodedLevel };
+      return mixed;
     }
   }
   return null;
@@ -840,6 +882,17 @@ function decodePlainAuthorityPercent(str, p, ctx) {
 
 function stepPlainAuthorityAt(ctx, str, p, enclosingQuote) {
   const ch = str.charCodeAt(p);
+  if (ch === 92) {
+    const atLen = matchJsonOrHexCodeAt(str, p, JSON_HEX_AT_X, JSON_HEX_AT_U);
+    if (atLen > 0) {
+      return recordAuthorityToken(ctx, str, p, p + atLen, 64, enclosingQuote) ? 0 : atLen;
+    }
+    const colonLen = matchJsonOrHexColonAt(str, p);
+    if (colonLen > 0) {
+      return recordAuthorityToken(ctx, str, p, p + colonLen, 58, enclosingQuote) ? 0 : colonLen;
+    }
+    return 0;
+  }
   if (ch !== 37) {
     return recordAuthorityToken(ctx, str, p, p + 1, ch, enclosingQuote) ? 0 : 1;
   }
@@ -946,7 +999,7 @@ function advanceQuoteTrackerRange(tracker, state, str, fromPos, toPos) {
 }
 
 function matchUrlUserinfoAt(str, i, ch, enclosingQuote) {
-  if (ch !== 58 && ch !== 37) return null;
+  if (ch !== 58 && ch !== 37 && ch !== 92) return null;
   const sep = matchUrlSchemeSeparator(str, i);
   if (!sep || !hasValidUrlSchemeBefore(str, i)) return null;
   const authStart = i + sep.sepLen;
@@ -957,7 +1010,7 @@ function matchUrlUserinfoAt(str, i, ch, enclosingQuote) {
 }
 
 function redactUrlUserinfoLinear(str) {
-  if (str.indexOf(':') === -1 && str.indexOf('%') === -1) return str;
+  if (str.indexOf(':') === -1 && str.indexOf('%') === -1 && str.indexOf('\\') === -1) return str;
   const n = str.length;
   let out = '';
   let lastCopied = 0;
@@ -967,6 +1020,19 @@ function redactUrlUserinfoLinear(str) {
 
   while (i < n) {
     const ch = str.charCodeAt(i);
+    if (ch === 92 && state.bsRun === 0) {
+      const escHit = matchUrlUserinfoAt(str, i, ch, tracker.depths.get(0) || 0);
+      if (escHit) {
+        if (escHit.lastAt > escHit.authStart && !isSentinelRedactedValue(str.slice(escHit.authStart, escHit.lastAt))) {
+          out += str.slice(lastCopied, escHit.authStart) + '[REDACTED]';
+          lastCopied = escHit.lastAt;
+        }
+        const syncFrom = escHit.lastAt > escHit.authStart ? escHit.lastAt : i + 1;
+        advanceQuoteTrackerRange(tracker, state, str, syncFrom, escHit.targetPos);
+        i = escHit.targetPos;
+        continue;
+      }
+    }
     if (stepScannerTrackerControl(str, i, ch, tracker, state)) {
       i += 1;
       continue;
@@ -1141,17 +1207,40 @@ function skipHorizontalSpaces(str, pos) {
 function getEscapedCliSpaceLength(str, pos) {
   const n = str.length;
   if (pos + 1 >= n || str.charCodeAt(pos) !== 92) return 0;
-  const next = str.charCodeAt(pos + 1);
+  const bs = countBackslashesBounded(str, pos, 5);
+  if (bs < 1 || bs > 4) return 0;
+  const escPos = pos + bs;
+  if (escPos >= n) return 0;
+  const next = str.charCodeAt(escPos);
   if (next === 10 || next === 13 || JSON_ESCAPE_WHITESPACE_CODES.has(next)) {
-    return 2;
+    return bs + 1;
   }
-  if (pos + 4 <= n && HEX_ESC_WHITESPACE_SET.has(str.slice(pos + 1, pos + 4).toLowerCase())) {
-    return 4;
+  if (escPos + 3 <= n && HEX_ESC_WHITESPACE_SET.has(str.slice(escPos, escPos + 3).toLowerCase())) {
+    return bs + 3;
   }
-  if (pos + 6 <= n && UNICODE_ESC_WHITESPACE_SET.has(str.slice(pos + 1, pos + 6).toLowerCase())) {
-    return 6;
+  if (escPos + 5 <= n && UNICODE_ESC_WHITESPACE_SET.has(str.slice(escPos, escPos + 5).toLowerCase())) {
+    return bs + 5;
   }
   return 0;
+}
+
+function skipEscapedOrHorizontalSpaces(str, pos) {
+  let p = pos;
+  const n = str.length;
+  while (p < n) {
+    const ch = str.charCodeAt(p);
+    if (ch === 32 || ch === 9) {
+      p += 1;
+      continue;
+    }
+    const escLen = getEscapedCliSpaceLength(str, p);
+    if (escLen > 0) {
+      p += escLen;
+      continue;
+    }
+    break;
+  }
+  return p;
 }
 
 function skipCliArgSpaces(str, pos) {
@@ -1889,7 +1978,7 @@ function scanSingleTokenAuthCredential(str, afterSpaces, tracker) {
 function scanAuthSchemeValue(str, valStart, { isAuthHeader = false, tracker = null } = {}) {
   const schemeInfo = readSchemeWord(str, valStart);
   if (!schemeInfo) return null;
-  const afterSpaces = skipHorizontalSpaces(str, schemeInfo.end);
+  const afterSpaces = skipEscapedOrHorizontalSpaces(str, schemeInfo.end);
   if (afterSpaces === schemeInfo.end) return null;
   if (PARAM_LIST_AUTH_SCHEMES.has(schemeInfo.wordLower)) {
     return scanParamListAuthValue(str, afterSpaces, tracker);
@@ -1929,6 +2018,12 @@ function isCookiePairStartAt(str, pos) {
   return false;
 }
 
+function isCookieOrQuotedCookiePairAt(str, pos, tracker) {
+  if (isCookiePairStartAt(str, pos)) return true;
+  const q = scanQuotedAt(str, pos, tracker);
+  return Boolean(q && q.contentEnd > q.contentStart && isCookiePairStartAt(str, q.contentStart));
+}
+
 function scanCliCookieArg(str, pos, tracker) {
   let p = pos;
   const n = str.length;
@@ -1944,7 +2039,7 @@ function scanCliCookieArg(str, pos, tracker) {
       }
       if (p < n && str.charCodeAt(p - 1) === 59) {
         const afterSp = skipCliArgSpaces(str, p);
-        if (afterSp > p && isCookiePairStartAt(str, afterSp)) {
+        if (afterSp > p && isCookieOrQuotedCookiePairAt(str, afterSp, tracker)) {
           p = afterSp;
         }
       }
@@ -1971,7 +2066,7 @@ function isCliCookieContinuationAt(str, nextPos, tracker) {
   const nextCh = str.charCodeAt(nextPos);
   if (nextCh === 59) {
     const afterSemi = skipCliArgSpaces(str, nextPos + 1);
-    if (afterSemi > nextPos + 1 && isCookiePairStartAt(str, afterSemi)) return true;
+    return afterSemi > nextPos + 1 && isCookieOrQuotedCookiePairAt(str, afterSemi, tracker);
   }
   if (isCliCookieTokenChar(nextCh)) return true;
   if (nextCh === 34 || nextCh === 39 || nextCh === 92) {
@@ -2214,7 +2309,7 @@ function matchApiKeyPrefixToken(str, wordStart, wordLower) {
 function matchStandaloneBearerOrBasic(str, wordEnd, wordLower, tracker) {
   if (wordLower.length !== 6 && wordLower.length !== 5) return null;
   if (wordLower !== 'bearer' && wordLower !== 'basic') return null;
-  const afterSpaces = skipHorizontalSpaces(str, wordEnd);
+  const afterSpaces = skipEscapedOrHorizontalSpaces(str, wordEnd);
   if (afterSpaces === wordEnd || str.startsWith('[REDACTED]', afterSpaces)) return null;
   const quoted = scanQuotedAt(str, afterSpaces, tracker);
   if (quoted) {
@@ -2287,22 +2382,10 @@ function getEscapedWhitespacePrefixLength(wordLower) {
   if (wordLower.length > 1 && JSON_ESCAPE_WHITESPACE_CODES.has(wordLower.charCodeAt(0))) {
     return 1;
   }
-  if (
-    wordLower.length > 3 &&
-    (wordLower.startsWith('x0a') ||
-      wordLower.startsWith('x0d') ||
-      wordLower.startsWith('x09') ||
-      wordLower.startsWith('x20'))
-  ) {
+  if (wordLower.length > 3 && HEX_ESC_WHITESPACE_SET.has(wordLower.slice(0, 3))) {
     return 3;
   }
-  if (
-    wordLower.length > 5 &&
-    (wordLower.startsWith('u000a') ||
-      wordLower.startsWith('u000d') ||
-      wordLower.startsWith('u0009') ||
-      wordLower.startsWith('u0020'))
-  ) {
+  if (wordLower.length > 5 && UNICODE_ESC_WHITESPACE_SET.has(wordLower.slice(0, 5))) {
     return 5;
   }
   return 0;
@@ -2941,6 +3024,7 @@ const ALLOWED_DIAGNOSTIC_CODE_SET = createFrozenMembershipSet([
 
     // Manifest / Registry / Release / Validation
     'ERR_ADDONS_LOCK_BUSY',
+    'ERR_DISPOSE_CLEANUP_FAILED',
     'ERR_DOCUMENT_TRANSFORM_CANNOT_USE_SHADOW',
     'ERR_DOCUMENT_TRANSFORM_MUST_RESPECT_NO_TRANSLATE',
     'ERR_DOCUMENT_TRANSFORM_SCOPE_REQUIRED',
@@ -3018,16 +3102,21 @@ const ALLOWED_DIAGNOSTIC_CODE_SET = createFrozenMembershipSet([
     'INVALID_TIMEOUT_MS',
 ]);
 
-const ENDPOINT_FIXED_MESSAGE_CODES = Object.freeze({
-  'Endpoint URL must be a non-empty string': 'ERR_ENDPOINT_MALFORMED_URL',
-  'Endpoint URL must not contain control characters or backslashes': 'ERR_ENDPOINT_MALFORMED_URL',
-  'Malformed endpoint URL': 'ERR_ENDPOINT_MALFORMED_URL',
-  'Endpoint URL must use canonical http:// or https:// followed by host': 'ERR_ENDPOINT_MALFORMED_URL',
-  'Endpoint URL must not contain userinfo credentials': 'ERR_ENDPOINT_MALFORMED_URL',
-  'Endpoint URL must not contain a URL fragment (#)': 'ERR_ENDPOINT_MALFORMED_URL',
-  'IPv6 zone identifiers are forbidden in endpoint URLs': 'ERR_ENDPOINT_MALFORMED_URL',
-  'Endpoint URL hostname is empty': 'ERR_ENDPOINT_MALFORMED_URL',
+const ENDPOINT_FIXED_MESSAGES = Object.freeze({
+  NON_EMPTY_STRING: 'Endpoint URL must be a non-empty string',
+  CONTROL_OR_BACKSLASH: 'Endpoint URL must not contain control, invisible, or backslash characters',
+  MALFORMED: 'Malformed endpoint URL',
+  CANONICAL_SCHEME: 'Endpoint URL must use canonical http:// or https:// followed by host',
+  USERINFO_FORBIDDEN: 'Endpoint URL must not contain userinfo credentials',
+  FRAGMENT_FORBIDDEN: 'Endpoint URL must not contain a URL fragment (#)',
+  IPV6_ZONE_FORBIDDEN: 'IPv6 zone identifiers are forbidden in endpoint URLs',
+  CONSECUTIVE_DOTS: 'Endpoint URL hostname must not contain consecutive dots',
+  EMPTY_HOSTNAME: 'Endpoint URL hostname is empty',
 });
+
+const ENDPOINT_FIXED_MESSAGE_CODES = Object.freeze(
+  Object.fromEntries(Object.values(ENDPOINT_FIXED_MESSAGES).map((msg) => [msg, 'ERR_ENDPOINT_MALFORMED_URL']))
+);
 
 const ENDPOINT_FIXED_MESSAGE_CODE_MAP = new Map(Object.entries(ENDPOINT_FIXED_MESSAGE_CODES));
 
@@ -3322,16 +3411,27 @@ function redactSensitiveText(text, hostRedactFn = null) {
   }
 }
 
-module.exports = {
+module.exports = Object.freeze({
   CANONICAL_SECRET_KEY_NAMES,
   FORBIDDEN_SECRET_KEY_SET,
   SECRET_QUERY_PARAM_NAMES,
   SECRET_HEADER_NAMES,
-  SECRET_HEADER_RE,
-  SECRET_QUERY_RE,
-  REDACT_SECRET_QUERY_RE,
-  REDACT_SECRET_RE,
-  STRICT_DIAGNOSTIC_CODE_RE,
+  ENDPOINT_FIXED_MESSAGES,
+  get SECRET_HEADER_RE() {
+    return new RegExp(SECRET_HEADER_RE.source, SECRET_HEADER_RE.flags);
+  },
+  get SECRET_QUERY_RE() {
+    return new RegExp(SECRET_QUERY_RE.source, SECRET_QUERY_RE.flags);
+  },
+  get REDACT_SECRET_QUERY_RE() {
+    return new RegExp(REDACT_SECRET_QUERY_RE.source, REDACT_SECRET_QUERY_RE.flags);
+  },
+  get REDACT_SECRET_RE() {
+    return new RegExp(REDACT_SECRET_RE.source, REDACT_SECRET_RE.flags);
+  },
+  get STRICT_DIAGNOSTIC_CODE_RE() {
+    return new RegExp(STRICT_DIAGNOSTIC_CODE_RE.source, STRICT_DIAGNOSTIC_CODE_RE.flags);
+  },
   ALLOWED_DIAGNOSTIC_CODE_SET,
   DANGEROUS_PROTO_KEYS,
   isPlainRecordObject,
@@ -3349,4 +3449,4 @@ module.exports = {
   sanitizeErrorLocal,
   redactQuotedSecretFields,
   redactSensitiveText,
-};
+});

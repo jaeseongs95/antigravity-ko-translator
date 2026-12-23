@@ -25,9 +25,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const { Window } = require('happy-dom');
+const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
 
 const { loadSourceAddonManifest, validateAddonManifestContract } = require('../../host/addon-registry');
 const { buildStatusReport } = require('../../host/cli');
@@ -414,38 +414,31 @@ test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payl
   port.setJson(STORAGE_KEYS.cache, { 'google-translate||Hello': '안녕하세요' });
   assert.deepEqual(port.getJson(STORAGE_KEYS.cache), { 'google-translate||Hello': '안녕하세요' });
 
-  // 3. Modular src/ bundle loads and executes cleanly inside minimal VM without TextEncoder global
-  const bundleCode = emitModularBundleForBrowser().source;
-  const mod = { exports: {} };
-  const minimalScope = {
-    module: mod,
-    exports: mod.exports,
-    console,
-    URL,
-    AbortController,
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval,
-  };
-  minimalScope.globalThis = minimalScope;
-  const minimalCtx = vm.createContext(minimalScope);
-  assert.equal(minimalCtx.TextEncoder, undefined);
-  vm.runInContext(bundleCode, minimalCtx, { filename: 'src/index.js' });
-  assert.equal(mod.exports.PLUGIN_VERSION, '6.0.0');
-  const vmWin = new Window({ url: 'http://127.0.0.1:4242/' });
-  try {
-    const vmTranslator = mod.exports.createKoTranslator({
-      win: vmWin,
-      doc: vmWin.document,
-      settings: { enabled: true, translateStaticUi: true, translateThinking: true, showThinking: true, provider: 'google-translate' },
-      fetchFn: async () => ({ ok: true, json: async () => [[['안녕하세요']]] }),
-    });
-    assert.equal(vmTranslator.start().version, '6.0.0');
-    vmTranslator.dispose();
-  } finally {
-    vmWin.happyDOM.close();
-  }
+  // 3. Modular src/ bundle loads and executes cleanly inside isolated subprocess without TextEncoder global
+  const subOut = JSON.parse(
+    runModularBundleInSubprocess(`
+      const { Window } = require('happy-dom');
+      delete globalThis.TextEncoder;
+      const exportsObj = require(process.argv[2]);
+      const vmWin = new Window({ url: 'http://127.0.0.1:4242/' });
+      try {
+        const vmTranslator = exportsObj.createKoTranslator({
+          win: vmWin,
+          doc: vmWin.document,
+          settings: { enabled: true, translateStaticUi: true, translateThinking: true, showThinking: true, provider: 'google-translate' },
+          fetchFn: async () => ({ ok: true, json: async () => [[['안녕하세요']]] }),
+        });
+        const startedVersion = vmTranslator.start().version;
+        vmTranslator.dispose();
+        process.stdout.write(JSON.stringify({ pluginVersion: exportsObj.PLUGIN_VERSION, startedVersion, noTextEncoder: typeof globalThis.TextEncoder === 'undefined' }));
+      } finally {
+        vmWin.happyDOM.close();
+      }
+    `)
+  );
+  assert.equal(subOut.noTextEncoder, true);
+  assert.equal(subOut.pluginVersion, '6.0.0');
+  assert.equal(subOut.startedVersion, '6.0.0');
 });
 
 // ============================================================================

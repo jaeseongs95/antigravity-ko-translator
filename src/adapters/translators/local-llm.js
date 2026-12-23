@@ -112,7 +112,9 @@ function createLocalLlmAdapter({
           redirect: 'error',
           body: JSON.stringify({ model: target.model, keep_alive: 0 }),
         })
-      ).catch(() => {});
+      ).catch(() => {
+        // Best-effort loopback Ollama unload hint must never emit an unhandled rejection.
+      });
     } catch (_err) {
       // Best-effort loopback Ollama unload hint must never break provider deactivation/switching.
     }

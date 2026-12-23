@@ -770,8 +770,19 @@ test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote r
 // 5. I-0133 / I-0118: host/addon-registry resolveConfinedScript ancestor NTFS junction & mixed-slash UNC
 // ============================================================================
 
+function symlinkDirPortable(target, linkPath) {
+  try {
+    fs.symlinkSync(target, linkPath, 'dir');
+  } catch (err) {
+    if (err && (err.code === 'EPERM' || err.code === 'EACCES')) {
+      fs.symlinkSync(target, linkPath, 'junction');
+    } else {
+      throw err;
+    }
+  }
+}
+
 test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junction/symlink above PLUGINS_ROOT_DIR and mixed-slash UNC paths', () => {
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-i0133-'));
   const realConfig = path.join(tmpBase, 'real-config');
   const junctionConfig = path.join(tmpBase, 'junction-config');
@@ -781,7 +792,7 @@ test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junc
   try {
     fs.mkdirSync(realPluginSrc, { recursive: true });
     fs.writeFileSync(path.join(realPluginSrc, 'index.js'), '// outside target\n', 'utf8');
-    fs.symlinkSync(realConfig, junctionConfig, linkType);
+    symlinkDirPortable(realConfig, junctionConfig);
 
     const ancestorJunctionPluginsRoot = path.join(junctionConfig, 'plugins');
 
@@ -905,7 +916,6 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
   }
 
   // 2) Windows/POSIX real NTFS junction src directory & dangling link manifest fail closed
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-i0135-'));
   const outsideDir = path.join(tmpBase, 'outside-victim');
   const outsideVictimFile = path.join(outsideDir, 'index.js');
@@ -919,7 +929,7 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
     fs.writeFileSync(outsideVictimFile, '// VICTIM_SENTINEL_UNTOUCHED\n', 'utf8');
     fs.mkdirSync(fakeRepo, { recursive: true });
     fs.copyFileSync(path.join(REPO_ROOT, MANIFEST_REL_PATH), path.join(fakeRepo, MANIFEST_REL_PATH));
-    fs.symlinkSync(outsideDir, srcJunction, linkType);
+    symlinkDirPortable(outsideDir, srcJunction);
 
     assert.throws(
       () => buildBundle({ checkOnly: false, repoRoot: fakeRepo }),
@@ -941,7 +951,7 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
     fs.mkdirSync(danglingRepo, { recursive: true });
     const goneTarget = path.join(tmpBase, 'gone-target');
     fs.mkdirSync(goneTarget, { recursive: true });
-    fs.symlinkSync(goneTarget, danglingManifestFile, linkType);
+    symlinkDirPortable(goneTarget, danglingManifestFile);
     fs.rmdirSync(goneTarget);
 
     assert.throws(

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
+const { loadModularBundleTemp } = require('../helpers/run-modular-bundle');
 
 const { createHostAwareFetch } = require('../../src/adapters/antigravity/host-capability-adapter');
 const { acquireExclusiveLock, releaseExclusiveLock } = require('../../host/config-store');
@@ -76,23 +76,22 @@ test('createHostAwareFetch passes single-pass validated targetUrl string on fall
   assert.equal(Object.getPrototypeOf(seenSource[0].init.headers), null);
   assert.deepEqual({ ...seenSource[0].init.headers }, { 'X-Client': 'ok' });
 
-  // Modular src/ bundle VM check
-  const { emitModularBundleForBrowser } = require('../../scripts/build');
-  const distCode = emitModularBundleForBrowser().source;
-  const mod = { exports: {} };
-  const vmSandbox = { module: mod, exports: mod.exports, console, URL, AbortController, setTimeout, clearTimeout, setInterval, clearInterval };
-  vmSandbox.globalThis = vmSandbox;
-  vm.runInContext(distCode, vm.createContext(vmSandbox));
-  const seenDist = [];
-  const distFetch = mod.exports.createHostAwareFetch({
-    hostCapability: remoteV3Ctx,
-    fallbackFetch: async (passedUrl) => {
-      seenDist.push(passedUrl);
-      return { ok: true, status: 200, text: async () => '{}' };
-    },
-  });
-  await distFetch(makeMutatingUrl(), { method: 'GET' });
-  assert.deepEqual(seenDist, ['http://127.0.0.1:11434/api/tags']);
+  // Modular src/ bundle isolated load check
+  const bundleHandle = loadModularBundleTemp();
+  try {
+    const seenDist = [];
+    const distFetch = bundleHandle.exports.createHostAwareFetch({
+      hostCapability: remoteV3Ctx,
+      fallbackFetch: async (passedUrl) => {
+        seenDist.push(passedUrl);
+        return { ok: true, status: 200, text: async () => '{}' };
+      },
+    });
+    await distFetch(makeMutatingUrl(), { method: 'GET' });
+    assert.deepEqual(seenDist, ['http://127.0.0.1:11434/api/tags']);
+  } finally {
+    bundleHandle.cleanup();
+  }
 });
 
 test('createHostAwareFetch rejects CRLF, whitespace, NUL, and non-object headers and strips prototype-pollution keys on both v3 net.fetch and fallback-loopback', async () => {

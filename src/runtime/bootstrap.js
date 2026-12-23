@@ -984,7 +984,10 @@ function createTranslatorRuntime({
     if (disposed) return;
     disposed = true;
     started = false;
-    disposables.disposeAll(true);
+    const disposeErrors = disposables.disposeAll(true);
+    if (Array.isArray(disposeErrors) && disposeErrors.length > 0 && !scanError && !customProviderError && !translationError) {
+      translationError = 'ERR_DISPOSE_CLEANUP_FAILED';
+    }
     restoreThoughtBlocks();
     uiLocalizer.restoreAllMutatedNodes();
     triggerController.restoreTriggerButtons();

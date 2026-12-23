@@ -51,17 +51,41 @@ jobs:
           fi
           validated="$(node -e '
             const raw = (process.env.NEXUS_MIRROR_URL || "").trim();
-            if (!raw || /[\s\u0000-\u001f\u007f]/.test(raw) || raw.includes("\\")) {
+            if (!raw || /[\s\u0000-\u001f\u007f]/.test(raw) || raw.includes("\\") || raw.includes("@") || raw.includes("?") || raw.includes("#")) {
               process.stderr.write("Invalid NEXUS_MIRROR_URL format.\n");
               process.exit(1);
             }
+            const schemeIdx = raw.indexOf("://");
+            if (schemeIdx <= 0 || raw.slice(0, schemeIdx).toLowerCase() !== "https") {
+              process.stderr.write("NEXUS_MIRROR_URL must use https:// scheme.\n");
+              process.exit(1);
+            }
+            const afterScheme = raw.slice(schemeIdx + 3);
+            const pathIdx = afterScheme.indexOf("/");
+            const rawPath = pathIdx >= 0 ? afterScheme.slice(pathIdx) : "";
+            let decodedPath = rawPath;
+            for (let pass = 0; pass < 8; pass += 1) {
+              if (!decodedPath.includes("%")) break;
+              try {
+                const next = decodeURIComponent(decodedPath);
+                if (next === decodedPath) break;
+                decodedPath = next;
+              } catch (_err) {
+                process.stderr.write("NEXUS_MIRROR_URL contains malformed percent-encoding.\n");
+                process.exit(1);
+              }
+            }
+            if (/[\s\u0000-\u001f\u007f\\]/.test(decodedPath) || /(^|\/)\.\.(\/|$)/.test(rawPath) || /(^|\/)\.\.(\/|$)/.test(decodedPath)) {
+              process.stderr.write("NEXUS_MIRROR_URL path must not contain traversal or control segments.\n");
+              process.exit(1);
+            }
             const u = URL.parse(raw);
-            if (!u || u.protocol !== "https:" || !u.hostname || u.username || u.password || u.search || u.hash || raw.includes("?") || raw.includes("#")) {
+            if (!u || u.protocol !== "https:" || !u.hostname || u.username || u.password || u.search || u.hash) {
               process.stderr.write("NEXUS_MIRROR_URL must be a clean https:// origin URL without credentials, query, or fragment.\n");
               process.exit(1);
             }
             const pathClean = u.pathname.replace(/\/+$/, "");
-            if (pathClean.includes("..")) {
+            if (/(^|\/)\.\.(\/|$)/.test(pathClean)) {
               process.stderr.write("NEXUS_MIRROR_URL path must not contain traversal segments.\n");
               process.exit(1);
             }

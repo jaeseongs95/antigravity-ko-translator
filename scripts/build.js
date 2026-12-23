@@ -67,6 +67,13 @@ const REGEX_PRECEDING_KEYWORDS = createFrozenMembershipSet([
   'else',
   'do',
 ]);
+function createBundleError(code, detail, options) {
+  const message = detail !== undefined && detail !== '' ? `${code}:${detail}` : code;
+  const err = options ? new Error(message, options) : new Error(message);
+  err.code = code;
+  return err;
+}
+
 const REGEX_PRECEDING_PUNCT = createFrozenMembershipSet([
   '(',
   '[',
@@ -88,6 +95,11 @@ const REGEX_PRECEDING_PUNCT = createFrozenMembershipSet([
   '%',
   '<',
   '>',
+]);
+const FORBIDDEN_COMPUTED_IMPORT_KEYS = createFrozenMembershipSet([
+  'require',
+  'createRequire',
+  'getBuiltinModule',
 ]);
 const DEFAULT_BUNDLE_SPEC = Object.freeze({
   rootDir: 'src',
@@ -152,7 +164,7 @@ function computeModularBundleSha256(files, format, entryKey) {
 
 function validateModuleSegment(name, fullPath) {
   if (!name || name !== name.normalize('NFC') || /[. ]$/.test(name) || name.includes(':') || WINDOWS_RESERVED_NAME_RE.test(name)) {
-    throw new Error(`ERR_BUNDLE_UNSAFE_PATH:${fullPath}`);
+    throw createBundleError('ERR_BUNDLE_UNSAFE_PATH', fullPath);
   }
 }
 
@@ -162,6 +174,59 @@ function isIdentStartCode(ch) {
 
 function isIdentPartCode(ch) {
   return isIdentStartCode(ch) || (ch >= 48 && ch <= 57);
+}
+
+function isAsciiHexDigit(ch) {
+  return (ch >= 48 && ch <= 57) || (ch >= 65 && ch <= 70) || (ch >= 97 && ch <= 102);
+}
+
+function decodeJsUnicodeEscapeAt(text, pos) {
+  const n = text.length;
+  if (pos + 1 >= n || text.charCodeAt(pos) !== 92 || text.charCodeAt(pos + 1) !== 117) return null;
+  if (pos + 2 < n && text.charCodeAt(pos + 2) === 123) {
+    let end = pos + 3;
+    while (end < n && isAsciiHexDigit(text.charCodeAt(end))) end += 1;
+    if (end > pos + 3 && end < n && text.charCodeAt(end) === 125) {
+      const cp = Number.parseInt(text.slice(pos + 3, end), 16);
+      if (Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff) {
+        return { ch: String.fromCodePoint(cp), end: end + 1 };
+      }
+    }
+    return null;
+  }
+  if (pos + 6 <= n) {
+    const hex = text.slice(pos + 2, pos + 6);
+    if (/^[0-9A-Fa-f]{4}$/.test(hex)) {
+      return { ch: String.fromCharCode(Number.parseInt(hex, 16)), end: pos + 6 };
+    }
+  }
+  return null;
+}
+
+function readJsIdentifierWithEscapes(text, startPos) {
+  const n = text.length;
+  let i = startPos;
+  let ident = '';
+  let hadEscape = false;
+  while (i < n) {
+    const ch = text.charCodeAt(i);
+    if (i === startPos ? isIdentStartCode(ch) : isIdentPartCode(ch)) {
+      ident += text[i];
+      i += 1;
+      continue;
+    }
+    if (ch === 92) {
+      const dec = decodeJsUnicodeEscapeAt(text, i);
+      if (dec) {
+        ident += dec.ch;
+        hadEscape = true;
+        i = dec.end;
+        continue;
+      }
+    }
+    break;
+  }
+  return { ident, hadEscape, end: i };
 }
 
 function skipJsWhitespaceAndComments(text, pos) {
@@ -207,6 +272,33 @@ function skipJsStringLiteral(text, startPos, quoteCode) {
     i += 1;
   }
   return n;
+}
+
+function readSimpleQuotedStringValue(text, startPos, quoteCode) {
+  const n = text.length;
+  let i = startPos + 1;
+  let out = '';
+  while (i < n) {
+    const ch = text.charCodeAt(i);
+    if (ch === 92) {
+      const dec = decodeJsUnicodeEscapeAt(text, i);
+      if (dec) {
+        out += dec.ch;
+        i = dec.end;
+        continue;
+      }
+      if (i + 1 < n) {
+        out += text[i + 1];
+        i += 2;
+        continue;
+      }
+      return null;
+    }
+    if (ch === quoteCode) return out;
+    out += text[i];
+    i += 1;
+  }
+  return null;
 }
 
 function skipJsRegexLiteral(text, startPos) {
@@ -258,9 +350,11 @@ function readStaticStringArgInCall(text, openParenPos) {
 }
 
 function validateRequireOrImportCall(text, relPosix, ident, prevToken, openParenPos) {
-  if (prevToken === '.' || prevToken === '?.') return;
+  if (prevToken === '.' || prevToken === '?.') {
+    throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:member-${ident}`);
+  }
   if (ident === 'import') {
-    throw new Error(`ERR_FORBIDDEN_EXTERNAL_REQUIRE:${relPosix}:dynamic-import`);
+    throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:dynamic-import`);
   }
   if (ident !== 'require') return;
   if (prevToken === 'function') return;
@@ -283,10 +377,10 @@ function validateRequireOrImportCall(text, relPosix, ident, prevToken, openParen
     }
     const afterParen = skipJsWhitespaceAndComments(text, k);
     if (afterParen < text.length && text.charCodeAt(afterParen) === 123) return;
-    throw new Error(`ERR_FORBIDDEN_EXTERNAL_REQUIRE:${relPosix}:dynamic-require`);
+    throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:dynamic-require`);
   }
   if (!spec.startsWith('./') && !spec.startsWith('../')) {
-    throw new Error(`ERR_FORBIDDEN_EXTERNAL_REQUIRE:${relPosix}:${spec}`);
+    throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:${spec}`);
   }
 }
 
@@ -295,6 +389,27 @@ function canRegexFollowToken(prevToken, prevKind) {
   if (prevKind === 'ident') return REGEX_PRECEDING_KEYWORDS.has(prevToken);
   if (prevKind === 'punct') return REGEX_PRECEDING_PUNCT.has(prevToken);
   return false;
+}
+
+function isCallAfterIdent(text, afterIdent) {
+  const n = text.length;
+  if (afterIdent < n && text.charCodeAt(afterIdent) === 40) {
+    return { isCall: true, openParenPos: afterIdent };
+  }
+  if (afterIdent + 1 < n && text.charCodeAt(afterIdent) === 63 && text.charCodeAt(afterIdent + 1) === 46) {
+    const afterOpt = skipJsWhitespaceAndComments(text, afterIdent + 2);
+    if (afterOpt < n && text.charCodeAt(afterOpt) === 40) {
+      return { isCall: true, openParenPos: afterOpt };
+    }
+  }
+  return { isCall: false, openParenPos: -1 };
+}
+
+function checkComputedBracketKey(text, startPos, quoteCode, relPosix) {
+  const keyVal = readSimpleQuotedStringValue(text, startPos, quoteCode);
+  if (keyVal !== null && FORBIDDEN_COMPUTED_IMPORT_KEYS.has(keyVal)) {
+    throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:bracket-${keyVal}`);
+  }
 }
 
 function scanForbiddenModuleImports(text, relPosix, startPos = 0, braceDepthStack = null) {
@@ -325,12 +440,21 @@ function scanForbiddenModuleImports(text, relPosix, startPos = 0, braceDepthStac
       continue;
     }
     if (ch === 34 || ch === 39) {
+      if (prevToken === '[') {
+        checkComputedBracketKey(text, i, ch, relPosix);
+      }
       i = skipJsStringLiteral(text, i, ch);
       prevToken = '""';
       prevKind = 'literal';
       continue;
     }
     if (ch === 96) {
+      if (prevToken === '[') {
+        const simpleTpl = readSimpleQuotedStringValue(text, i, 96);
+        if (simpleTpl !== null && !simpleTpl.includes('${') && FORBIDDEN_COMPUTED_IMPORT_KEYS.has(simpleTpl)) {
+          throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:bracket-${simpleTpl}`);
+        }
+      }
       i = scanTemplateLiteral(text, relPosix, i + 1);
       prevToken = '``';
       prevKind = 'literal';
@@ -342,20 +466,45 @@ function scanForbiddenModuleImports(text, relPosix, startPos = 0, braceDepthStac
       prevKind = 'literal';
       continue;
     }
-    if (isIdentStartCode(ch)) {
-      let end = i + 1;
-      while (end < n && isIdentPartCode(text.charCodeAt(end))) end += 1;
-      const ident = text.slice(i, end);
-      const afterIdent = skipJsWhitespaceAndComments(text, end);
-      if ((ident === 'require' || ident === 'import') && afterIdent < n && text.charCodeAt(afterIdent) === 40) {
-        validateRequireOrImportCall(text, relPosix, ident, prevToken, afterIdent);
+    if (isIdentStartCode(ch) || (ch === 92 && decodeJsUnicodeEscapeAt(text, i))) {
+      const idInfo = readJsIdentifierWithEscapes(text, i);
+      const { ident, hadEscape, end } = idInfo;
+      const isMember = prevToken === '.' || prevToken === '?.';
+      if (ident === 'require' || ident === 'createRequire' || ident === 'getBuiltinModule') {
+        if (hadEscape) {
+          throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:escaped-${ident}`);
+        }
+        if (isMember) {
+          throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:member-${ident}`);
+        }
+        const afterIdent = skipJsWhitespaceAndComments(text, end);
+        const callInfo = isCallAfterIdent(text, afterIdent);
+        if (ident === 'require') {
+          if (callInfo.isCall) {
+            validateRequireOrImportCall(text, relPosix, ident, prevToken, callInfo.openParenPos);
+          } else if (prevToken !== 'function') {
+            throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:require-escape`);
+          }
+        }
+      } else if (ident === 'import' && !isMember) {
+        const afterIdent = skipJsWhitespaceAndComments(text, end);
+        const callInfo = isCallAfterIdent(text, afterIdent);
+        if (hadEscape || callInfo.isCall) {
+          throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:dynamic-import`);
+        }
       }
       prevToken = ident;
-      prevKind = 'ident';
+      prevKind = isMember ? 'member-ident' : 'ident';
       i = end;
       continue;
     }
-    if (ch === 63 && i + 1 < n && text.charCodeAt(i + 1) === 46) {
+    if ((ch === 43 || ch === 45) && i + 1 < n && text.charCodeAt(i + 1) === ch) {
+      prevToken = ch === 43 ? '++' : '--';
+      prevKind = 'update';
+      i += 2;
+      continue;
+    }
+    if (ch === 63 && i + 1 < n && text.charCodeAt(i + 1) === 46 && (i + 2 >= n || text.charCodeAt(i + 2) < 48 || text.charCodeAt(i + 2) > 57)) {
       prevToken = '?.';
       prevKind = 'punct';
       i += 2;
@@ -389,62 +538,100 @@ function scanTemplateLiteral(text, relPosix, startPos) {
   return n;
 }
 
-function validateJsSyntaxViaNodeCheck(relPosix, buf) {
+const PARALLEL_SYNTAX_CHECK_SCRIPT = [
+  'const { spawn } = require("node:child_process");',
+  'let raw = "";',
+  'process.stdin.setEncoding("utf8");',
+  'process.stdin.on("data", (d) => { raw += d; });',
+  'process.stdin.on("end", async () => {',
+  '  const items = JSON.parse(raw);',
+  '  const concurrency = Math.min(8, Math.max(1, items.length));',
+  '  let nextIdx = 0;',
+  '  const failed = [];',
+  '  async function worker() {',
+  '    while (nextIdx < items.length) {',
+  '      const item = items[nextIdx++];',
+  '      const ok = await new Promise((resolve) => {',
+  '        const cp = spawn(process.execPath, ["--check", "--input-type=commonjs"], { stdio: ["pipe", "ignore", "ignore"], shell: false });',
+  '        cp.on("error", () => resolve(false));',
+  '        cp.on("close", (code) => resolve(code === 0));',
+  '        cp.stdin.end(Buffer.from(item.b64, "base64"));',
+  '      });',
+  '      if (!ok) failed.push(item.rel);',
+  '    }',
+  '  }',
+  '  await Promise.all(Array.from({ length: concurrency }, () => worker()));',
+  '  if (failed.length > 0) {',
+  '    process.stdout.write(failed[0]);',
+  '    process.exit(1);',
+  '  }',
+  '});',
+].join('\n');
+
+function validateJsBatchViaNodeCheck(jsEntries) {
+  if (jsEntries.length === 0) return;
+  const payload = JSON.stringify(jsEntries.map((entry) => ({ rel: entry.relPosix, b64: entry.buf.toString('base64') })));
   try {
-    execFileSync(process.execPath, ['--check', '--input-type=commonjs'], {
-      input: buf,
+    execFileSync(process.execPath, ['-e', PARALLEL_SYNTAX_CHECK_SCRIPT], {
+      input: payload,
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: false,
+      maxBuffer: 1024 * 1024,
     });
   } catch (err) {
-    throw new Error(`ERR_BUNDLE_SYNTAX_INVALID:${relPosix}`, { cause: err });
+    const failedRel = err && err.stdout ? String(err.stdout).trim() : '';
+    throw createBundleError('ERR_BUNDLE_SYNTAX_INVALID', failedRel || jsEntries[0].relPosix, { cause: err });
   }
 }
 
-function validateModuleContent(relPosix, buf) {
+function validateModuleContent(relPosix, buf, pendingJsChecks = null) {
   const text = buf.toString('utf8');
   if (text.includes('\r\n')) {
-    throw new Error(`ERR_BUNDLE_CRLF_FORBIDDEN:${relPosix}`);
+    throw createBundleError('ERR_BUNDLE_CRLF_FORBIDDEN', relPosix);
   }
   if (relPosix.endsWith('.json')) {
     let parsed;
     try {
       parsed = JSON.parse(text);
     } catch (err) {
-      throw new Error(`ERR_BUNDLE_SYNTAX_INVALID:${relPosix}`, { cause: err });
+      throw createBundleError('ERR_BUNDLE_SYNTAX_INVALID', relPosix, { cause: err });
     }
     if (hasDangerousProtoKey(parsed)) {
-      throw new Error(`ERR_BUNDLE_SYNTAX_INVALID:${relPosix}`);
+      throw createBundleError('ERR_BUNDLE_SYNTAX_INVALID', relPosix);
     }
     return;
   }
   if (FORBIDDEN_EMIT_SEQ_RE.test(text)) {
-    throw new Error(`ERR_BUNDLE_SYNTAX_INVALID:${relPosix}`);
+    throw createBundleError('ERR_BUNDLE_SYNTAX_INVALID', relPosix);
   }
-  validateJsSyntaxViaNodeCheck(relPosix, buf);
+  if (pendingJsChecks) {
+    pendingJsChecks.push({ relPosix, buf });
+  } else {
+    validateJsBatchViaNodeCheck([{ relPosix, buf }]);
+  }
   scanForbiddenModuleImports(text, relPosix);
 }
 
 function ingestBundleFile(full, name, relPosix, st, state) {
   if (!st.isFile() || (typeof st.nlink === 'number' && st.nlink > 1)) {
-    throw new Error(`ERR_BUNDLE_UNSAFE_PATH:${full}`);
+    throw createBundleError('ERR_BUNDLE_UNSAFE_PATH', full);
   }
   const ext = path.extname(name).toLowerCase();
   if (!ALLOWED_EXTS.has(ext) || TEST_FILE_RE.test(name)) return;
 
   state.fileCount += 1;
   if (state.fileCount > MAX_BUNDLE_FILES) {
-    throw new Error('ERR_BUNDLE_FILE_LIMIT_EXCEEDED');
+    throw createBundleError('ERR_BUNDLE_FILE_LIMIT_EXCEEDED');
   }
   if (st.size > MAX_SINGLE_FILE_BYTES || state.totalBytes + st.size > MAX_BUNDLE_TOTAL_BYTES) {
-    throw new Error(`ERR_BUNDLE_SIZE_LIMIT_EXCEEDED:${relPosix}`);
+    throw createBundleError('ERR_BUNDLE_SIZE_LIMIT_EXCEEDED', relPosix);
   }
   const buf = readRegularFileNoSymlink(full, { label: relPosix, rejectHardlinks: true });
   state.totalBytes += buf.length;
   if (buf.length > MAX_SINGLE_FILE_BYTES || state.totalBytes > MAX_BUNDLE_TOTAL_BYTES) {
-    throw new Error(`ERR_BUNDLE_SIZE_LIMIT_EXCEEDED:${relPosix}`);
+    throw createBundleError('ERR_BUNDLE_SIZE_LIMIT_EXCEEDED', relPosix);
   }
-  validateModuleContent(relPosix, buf);
+  validateModuleContent(relPosix, buf, state.pendingJsChecks);
   state.files.set(relPosix, {
     buf,
     sha256: crypto.hash('sha256', buf, 'hex'),
@@ -464,12 +651,12 @@ function walkBundleDir(bundleRealRoot, curDir, state) {
     const st = lstatNoFollow(full);
     if (!st) continue;
     if (st.isSymbolicLink()) {
-      throw new Error(`ERR_BUNDLE_SYMLINK_ESCAPE:${full}`);
+      throw createBundleError('ERR_BUNDLE_SYMLINK_ESCAPE', full);
     }
     const relPosix = path.relative(bundleRealRoot, full).replaceAll('\\', '/');
     const relLower = relPosix.toLowerCase();
     if (state.seenLower.has(relLower)) {
-      throw new Error(`ERR_RENDERER_BUNDLE_CASE_COLLISION:${relPosix}`);
+      throw createBundleError('ERR_RENDERER_BUNDLE_CASE_COLLISION', relPosix);
     }
     state.seenLower.add(relLower);
 
@@ -494,21 +681,21 @@ function snapshotModularBundle(repoRoot = REPO_ROOT, bundleSpec = DEFAULT_BUNDLE
   const entryPosix = normalizePosixRel(bundleSpec && bundleSpec.entryFile);
   const format = bundleSpec && bundleSpec.format;
   if (!rootPosix || !entryPosix || format !== RENDERER_BUNDLE_FORMAT.CJS) {
-    throw new Error('ERR_BUNDLE_UNSAFE_PATH');
+    throw createBundleError('ERR_BUNDLE_UNSAFE_PATH');
   }
   const bundleDir = assertSafeLocalPath(path.join(safeRoot, rootPosix), { label: 'bundleRootDir' });
   if (!isStrictlyInsideDir(safeRoot, bundleDir)) {
-    throw new Error(`ERR_BUNDLE_SYMLINK_ESCAPE:${bundleDir}`);
+    throw createBundleError('ERR_BUNDLE_SYMLINK_ESCAPE', bundleDir);
   }
   assertNoSymlinkAncestors(bundleDir);
   const dirStat = lstatNoFollow(bundleDir);
   if (!dirStat || !dirStat.isDirectory() || dirStat.isSymbolicLink()) {
-    throw new Error(`ERR_BUNDLE_ROOT_NOT_FOUND:${rootPosix}`);
+    throw createBundleError('ERR_BUNDLE_ROOT_NOT_FOUND', rootPosix);
   }
   const realRoot = fs.realpathSync(bundleDir);
   const realRepo = fs.realpathSync(safeRoot);
   if (!isStrictlyInsideDir(realRepo, realRoot)) {
-    throw new Error(`ERR_BUNDLE_SYMLINK_ESCAPE:${bundleDir}`);
+    throw createBundleError('ERR_BUNDLE_SYMLINK_ESCAPE', bundleDir);
   }
 
   const state = {
@@ -517,11 +704,13 @@ function snapshotModularBundle(repoRoot = REPO_ROOT, bundleSpec = DEFAULT_BUNDLE
     totalBytes: 0,
     seenLower: new Set(),
     files: new Map(),
+    pendingJsChecks: [],
   };
   walkBundleDir(realRoot, realRoot, state);
+  validateJsBatchViaNodeCheck(state.pendingJsChecks);
 
   if (!state.files.has(entryPosix)) {
-    throw new Error(`ERR_BUNDLE_MODULE_NOT_FOUND:${entryPosix}`);
+    throw createBundleError('ERR_BUNDLE_MODULE_NOT_FOUND', entryPosix);
   }
   const bundleSha256 = computeModularBundleSha256(state.files, format, entryPosix);
   return {

@@ -103,6 +103,7 @@ function assertSafeLocalPath(rawPath, { label = 'path', resolveFn = path.resolve
  */
 function isAllowedSystemAliasSymlinkSync(dirPath, st, fsImpl = fs) {
   if (!st || !st.isSymbolicLink() || !SYSTEM_ALIAS_SYMLINK_DIRS.has(dirPath)) return false;
+  if (!fsImpl || typeof fsImpl !== 'object' || typeof fsImpl.readlinkSync !== 'function') return false;
   const lstatFn = typeof fsImpl.lstatSync === 'function' ? fsImpl.lstatSync.bind(fsImpl) : null;
   if (!lstatFn) return false;
   try {

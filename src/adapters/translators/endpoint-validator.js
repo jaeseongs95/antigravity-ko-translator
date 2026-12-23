@@ -11,6 +11,8 @@
  * Extenra v6.0.0's sealed modular renderer bundle loader.
  */
 
+const { ENDPOINT_FIXED_MESSAGES } = require('../../core/secret-redactor');
+
 const IPV4_STRICT_OCTET_RE = /^(?:0|[1-9]\d{0,2})$/;
 const IPV4_DECIMAL_PART_RE = /^\d+$/;
 const IPV4_HEX_PART_RE = /^0[xX][0-9a-fA-F]+$/;
@@ -325,34 +327,34 @@ function assertRemoteHttpsEndpointAllowed(parsed, cleanHost, allowRemoteHttps) {
  */
 function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {}) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
-    throw new TypeError('Endpoint URL must be a non-empty string');
+    throw new TypeError(ENDPOINT_FIXED_MESSAGES.NON_EMPTY_STRING);
   }
   if (URL_CONTROL_CHAR_RE.test(rawUrl) || URL_INVISIBLE_BIDI_CHAR_RE.test(rawUrl) || rawUrl.includes('\\')) {
-    throw new RangeError('Endpoint URL must not contain control, invisible, or backslash characters');
+    throw new RangeError(ENDPOINT_FIXED_MESSAGES.CONTROL_OR_BACKSLASH);
   }
   const trimmed = rawUrl.trim();
   const parsed = safeParseUrl(trimmed);
   if (!parsed) {
-    throw new RangeError('Malformed endpoint URL');
+    throw new RangeError(ENDPOINT_FIXED_MESSAGES.MALFORMED);
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new RangeError('ERR_ENDPOINT_UNSUPPORTED_PROTOCOL');
   }
   if (!STRICT_HTTP_SCHEME_PREFIX_RE.test(trimmed)) {
-    throw new RangeError('Endpoint URL must use canonical http:// or https:// followed by host');
+    throw new RangeError(ENDPOINT_FIXED_MESSAGES.CANONICAL_SCHEME);
   }
   const rawAuthority = trimmed.slice(trimmed.indexOf('://') + 3).split(/[/?#]/)[0];
   if (!rawAuthority || rawAuthority.includes('@') || parsed.username || parsed.password) {
-    throw new RangeError('Endpoint URL must not contain userinfo credentials');
+    throw new RangeError(ENDPOINT_FIXED_MESSAGES.USERINFO_FORBIDDEN);
   }
   if (parsed.hash) {
-    throw new RangeError('Endpoint URL must not contain a URL fragment (#)');
+    throw new RangeError(ENDPOINT_FIXED_MESSAGES.FRAGMENT_FORBIDDEN);
   }
   if (parsed.hostname.includes('%')) {
-    throw new RangeError('IPv6 zone identifiers are forbidden in endpoint URLs');
+    throw new RangeError(ENDPOINT_FIXED_MESSAGES.IPV6_ZONE_FORBIDDEN);
   }
   if (parsed.hostname.includes('..')) {
-    throw new RangeError('Endpoint URL hostname must not contain consecutive dots');
+    throw new RangeError(ENDPOINT_FIXED_MESSAGES.CONSECUTIVE_DOTS);
   }
 
   const rawHost = rawAuthority.startsWith('[')
@@ -360,7 +362,7 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
     : rawAuthority.split(':')[0];
   const cleanHost = stripBracketsAndTrailingDots(parsed.hostname);
   if (!cleanHost) {
-    throw new RangeError('Endpoint URL hostname is empty');
+    throw new RangeError(ENDPOINT_FIXED_MESSAGES.EMPTY_HOSTNAME);
   }
   if (isCanonicalLoopbackHost(cleanHost) && isCanonicalLoopbackHost(rawHost)) {
     return parsed;

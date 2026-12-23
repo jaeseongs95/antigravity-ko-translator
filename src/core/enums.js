@@ -27,9 +27,17 @@ function deepFreeze(value, seen = new WeakSet()) {
   return Object.freeze(value);
 }
 
+const OWN_HAS_PROP = Object.prototype.hasOwnProperty;
+const BOUND_HAS_OWN = OWN_HAS_PROP.call.bind(OWN_HAS_PROP);
+const CAPTURED_SYMBOL_ITERATOR = Symbol.iterator;
+const CAPTURED_OBJECT_FREEZE = Object.freeze;
+const CAPTURED_OBJECT_FROM_ENTRIES = Object.fromEntries;
+const CAPTURED_DEFINE_PROPERTY = Object.defineProperty;
+
 /**
  * Creates a genuinely immutable membership set backed by a private frozen null-prototype lookup
- * table and frozen array (zero `[[SetData]]` internal slot, zero mutator methods).
+ * table and frozen array (zero `[[SetData]]` internal slot, zero mutator methods, and captured
+ * intrinsics immune to `Array.prototype.values` / `Function.prototype.call` tampering).
  *
  * @param {Iterable<string | number>} values
  * @returns {Readonly<{ size: number, has: (value: unknown) => boolean, values: () => IterableIterator<string | number>, [Symbol.iterator]: () => IterableIterator<string | number> }>}
@@ -48,36 +56,60 @@ function createFrozenMembershipSet(values) {
         items.push(raw);
       }
     } else if (typeof raw === 'number') {
-      if (!seenNum.has(raw)) {
-        seenNum.add(raw);
-        numEntries.push([String(raw), true]);
+      const key = String(raw);
+      if (!seenNum.has(key)) {
+        seenNum.add(key);
+        numEntries.push([key, true]);
         items.push(raw);
       }
     } else {
       throw new TypeError('createFrozenMembershipSet only accepts string or number values');
     }
   }
-  const strTable = Object.freeze(Object.fromEntries(strEntries));
-  const numTable = Object.freeze(Object.fromEntries(numEntries));
-  Object.freeze(items);
-  const ownProp = Object.prototype.hasOwnProperty;
-  return Object.freeze({
+  const strTable = CAPTURED_OBJECT_FREEZE(CAPTURED_OBJECT_FROM_ENTRIES(strEntries));
+  const numTable = CAPTURED_OBJECT_FREEZE(CAPTURED_OBJECT_FROM_ENTRIES(numEntries));
+  const frozenItems = CAPTURED_OBJECT_FREEZE(items);
+  const itemCount = frozenItems.length;
+  function createIterator() {
+    let idx = 0;
+    const iter = {
+      __proto__: null,
+      next() {
+        if (idx < itemCount) {
+          const value = frozenItems[idx];
+          idx += 1;
+          return { value, done: false };
+        }
+        return { value: undefined, done: true };
+      },
+    };
+    CAPTURED_DEFINE_PROPERTY(iter, CAPTURED_SYMBOL_ITERATOR, {
+      value: () => iter,
+      enumerable: false,
+      writable: false,
+      configurable: false,
+    });
+    return CAPTURED_OBJECT_FREEZE(iter);
+  }
+  const facade = {
     __proto__: null,
     get size() {
-      return items.length;
+      return itemCount;
     },
     has(value) {
-      if (typeof value === 'string') return ownProp.call(strTable, value);
-      if (typeof value === 'number') return ownProp.call(numTable, String(value));
+      if (typeof value === 'string') return BOUND_HAS_OWN(strTable, value);
+      if (typeof value === 'number') return BOUND_HAS_OWN(numTable, String(value));
       return false;
     },
-    values() {
-      return items.values();
-    },
-    [Symbol.iterator]() {
-      return items.values();
-    },
+    values: createIterator,
+  };
+  CAPTURED_DEFINE_PROPERTY(facade, CAPTURED_SYMBOL_ITERATOR, {
+    value: createIterator,
+    enumerable: false,
+    writable: false,
+    configurable: false,
   });
+  return CAPTURED_OBJECT_FREEZE(facade);
 }
 
 const BUILTIN_PROVIDER_ID = Object.freeze({

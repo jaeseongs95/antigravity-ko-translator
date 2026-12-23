@@ -18,9 +18,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { Window } = require('happy-dom');
+const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
 
 const {
   hasForbiddenSecretUrlParam,
@@ -520,52 +520,37 @@ test('v4.0.1: translation-service hydrateCache restores durable cache on ES2020 
     });
   }
 
-  // (b) Modular CJS bundle VM verification with Array.prototype.toSorted deleted in realm
-  const { emitModularBundleForBrowser } = require('../../scripts/build');
-  const bundleSrc = emitModularBundleForBrowser().source;
-  const vmWin = new Window({ url: 'https://antigravity.local/' });
-  try {
-    vmWin.localStorage.setItem(
-      'agy-ko-thought-cache-v15',
-      JSON.stringify({
-        'google-translate\u0000Alpha task done': '알파 작업 완료',
-        'google-translate\u0000Beta task done': '베타 작업 완료',
-      })
-    );
-    const ctx = vm.createContext({
-      console,
-      setTimeout,
-      clearTimeout,
-      URL,
-      AbortController,
-      AbortSignal,
-      __testWin: vmWin,
-      __testDoc: vmWin.document,
-    });
-    vm.runInContext('delete Array.prototype.toSorted;', ctx);
-    assert.equal(vm.runInContext('typeof [].toSorted', ctx), 'undefined');
-    vm.runInContext(bundleSrc, ctx);
-    const vmResult = vm.runInContext(
-      `
-      (() => {
-        const api = __agyKoTranslatorBundleExports;
+  // (b) Modular CJS bundle isolated subprocess verification with Array.prototype.toSorted deleted in realm
+  const vmResult = JSON.parse(
+    runModularBundleInSubprocess(`
+      const { Window } = require('happy-dom');
+      delete Array.prototype.toSorted;
+      if (typeof [].toSorted !== 'undefined') throw new Error('toSorted must be deleted');
+      const api = require(process.argv[2]);
+      const vmWin = new Window({ url: 'https://antigravity.local/' });
+      try {
+        vmWin.localStorage.setItem(
+          'agy-ko-thought-cache-v15',
+          JSON.stringify({
+            'google-translate\\u0000Alpha task done': '알파 작업 완료',
+            'google-translate\\u0000Beta task done': '베타 작업 완료',
+          })
+        );
         const rt = api.createKoTranslator({
-          win: __testWin,
-          doc: __testDoc,
+          win: vmWin,
+          doc: vmWin.document,
           settings: { schemaVersion: 1, enabled: true, provider: 'google-translate' },
           fetchFn: async () => { throw new Error('UNEXPECTED_NET'); },
         });
         const status = rt.getStatus();
         rt.dispose();
-        return { cacheSize: status.cacheSize };
-      })()
-      `,
-      ctx
-    );
-    assert.equal(vmResult.cacheSize, 2);
-  } finally {
-    vmWin.close();
-  }
+        process.stdout.write(JSON.stringify({ cacheSize: status.cacheSize }));
+      } finally {
+        vmWin.happyDOM.close();
+      }
+    `)
+  );
+  assert.equal(vmResult.cacheSize, 2);
 });
 
 // ============================================================================

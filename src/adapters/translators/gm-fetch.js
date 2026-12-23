@@ -22,16 +22,38 @@ const { safeParseUrl } = require('./endpoint-validator');
  * @returns {Function | null}
  */
 function detectGmXhr(globalScope) {
-  if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
-  if (typeof GM === 'object' && GM && typeof GM.xmlHttpRequest === 'function') {
-    return GM.xmlHttpRequest.bind(GM);
+  try {
+    if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
+  } catch (_err) {
+    // Fail safe: blocked/throwing GM_xmlhttpRequest getter must not prevent fallback checks.
   }
-  const scope = globalScope || (typeof globalThis !== 'undefined' ? globalThis : null);
-  if (scope && typeof scope.GM_xmlhttpRequest === 'function') {
-    return scope.GM_xmlhttpRequest.bind(scope);
+  try {
+    if (typeof GM === 'object' && GM && typeof GM.xmlHttpRequest === 'function') {
+      return GM.xmlHttpRequest.bind(GM);
+    }
+  } catch (_err) {
+    // Fail safe: blocked/throwing GM getter must not crash detection.
   }
-  if (scope && scope.GM && typeof scope.GM.xmlHttpRequest === 'function') {
-    return scope.GM.xmlHttpRequest.bind(scope.GM);
+  let scope = null;
+  try {
+    scope = globalScope || (typeof globalThis !== 'undefined' ? globalThis : null);
+  } catch (_err) {
+    return null;
+  }
+  if (!scope || typeof scope !== 'object') return null;
+  try {
+    if (typeof scope.GM_xmlhttpRequest === 'function') {
+      return scope.GM_xmlhttpRequest.bind(scope);
+    }
+  } catch (_err) {
+    // Fail safe: hostile globalScope.GM_xmlhttpRequest getter must fall through cleanly.
+  }
+  try {
+    if (scope.GM && typeof scope.GM.xmlHttpRequest === 'function') {
+      return scope.GM.xmlHttpRequest.bind(scope.GM);
+    }
+  } catch (_err) {
+    // Fail safe: hostile globalScope.GM getter must fall back to null/standard fetch.
   }
   return null;
 }

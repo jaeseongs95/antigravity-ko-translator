@@ -14,7 +14,7 @@
  * @property {(id: unknown, clearFn?: Function) => unknown} registerInterval
  * @property {(id: unknown, clearFn?: Function) => unknown} registerTimeout
  * @property {(target: EventTarget | null, type: string, listener: EventListener, options?: boolean | AddEventListenerOptions) => () => void} registerEvent
- * @property {(fullRestore?: boolean) => void} disposeAll
+ * @property {(fullRestore?: boolean) => Error[]} disposeAll
  * @property {number} size
  */
 

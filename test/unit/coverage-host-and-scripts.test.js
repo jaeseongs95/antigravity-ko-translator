@@ -1191,7 +1191,7 @@ test('scripts/build: snapshotModularBundle, buildBundle check/write branches, le
     assert.equal(checkOk.ok, true);
     assert.equal(checkOk.sha256, res.sha256);
 
-    // 4. Invalid syntax JS file in bundle fails vm.compileFunction check
+    // 4. Invalid syntax JS file in bundle fails node --check validation
     fs.writeFileSync(path.join(tmpRepo, 'src', 'broken.js'), 'function ( { broken syntax\n', 'utf8');
     assert.throws(() => snapshotModularBundle(tmpRepo), /ERR_BUNDLE_SYNTAX_INVALID/);
   });

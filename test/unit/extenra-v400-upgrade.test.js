@@ -11,8 +11,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const vm = require('node:vm');
 const { Window } = require('happy-dom');
+const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
 
 const {
   MIN_NODE_MAJOR,
@@ -433,47 +433,44 @@ test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed,
     const gmFallbackRes = await gmFallback('https://translate.googleapis.com/translate_a/single', { redirect: 'error' });
     assert.equal(gmFallbackRes.ok, true);
 
-    // Modular src/ bundle must work cleanly in an older-browser VM where URL.parse is undefined
-    const distBundle = emitModularBundleForBrowser().source;
-    const LegacyURL = function LegacyURL(input, base) {
-      return new URL(input, base);
-    };
-    const mod = { exports: {} };
-    const vmObj = {
-      module: mod,
-      exports: mod.exports,
-      console,
-      setTimeout,
-      clearTimeout,
-      setInterval,
-      clearInterval,
-      URL: LegacyURL,
-      AbortController,
-    };
-    vmObj.globalThis = vmObj;
-    const ctx = vm.createContext(vmObj);
-    vm.runInContext(distBundle, ctx, { filename: 'src/index.js' });
-    const legacyHostFetch = mod.exports.createHostAwareFetch({
-      hostCapability: mod.exports.createHostCapabilityAdapter({
-        apiVersion: 3,
-        meta: { pluginId: 'ko-thought-translator', version: '4.0.0' },
-        env: { surface: 'remote-web', hostVersion: '4.0.0', capabilities: { hasNetHttps: true } },
-        ui: {
-          registerStatusItem: () => ({ dispose() {} }),
-          registerSettingsPage: () => ({ dispose() {} }),
-          registerCommand: () => ({ dispose() {} }),
-          openModal: () => ({ close() {} }),
-          injectStyle: () => {},
-          removeStyle: () => {},
-        },
-        storage: { get: async () => null, set: async () => {} },
-        net: { fetch: async () => ({ ok: true, status: 200, bodyText: '{"ok":true}' }) },
-        lifecycle: { onDispose: () => {} },
-      }),
-    });
-    const legacyRes = await legacyHostFetch('https://translate.googleapis.com/translate_a/single?q=hi');
-    assert.equal(legacyRes.ok, true);
-    await assert.rejects(() => legacyHostFetch('http://[invalid-url'), /ERR_NET_HOST_NOT_ALLOWED/);
+    // Modular src/ bundle must work cleanly in an older-browser subprocess where URL.parse is undefined
+    const legacyOut = JSON.parse(
+      runModularBundleInSubprocess(`
+        const OrigURL = URL;
+        globalThis.URL = function LegacyURL(input, base) { return new OrigURL(input, base); };
+        const exportsObj = require(process.argv[2]);
+        (async () => {
+          const legacyHostFetch = exportsObj.createHostAwareFetch({
+            hostCapability: exportsObj.createHostCapabilityAdapter({
+              apiVersion: 3,
+              meta: { pluginId: 'ko-thought-translator', version: '4.0.0' },
+              env: { surface: 'remote-web', hostVersion: '4.0.0', capabilities: { hasNetHttps: true } },
+              ui: {
+                registerStatusItem: () => ({ dispose() {} }),
+                registerSettingsPage: () => ({ dispose() {} }),
+                registerCommand: () => ({ dispose() {} }),
+                openModal: () => ({ close() {} }),
+                injectStyle: () => {},
+                removeStyle: () => {},
+              },
+              storage: { get: async () => null, set: async () => {} },
+              net: { fetch: async () => ({ ok: true, status: 200, bodyText: '{"ok":true}' }) },
+              lifecycle: { onDispose: () => {} },
+            }),
+          });
+          const res = await legacyHostFetch('https://translate.googleapis.com/translate_a/single?q=hi');
+          let badRejected = false;
+          try {
+            await legacyHostFetch('http://[invalid-url');
+          } catch (err) {
+            badRejected = /ERR_NET_HOST_NOT_ALLOWED/.test(String(err && err.message));
+          }
+          process.stdout.write(JSON.stringify({ ok: res.ok, badRejected }));
+        })();
+      `)
+    );
+    assert.equal(legacyOut.ok, true);
+    assert.equal(legacyOut.badRejected, true);
   } finally {
     URL.parse = origUrlParse;
   }

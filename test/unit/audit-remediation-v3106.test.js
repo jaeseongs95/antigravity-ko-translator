@@ -722,20 +722,30 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
   const outsideDir = path.join(tmpBase, 'outside-victim');
   const junctionAddonsDir = path.join(tmpBase, 'addons.d');
   const danglingManifest = path.join(tmpBase, 'addons-dangling', 'ko-thought-translator.json');
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  function symlinkDirPortable(target, linkPath) {
+    try {
+      fs.symlinkSync(target, linkPath, 'dir');
+    } catch (err) {
+      if (err && (err.code === 'EPERM' || err.code === 'EACCES')) {
+        fs.symlinkSync(target, linkPath, 'junction');
+      } else {
+        throw err;
+      }
+    }
+  }
 
   fs.mkdirSync(outsideDir, { recursive: true });
   fs.mkdirSync(path.dirname(danglingManifest), { recursive: true });
   const victimFile = path.join(outsideDir, 'ko-thought-translator.json');
   fs.writeFileSync(victimFile, JSON.stringify({ victim: true }), 'utf8');
 
-  // Create live NTFS junction at ADDONS_DIR pointing outside
-  fs.symlinkSync(outsideDir, junctionAddonsDir, linkType);
+  // Create live directory symlink/NTFS junction at ADDONS_DIR pointing outside
+  symlinkDirPortable(outsideDir, junctionAddonsDir);
 
-  // Create dangling junction directly at MANIFEST_PATH (existsSync === false, lstatSync.isSymbolicLink() === true)
+  // Create dangling symlink/junction directly at MANIFEST_PATH (existsSync === false, lstatSync.isSymbolicLink() === true)
   const missingTarget = path.join(tmpBase, 'gone-target');
   fs.mkdirSync(missingTarget, { recursive: true });
-  fs.symlinkSync(missingTarget, danglingManifest, linkType);
+  symlinkDirPortable(missingTarget, danglingManifest);
   fs.rmdirSync(missingTarget);
   assert.equal(fs.existsSync(danglingManifest), false);
   assert.equal(fs.lstatSync(danglingManifest).isSymbolicLink(), true);
@@ -845,7 +855,7 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
     const danglingEntry = path.join(pluginDir, 'src', 'index.js');
     const goneEntryDir = path.join(tmpBase, 'gone-entry');
     fs.mkdirSync(goneEntryDir, { recursive: true });
-    fs.symlinkSync(goneEntryDir, danglingEntry, linkType);
+    symlinkDirPortable(goneEntryDir, danglingEntry);
     fs.rmdirSync(goneEntryDir);
 
     const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v4.json'));
@@ -874,7 +884,7 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
     const junctionPluginsRoot = path.join(tmpBase, 'junction-plugins-root');
     const realPluginsRoot = path.join(tmpBase, 'real-plugins-root');
     fs.cpSync(path.join(REPO_ROOT, 'src'), path.join(realPluginsRoot, 'ko-thought-translator', 'src'), { recursive: true });
-    fs.symlinkSync(realPluginsRoot, junctionPluginsRoot, linkType);
+    symlinkDirPortable(realPluginsRoot, junctionPluginsRoot);
     try {
       const rootLinkRes = validateAddonManifestContract(srcManifest, junctionPluginsRoot, { checkFilesExist: true });
       assert.equal(rootLinkRes.ok, false);

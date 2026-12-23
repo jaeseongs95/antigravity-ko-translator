@@ -609,10 +609,14 @@ function createAntigravityUiLocalizer({
             originalAttrMapByElement.delete(el);
             delete el.__agyAppliedAttrs;
             el.removeAttribute('data-agy-orig-attr');
-          } catch (_err) {}
+          } catch (_err) {
+            // Detached or read-only element during best-effort attribute restore.
+          }
         });
       }
-    } catch (_err) {}
+    } catch (_err) {
+      // Best-effort full DOM restore during teardown.
+    }
   }
 
   return {

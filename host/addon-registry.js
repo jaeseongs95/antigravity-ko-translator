@@ -239,9 +239,12 @@ function checkPluginDirNoSymlinkEscape(resolvedRoot, resolvedPluginDir) {
 }
 
 function mapBundleSnapshotError(err) {
-  const raw = err && typeof err.message === 'string' ? err.message : '';
-  const colon = raw.indexOf(':');
-  const code = colon > 0 ? raw.slice(0, colon) : raw;
+  let code = err && typeof err.code === 'string' && err.code.startsWith('ERR_') ? err.code : '';
+  if (!code) {
+    const raw = err && typeof err.message === 'string' ? err.message : '';
+    const colon = raw.indexOf(':');
+    code = colon > 0 ? raw.slice(0, colon) : raw;
+  }
   if (code === 'ERR_BUNDLE_SYMLINK_ESCAPE') return 'ERR_ENTRY_ESCAPES_PLUGIN_DIR';
   if (code === 'ERR_BUNDLE_ROOT_NOT_FOUND' || code === 'ERR_BUNDLE_MODULE_NOT_FOUND') {
     return 'ERR_ENTRY_SCRIPT_NOT_FOUND';

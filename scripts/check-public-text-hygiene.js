@@ -17,7 +17,7 @@ if (require.main === module) assertCliMainNodeVersion('[hygiene-check]');
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { deepFreeze, createFrozenMembershipSet } = require('../src/core/enums');
 const { lstatNoFollow, readRegularFileNoSymlink } = require('./fs-safety');
 
@@ -36,20 +36,46 @@ const HYGIENE_TEXT_KIND = Object.freeze({
 const ALLOWED_HYGIENE_KINDS = createFrozenMembershipSet(Object.values(HYGIENE_TEXT_KIND));
 
 const GIT_EXE_NAMES = Object.freeze(['git', 'git.exe']);
+let cachedGitResolutionKey = null;
+let cachedGitExecutable = null;
+
+function isRunnableGitCandidate(candidate) {
+  const st = fs.statSync(candidate, { throwIfNoEntry: false });
+  if (!st || !st.isFile()) return false;
+  try {
+    fs.accessSync(candidate, fs.constants.X_OK);
+  } catch (_err) {
+    // Non-executable file on PATH; skip and keep probing remaining PATH entries.
+    return false;
+  }
+  const probe = spawnSync(candidate, ['--version'], {
+    stdio: ['ignore', 'ignore', 'ignore'],
+    shell: false,
+    timeout: 3000,
+  });
+  return !probe.error && probe.status === 0;
+}
 
 function resolveGitExecutableFromPath() {
   const envPath = process.env.PATH || process.env.Path || '';
+  if (envPath === cachedGitResolutionKey && cachedGitExecutable) {
+    const st = fs.statSync(cachedGitExecutable, { throwIfNoEntry: false });
+    if (st && st.isFile()) return cachedGitExecutable;
+  }
   for (const rawDir of envPath.split(path.delimiter)) {
     const dir = rawDir.trim();
     if (!dir || !path.isAbsolute(dir)) continue;
     for (const exeName of GIT_EXE_NAMES) {
       const candidate = path.join(dir, exeName);
-      const st = fs.statSync(candidate, { throwIfNoEntry: false });
-      if (st && st.isFile()) {
+      if (isRunnableGitCandidate(candidate)) {
+        cachedGitResolutionKey = envPath;
+        cachedGitExecutable = candidate;
         return candidate;
       }
     }
   }
+  cachedGitResolutionKey = envPath;
+  cachedGitExecutable = null;
   return null;
 }
 
@@ -87,9 +113,11 @@ function walkFilesByExt(dirPath, ext, out = []) {
 function collectProductionJsModuleStems(repoRoot = REPO_ROOT) {
   const stems = new Set();
   for (const dirName of ['src', 'host', 'scripts']) {
-    const files = walkFilesByExt(path.join(repoRoot, dirName), '.js');
-    for (const filePath of files) {
-      stems.add(path.basename(filePath, '.js'));
+    for (const ext of ['.js', '.cjs']) {
+      const files = walkFilesByExt(path.join(repoRoot, dirName), ext);
+      for (const filePath of files) {
+        stems.add(path.basename(filePath, ext));
+      }
     }
   }
   return Array.from(stems).sort((a, b) => b.length - a.length || a.localeCompare(b));
@@ -115,30 +143,40 @@ const COMMON_HYGIENE_RULES = deepFreeze([
 ]);
 
 let cachedInternalDisclosureRules = null;
+let cachedDocDisclosureRules = null;
+
+function getDocDisclosureRules() {
+  if (!cachedDocDisclosureRules) {
+    cachedDocDisclosureRules = deepFreeze([
+      {
+        id: 'internal-security-symbol',
+        re: /\b(?:existsSync|lstatSync|lstatNoFollow|assertNoSymlinkAncestors|assertSafeLocalPath|unlinkSync|readFileSync|writeFileAtomicSync|readJsonFileSafe|unregisterAddonManifest|resolveConfinedScript|writeOrCheckArtifact|validateV3SettingsWritePayload|prepareStrictV3SettingsWrite|validateStrictHostSettingsSnapshot|sanitizeStoredSettings|sanitizeStoredCustomProviders|validateCustomProviderSpec|sanitizeBodyTemplate|sanitizeHeaders|hasDangerousJsonKey|hasDangerousProtoKey|hasForbiddenSecretUrlParam|isForbiddenSecretHeaderName|findForbiddenSecretHeaderKey|REDACT_SECRET_RE|REDACT_SECRET_QUERY_RE|SECRET_QUERY_RE|redactQuotedSecretFields|redactUnquotedSecretsLinear|redactSecretUrlParamsLinear|bumpEpoch|abortActiveInflightEntries|reportTranslationError|syncDesiredProviderFromExternal|openExternal|fallbackFetch|createV3StorageSettingsBridge|nativeSettingsBridge|applyHostSettingsSnapshot|mapSettingsFsError|createFrozenMembershipSet|scanForbiddenModuleImports|resolveGitExecutableFromPath|releaseOwnedLockDir|acquireExclusiveLock|ENDPOINT_FIXED_MESSAGE_CODES|owner\.token)\b/g,
+      },
+      {
+        id: 'bypass-vector-detail',
+        re: /(?:^|[\s(`"',])(?:\.(?:lan|home|corp|intranet|home\.arpa|in-addr\.arpa|arpa))(?=[\s)`"',./;]|$)|\b(?:2002::\/16|2001::\/32|64:ff9b(?::1)?::\/(?:48|96)|::ffff:0:0\/96|169\.254\.0\.0\/16)\b|::ffff:127\.0\.0\.1|\b(?:0177\.0\.0\.1|0x7f000001|2130706433)\b|\\(?:x(?:0[9abc]|20|2f|3a|40|5c)|u00(?:0[9abc]|20|2f|3a|40|5c))|%25(?:25)+[0-9a-f]{2}|\b(?:quoted\s+bracket\s+keys?|multi-level\s+percent-encoded|percent-encoded\s+(?:delimiters?|userinfo)|hex\s+whitespace\s+escapes?|sub-delims|CLI\s+basic-auth\s+flags?)\b|(?:^|[\s(`"',])(?:-U[^\s:`"',]+:|-[bB]=[^\s`"',]+)/gi,
+      },
+    ]);
+  }
+  return cachedDocDisclosureRules;
+}
 
 function getInternalDisclosureRules() {
   if (!cachedInternalDisclosureRules) {
     cachedInternalDisclosureRules = deepFreeze([
       {
         id: 'internal-source-path',
-        re: /\b(?:src|host|scripts)\/[A-Za-z0-9_./-]+\.js(?::\d+(?:-\d+)?)?\b/g,
+        re: /\b(?:src|host|scripts)\/[A-Za-z0-9_./-]+\.(?:js|cjs)(?::\d+(?:-\d+)?)?\b/g,
       },
       {
         id: 'internal-file-line',
-        re: /\b[A-Za-z0-9_.-]+\.js:\d+(?:-\d+)?\b/g,
+        re: /\b[A-Za-z0-9_.-]+\.(?:js|cjs):\d+(?:-\d+)?\b/g,
       },
       {
         id: 'internal-module-name',
         re: buildInternalModuleRegex(REPO_ROOT),
       },
-      {
-        id: 'internal-security-symbol',
-        re: /\b(?:existsSync|lstatSync|lstatNoFollow|assertNoSymlinkAncestors|assertSafeLocalPath|unlinkSync|readFileSync|writeFileAtomicSync|readJsonFileSafe|unregisterAddonManifest|resolveConfinedScript|writeOrCheckArtifact|validateV3SettingsWritePayload|prepareStrictV3SettingsWrite|validateStrictHostSettingsSnapshot|sanitizeStoredSettings|sanitizeStoredCustomProviders|validateCustomProviderSpec|sanitizeBodyTemplate|sanitizeHeaders|hasDangerousJsonKey|hasDangerousProtoKey|hasForbiddenSecretUrlParam|isForbiddenSecretHeaderName|findForbiddenSecretHeaderKey|REDACT_SECRET_RE|REDACT_SECRET_QUERY_RE|SECRET_QUERY_RE|redactQuotedSecretFields|redactUnquotedSecretsLinear|redactSecretUrlParamsLinear|bumpEpoch|abortActiveInflightEntries|reportTranslationError|syncDesiredProviderFromExternal|openExternal|fallbackFetch|createV3StorageSettingsBridge|nativeSettingsBridge|applyHostSettingsSnapshot|mapSettingsFsError)\b/g,
-      },
-      {
-        id: 'bypass-vector-detail',
-        re: /(?:^|[\s(`"',])(?:\.(?:lan|home|corp|intranet|home\.arpa|in-addr\.arpa|arpa))(?=[\s)`"',./;]|$)|\b(?:2002::\/16|2001::\/32|64:ff9b(?::1)?::\/(?:48|96)|::ffff:0:0\/96|169\.254\.0\.0\/16)\b|\b(?:quoted\s+bracket\s+keys?|multi-level\s+percent-encoded|percent-encoded\s+(?:delimiters?|userinfo)|hex\s+whitespace\s+escapes?|sub-delims|CLI\s+basic-auth\s+flags?)\b/gi,
-      },
+      ...getDocDisclosureRules(),
     ]);
   }
   return cachedInternalDisclosureRules;
@@ -166,6 +204,9 @@ function getRulesForKind(kind) {
   }
   if (kind === HYGIENE_TEXT_KIND.COMMIT) {
     return [...COMMON_HYGIENE_RULES, ...getInternalDisclosureRules()];
+  }
+  if (kind === HYGIENE_TEXT_KIND.DOC) {
+    return [...COMMON_HYGIENE_RULES, ...getDocDisclosureRules()];
   }
   return [...COMMON_HYGIENE_RULES];
 }

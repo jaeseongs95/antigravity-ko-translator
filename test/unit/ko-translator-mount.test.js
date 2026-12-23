@@ -4,8 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const { Window } = require('happy-dom');
+const { loadModularBundleTemp } = require('../helpers/run-modular-bundle');
 
 const { createKoTranslator, createTranslatorRuntime, STYLE_ID, mountIfBrowser } = require('../../src/index');
 const { createObserverScheduler } = require('../../src/runtime/observer-scheduler');
@@ -144,38 +144,21 @@ test('F4 (D-0042): real built dist/renderer.js bundle localizes UI while strictl
   diffLine.appendChild(codeSpan);
   doc.body.appendChild(diffLine);
 
-  const bundleSrc = emitModularBundleForBrowser().source;
-  const sandbox = {
-    window: win,
-    document: doc,
-    Node: win.Node,
-    NodeFilter: win.NodeFilter,
-    MutationObserver: win.MutationObserver,
-    localStorage: win.localStorage,
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval,
-    console,
-    URL,
-    fetch: async () => ({ ok: true, json: async () => [[['번역']]] }),
-  };
-  sandbox.globalThis = sandbox;
-  sandbox.self = sandbox;
-  vm.runInNewContext(bundleSrc, sandbox);
-  assert.ok(sandbox.__agyKoTranslatorBundleExports);
-  sandbox.__agyKoTranslatorBundleExports.mountIfBrowser(sandbox.window, null);
-  assert.equal(typeof sandbox.window.__agyCreateKoTranslator, 'function');
-  assert.ok(sandbox.window.__agyKoTranslator, 'modular bundle mountIfBrowser must mount window.__agyKoTranslator');
-
+  const bundleHandle = loadModularBundleTemp();
   try {
-    const st = sandbox.window.__agyKoTranslator.getStatus();
+    assert.ok(bundleHandle.exports);
+    bundleHandle.exports.mountIfBrowser(win, null);
+    assert.equal(typeof win.__agyCreateKoTranslator, 'function');
+    assert.ok(win.__agyKoTranslator, 'modular bundle mountIfBrowser must mount window.__agyKoTranslator');
+
+    const st = win.__agyKoTranslator.getStatus();
     assert.equal(st.started, true);
     assert.equal(st.lastError, null);
     assert.equal(uiBtn.textContent, '설정');
     assert.equal(codeSpan.textContent, 'Change', 'D-0042: code/diff lines must never be translated');
   } finally {
-    sandbox.window.__agyKoTranslator.dispose();
+    if (win.__agyKoTranslator) win.__agyKoTranslator.dispose();
+    bundleHandle.cleanup();
     cleanup();
   }
 });
@@ -656,29 +639,23 @@ test('AddonManifest.v3 capability handle: settingsBridge push, fail-closed missi
   });
 
   const fetchedUrls = [];
-  const bundleCode = emitModularBundleForBrowser().source;
-  const wrapped = `(function(addonHost){\nvar module = { exports: {} }; var exports = module.exports;\n${bundleCode}\nif (typeof module.exports.setup === 'function') { module.exports.setup(addonHost); }\n})(addonHost);`;
-  const ctx = vm.createContext({
-    window: win,
-    document: doc,
-    Node: win.Node,
-    MutationObserver: win.MutationObserver,
-    AbortController: win.AbortController || AbortController,
-    URL: win.URL || URL,
-    setTimeout: win.setTimeout.bind(win),
-    clearTimeout: win.clearTimeout.bind(win),
-    setInterval: win.setInterval.bind(win),
-    clearInterval: win.clearInterval.bind(win),
-    fetch: async (u) => {
-      fetchedUrls.push(String(u));
-      return { ok: true, json: async () => ({}) };
-    },
-    console,
-    addonHost: mockAddonHost,
-  });
-
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevNode = globalThis.Node;
+  const prevObserver = globalThis.MutationObserver;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = win;
+  globalThis.document = doc;
+  globalThis.Node = win.Node;
+  globalThis.MutationObserver = win.MutationObserver;
+  globalThis.fetch = async (u) => {
+    fetchedUrls.push(String(u));
+    return { ok: true, json: async () => ({}) };
+  };
+  const bundleHandle = loadModularBundleTemp();
   try {
-    vm.runInContext(wrapped, ctx, { filename: 'src/index.js' });
+    assert.equal(typeof bundleHandle.exports.setup, 'function');
+    bundleHandle.exports.setup(mockAddonHost);
 
     // V2: ZERO mutable globals exposed on shared World 998 window
     assert.equal(win.__agyKoTranslator, undefined, 'World 998 window.__agyKoTranslator must NOT be exposed under addonHost');
@@ -724,6 +701,12 @@ test('AddonManifest.v3 capability handle: settingsBridge push, fail-closed missi
     assert.equal(nativeBtn.textContent, 'Settings', 'Host dispose must restore localized native text');
     assert.equal(settingsListeners.size, 0, 'Host dispose must unsubscribe onChange');
   } finally {
+    bundleHandle.cleanup();
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.Node = prevNode;
+    globalThis.MutationObserver = prevObserver;
+    globalThis.fetch = prevFetch;
     cleanup();
   }
 

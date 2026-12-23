@@ -111,6 +111,8 @@ function detectUnsupportedRequestParam(status, detail, bodyStr) {
   return null;
 }
 
+const BEARER_HEADER_PREFIX = 'Bearer ';
+
 const CLOUD_API_PRESETS = Object.freeze({
   [CLOUD_API_PRESET.OPENAI]: Object.freeze({
     id: CLOUD_API_PRESET.OPENAI,
@@ -121,7 +123,7 @@ const CLOUD_API_PRESETS = Object.freeze({
     defaultModel: '',
     secretKey: 'cloud_api_key_openai',
     headerName: 'Authorization',
-    headerPrefix: 'Bearer ',
+    headerPrefix: BEARER_HEADER_PREFIX,
     keyPlaceholder: 'sk-...',
   }),
   [CLOUD_API_PRESET.ANTHROPIC]: Object.freeze({
@@ -157,7 +159,7 @@ const CLOUD_API_PRESETS = Object.freeze({
     defaultModel: '',
     secretKey: 'cloud_api_key_openai_compat',
     headerName: 'Authorization',
-    headerPrefix: 'Bearer ',
+    headerPrefix: BEARER_HEADER_PREFIX,
     keyPlaceholder: 'sk-...',
   }),
 });

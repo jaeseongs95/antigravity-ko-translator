@@ -189,11 +189,11 @@ const MODAL_CSS = `
 }
 .ko-qs-close {
   appearance: none;
-  border: 1px solid var(--ag-border, rgba(255, 255, 255, 0.12));
+  border: 1px solid #718096;
   background: rgba(255, 255, 255, 0.04);
   color: var(--ag-text-muted, #cbd4e3);
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   cursor: pointer;
   font-size: 16px;
@@ -201,6 +201,17 @@ const MODAL_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+}
+.ko-qs-card[data-layout="mobile"] .ko-qs-close {
+  width: 44px;
+  height: 44px;
+}
+@media (max-width: 460px) {
+  .ko-qs-close {
+    width: 44px;
+    height: 44px;
+  }
 }
 .ko-qs-close:hover {
   background: rgba(255, 255, 255, 0.12);
@@ -275,7 +286,7 @@ const MODAL_CSS = `
   text-align: left;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--ag-border, rgba(255, 255, 255, 0.12));
+  border: 1px solid #718096;
   background: rgba(255, 255, 255, 0.03);
   color: var(--ag-text, #dce3f0);
   cursor: pointer;
@@ -287,13 +298,13 @@ const MODAL_CSS = `
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 .ko-qs-engine-btn:hover {
-  border-color: rgba(120, 168, 255, 0.5);
+  border-color: #93c5fd;
   background: rgba(79, 140, 255, 0.08);
 }
 .ko-qs-engine-btn[aria-checked="true"] {
-  border-color: var(--ag-accent, #4f8cff);
+  border-color: #60a5fa;
   background: rgba(79, 140, 255, 0.16);
-  box-shadow: 0 0 0 1px rgba(79, 140, 255, 0.35) inset;
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.45) inset;
 }
 .ko-qs-engine-name {
   font-weight: 700;
@@ -415,7 +426,7 @@ const MODAL_CSS = `
   min-width: 0;
   padding: 7px 9px;
   border-radius: 8px;
-  border: 1px solid var(--ag-border, rgba(255, 255, 255, 0.14));
+  border: 1px solid #718096;
   background: var(--ag-surface-alt, #12151b);
   color: var(--ag-text, #eef2fa);
   font-size: 12px;
@@ -506,22 +517,22 @@ const MODAL_CSS = `
   height: 24px;
   padding: 2px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.24);
-  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: #2d3748;
+  border: 1px solid #8b9bb4;
   transition: background-color 160ms ease, border-color 160ms ease;
 }
 .ko-qs-switch-thumb {
   width: 18px;
   height: 18px;
   border-radius: 999px;
-  background: #d5dce8;
+  background: #e2e8f0;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.38);
   transform: translateX(0);
   transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
 }
 .ko-qs-switch-input:checked + .ko-qs-switch-track {
-  background: var(--ag-accent, #3d7eff);
-  border-color: var(--ag-accent, #4f8cff);
+  background: #1d4ed8;
+  border-color: #60a5fa;
 }
 .ko-qs-switch-input:checked + .ko-qs-switch-track .ko-qs-switch-thumb {
   background: #ffffff;
@@ -754,9 +765,16 @@ const MODAL_CSS = `
 }
 .ko-qs-card[data-theme="light"] {
   color-scheme: light;
+  --ag-surface: #ffffff;
+  --ag-surface-alt: #f8fafc;
+  --ag-surface-2: rgba(15, 23, 42, 0.03);
+  --ag-text: #0f172a;
+  --ag-text-muted: #475569;
+  --ag-border: #64748b;
+  --ag-accent: #1d4ed8;
   background: var(--ag-surface, #ffffff);
-  color: var(--ag-text, #111827);
-  border-color: var(--ag-border, rgba(15, 23, 42, 0.14));
+  color: var(--ag-text, #0f172a);
+  border-color: rgba(15, 23, 42, 0.24);
   box-shadow: var(--ag-shadow, 0 18px 44px rgba(15, 23, 42, 0.16));
 }
 .ko-qs-card[data-theme="light"][data-embedded="true"] {
@@ -771,13 +789,55 @@ const MODAL_CSS = `
 .ko-qs-card[data-theme="light"] .ko-qs-backup-bar,
 .ko-qs-card[data-theme="light"] .ko-qs-bridge-bar {
   background: var(--ag-surface-2, rgba(15, 23, 42, 0.03));
-  border-color: var(--ag-border, rgba(15, 23, 42, 0.12));
+  border-color: rgba(15, 23, 42, 0.16);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-title,
+.ko-qs-card[data-theme="light"] .ko-qs-engine-name,
+.ko-qs-card[data-theme="light"] .ko-qs-toggle-title {
+  color: #0f172a;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-engine-btn {
+  background: rgba(15, 23, 42, 0.03);
+  border-color: #64748b;
+  color: #0f172a;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-engine-btn:hover {
+  border-color: #1d4ed8;
+  background: rgba(29, 78, 216, 0.08);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-engine-btn[aria-checked="true"] {
+  border-color: #1d4ed8;
+  background: rgba(29, 78, 216, 0.12);
+  box-shadow: 0 0 0 1px rgba(29, 78, 216, 0.35) inset;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-toggles,
+.ko-qs-card[data-theme="light"] .ko-qs-llm-box,
+.ko-qs-card[data-theme="light"] .ko-qs-cloud-box {
+  background: rgba(15, 23, 42, 0.02);
+  border-color: rgba(15, 23, 42, 0.16);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-toggles .ko-qs-toggle-row + .ko-qs-toggle-row {
+  border-top-color: rgba(15, 23, 42, 0.12);
+}
+.ko-qs-card[data-theme="light"] .ko-qs-switch-track {
+  background: #e2e8f0;
+  border-color: #475569;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-switch-thumb {
+  background: #475569;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-switch-input:checked + .ko-qs-switch-track {
+  background: #1d4ed8;
+  border-color: #1e40af;
+}
+.ko-qs-card[data-theme="light"] .ko-qs-switch-input:checked + .ko-qs-switch-track .ko-qs-switch-thumb {
+  background: #ffffff;
 }
 .ko-qs-card[data-theme="light"] .ko-qs-bridge-status[data-state="connected"] {
-  color: #15803d;
+  color: #166534;
 }
 .ko-qs-card[data-theme="light"] .ko-qs-bridge-status[data-state="disconnected"] {
-  color: #b45309;
+  color: #92400e;
 }
 .ko-qs-card[data-theme="light"] .ko-qs-badge {
   background: rgba(37, 99, 235, 0.12);
@@ -792,7 +852,7 @@ const MODAL_CSS = `
 .ko-qs-card[data-theme="light"] .ko-qs-badge[data-state="off"] {
   background: rgba(15, 23, 42, 0.07);
   color: #334155;
-  border-color: rgba(15, 23, 42, 0.18);
+  border-color: rgba(15, 23, 42, 0.24);
 }
 .ko-qs-card[data-theme="light"] .ko-qs-banner {
   background: rgba(220, 38, 38, 0.08);
@@ -801,7 +861,7 @@ const MODAL_CSS = `
 }
 .ko-qs-card[data-theme="light"] .ko-qs-secret-pill {
   background: rgba(15, 23, 42, 0.06);
-  border-color: rgba(15, 23, 42, 0.18);
+  border-color: rgba(15, 23, 42, 0.24);
   color: #334155;
 }
 .ko-qs-card[data-theme="light"] .ko-qs-secret-pill[data-state="saved"] {
@@ -816,7 +876,7 @@ const MODAL_CSS = `
 }
 .ko-qs-card[data-theme="light"] .ko-qs-btn {
   background: rgba(15, 23, 42, 0.05);
-  border-color: rgba(15, 23, 42, 0.18);
+  border-color: #64748b;
   color: var(--ag-text, #0f172a);
 }
 .ko-qs-card[data-theme="light"] .ko-qs-btn:hover:not(:disabled) {
@@ -832,7 +892,7 @@ const MODAL_CSS = `
 }
 .ko-qs-card[data-theme="light"] .ko-qs-btn-danger {
   background: rgba(220, 38, 38, 0.06);
-  border-color: rgba(185, 28, 28, 0.45);
+  border-color: #b91c1c;
   color: #991b1b;
 }
 .ko-qs-card[data-theme="light"] .ko-qs-btn-danger:hover:not(:disabled) {
@@ -840,13 +900,13 @@ const MODAL_CSS = `
 }
 .ko-qs-card[data-theme="light"] .ko-qs-close {
   background: rgba(15, 23, 42, 0.04);
-  border-color: rgba(15, 23, 42, 0.14);
+  border-color: #64748b;
   color: #334155;
 }
 .ko-qs-card[data-theme="light"] .ko-qs-input,
 .ko-qs-card[data-theme="light"] .ko-qs-select {
   background: var(--ag-surface-alt, #f8fafc);
-  border-color: rgba(15, 23, 42, 0.2);
+  border-color: #64748b;
   color: var(--ag-text, #0f172a);
 }
 .ko-qs-card[data-theme="light"] .ko-qs-inline-meta,
@@ -865,7 +925,7 @@ const MODAL_CSS = `
 .ko-qs-card[data-theme="light"] .ko-qs-feedback[data-kind="ok"],
 .ko-qs-card[data-theme="light"] .ko-qs-test-result[data-kind="ok"],
 .ko-qs-card[data-theme="light"] .ko-qs-update-status[data-kind="ok"] {
-  color: #15803d;
+  color: #166534;
 }
 .ko-qs-card[data-theme="light"] .ko-qs-feedback[data-kind="err"],
 .ko-qs-card[data-theme="light"] .ko-qs-test-result[data-kind="err"],
@@ -876,7 +936,7 @@ const MODAL_CSS = `
   color: #1d4ed8;
 }
 .ko-qs-card[data-theme="light"] .ko-qs-update-status[data-kind="warn"] {
-  color: #b45309;
+  color: #92400e;
 }
 `;
 
@@ -908,7 +968,9 @@ function sanitizeUiErrorCode(errOrReason, fallbackCode, securityFacade = null) {
       if (sanitized && typeof sanitized === 'object' && isAllowedDiagnosticCode(sanitized.code)) {
         return sanitized.code;
       }
-    } catch (_err) {}
+    } catch (_err) {
+      // Host sanitizer unavailable or threw; fall back to local Allowlist sanitizer.
+    }
   }
   return sanitizeErrorLocal(errOrReason, { fallbackCode: safeFallback }).code;
 }
@@ -1615,7 +1677,9 @@ function composeAbortWithExternalSignal(ac, externalSignal) {
   if (externalSignal.aborted) {
     try {
       ac.abort();
-    } catch (_err) {}
+    } catch (_err) {
+      // AbortController already aborted or unsupported in minimal host shim.
+    }
     return { signal: ac.signal, onExternalAbort: null };
   }
   if (
@@ -1625,18 +1689,24 @@ function composeAbortWithExternalSignal(ac, externalSignal) {
   ) {
     try {
       return { signal: AbortSignal.any([ac.signal, externalSignal]), onExternalAbort: null };
-    } catch (_err) {}
+    } catch (_err) {
+      // Fall through to listener-based abort composition when host signal is non-native.
+    }
   }
   if (typeof externalSignal.addEventListener === 'function') {
     const onExternalAbort = () => {
       try {
         ac.abort();
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort abort propagation during external signal teardown.
+      }
     };
     try {
       externalSignal.addEventListener('abort', onExternalAbort, { once: true });
       return { signal: ac.signal, onExternalAbort };
-    } catch (_err) {}
+    } catch (_err) {
+      // External signal rejected listener registration; proceed with internal signal only.
+    }
   }
   return { signal: ac.signal, onExternalAbort: null };
 }
@@ -1694,17 +1764,21 @@ function createQuickSettingsUi({
       try {
         hostLifecycle.clearTimeout(id);
         return;
-      } catch (_err) {}
+      } catch (_err) {
+        // Fall back to window clearTimeout if host timer handle expired or failed.
+      }
     }
     try {
       (targetWin.clearTimeout || clearTimeout)(id);
-    } catch (_err) {}
+    } catch (_err) {
+      // Best-effort timer teardown on closed/destroyed host window.
+    }
   }
 
   function createLinkedAbortController(timeoutMs) {
     const ac = typeof AbortController === 'function' ? new AbortController() : null;
     if (!ac) {
-      return { signal: undefined, cleanup() {} };
+      return { signal: undefined, abort() {}, cleanup() {} };
     }
     const lifecycleSignal =
       hostLifecycle && hostLifecycle.signal && typeof hostLifecycle.signal === 'object'
@@ -1714,16 +1788,27 @@ function createQuickSettingsUi({
     const timer = managedSetTimeout(() => {
       try {
         ac.abort();
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort timeout abort; request may already be settled.
+      }
     }, timeoutMs);
     return {
       signal,
+      abort() {
+        try {
+          ac.abort();
+        } catch (_err) {
+          // Best-effort cancellation on preset switch or card close.
+        }
+      },
       cleanup() {
         managedClearTimeout(timer);
         if (onExternalAbort && lifecycleSignal && typeof lifecycleSignal.removeEventListener === 'function') {
           try {
             lifecycleSignal.removeEventListener('abort', onExternalAbort);
-          } catch (_err) {}
+          } catch (_err) {
+            // Best-effort abort listener detach during teardown.
+          }
         }
       },
     };
@@ -1817,7 +1902,9 @@ function createQuickSettingsUi({
       const fn = activeCardCleanups.pop();
       try {
         if (typeof fn === 'function') fn();
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort card cleanup so remaining listeners/subscriptions still run.
+      }
     }
   }
 
@@ -1830,7 +1917,9 @@ function createQuickSettingsUi({
           cleanupListeners.push(unsub);
           return;
         }
-      } catch (_err) {}
+      } catch (_err) {
+        // Fall back to direct DOM listener registration when host helper rejects.
+      }
     }
     target.addEventListener(type, fn, opts);
     cleanupListeners.push(() => {
@@ -1838,7 +1927,9 @@ function createQuickSettingsUi({
         if (typeof target.removeEventListener === 'function') {
           target.removeEventListener(type, fn, opts);
         }
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort DOM listener detach during teardown.
+      }
     });
   }
 
@@ -1882,7 +1973,8 @@ function createQuickSettingsUi({
         });
       }
       return true;
-    } catch (_err) {
+    } catch (err) {
+      recordHostRegistrationError('registerStatusItem', err);
       return false;
     }
   }
@@ -1971,7 +2063,9 @@ function createQuickSettingsUi({
     if (typeof dlg.showModal === 'function') {
       try {
         dlg.showModal();
-      } catch (_err) {}
+      } catch (_err) {
+        // Fallback dialog still mounts inline if showModal is unsupported by the test DOM.
+      }
     }
 
     let closed = false;
@@ -2014,6 +2108,17 @@ function createQuickSettingsUi({
       if (typeof ev.preventDefault === 'function') ev.preventDefault();
       close();
     };
+    const onDialogClose = () => {
+      close();
+    };
+    const onDialogCancel = (ev) => {
+      if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+      close();
+    };
+    if (typeof dlg.addEventListener === 'function') {
+      dlg.addEventListener('close', onDialogClose);
+      dlg.addEventListener('cancel', onDialogCancel);
+    }
     if (typeof targetWin.addEventListener === 'function') {
       targetWin.addEventListener('keydown', onKeyDown, true);
     }
@@ -2021,25 +2126,41 @@ function createQuickSettingsUi({
     function close() {
       if (closed) return;
       closed = true;
+      if (typeof dlg.removeEventListener === 'function') {
+        try {
+          dlg.removeEventListener('close', onDialogClose);
+          dlg.removeEventListener('cancel', onDialogCancel);
+        } catch (_err) {
+          // Best-effort dialog listener detach during close.
+        }
+      }
       if (typeof targetWin.removeEventListener === 'function') {
         try {
           targetWin.removeEventListener('keydown', onKeyDown, true);
-        } catch (_err) {}
+        } catch (_err) {
+          // Best-effort keydown listener detach during close.
+        }
       }
       if (typeof dlg.close === 'function' && dlg.open) {
         try {
           dlg.close();
-        } catch (_err) {}
+        } catch (_err) {
+          // Best-effort native dialog close during teardown.
+        }
       }
       if (dlg.parentNode && typeof dlg.parentNode.removeChild === 'function') {
         try {
           dlg.parentNode.removeChild(dlg);
-        } catch (_err) {}
+        } catch (_err) {
+          // Best-effort DOM removal if dialog was already detached.
+        }
       }
       if (typeof onClose === 'function') {
         try {
           onClose();
-        } catch (_err) {}
+        } catch (_err) {
+          // Isolate caller onClose callback failure during portal close.
+        }
       }
     }
 
@@ -2089,7 +2210,9 @@ function createQuickSettingsUi({
     if (opener && opener.isConnected !== false && typeof opener.focus === 'function') {
       try {
         opener.focus();
-      } catch (_err) {}
+      } catch (_err) {
+        // Opener may be detached or non-focusable after close.
+      }
     }
   }
 
@@ -2101,7 +2224,9 @@ function createQuickSettingsUi({
     activeModalHandles = null;
     try {
       p.close();
-    } catch (_err) {}
+    } catch (_err) {
+      // Best-effort portal teardown; still restore focus below.
+    }
     restoreModalOpenerFocus();
     return true;
   }
@@ -2164,7 +2289,9 @@ function createQuickSettingsUi({
       if (mountRoot && mountRoot.style && typeof mountRoot.style.setProperty === 'function') {
         try {
           mountRoot.style.setProperty('--ko-qs-color-scheme', safeMode);
-        } catch (_err) {}
+        } catch (_err) {
+          // Host style proxy may forbid custom property writes on read-only shadow roots.
+        }
       }
       const nextTokenCss = typeof tokenCss === 'string' ? tokenCss : themeFacade.getTokenCss();
       const safeTokenCss = typeof nextTokenCss === 'string' ? nextTokenCss : '';
@@ -2360,7 +2487,9 @@ function createQuickSettingsUi({
       if (nextBtn && typeof nextBtn.focus === 'function') {
         try {
           nextBtn.focus();
-        } catch (_err) {}
+        } catch (_err) {
+          // Ignore focus failures in non-interactive DOM environments.
+        }
       }
       if (nextOpt.id === BUILTIN_PROVIDER_ID.CLOUD_API) {
         void refreshCloudKeyStatus({ autoLoadModels: true });
@@ -2651,6 +2780,45 @@ function createQuickSettingsUi({
     let modelFetchSeq = 0;
     let llmTestSeq = 0;
     let cloudTestSeq = 0;
+    let deleteSeq = 0;
+    let activeModelFetchAbort = null;
+    let activeCloudTestAbort = null;
+
+    function makeModelCacheKey(presetId, baseUrl) {
+      return `${presetId}|${stripTrailingSlashes(String(baseUrl || '').trim())}`;
+    }
+
+    function getCachedModelsLru(key) {
+      if (!fetchedModelsCache.has(key)) return null;
+      const val = fetchedModelsCache.get(key);
+      fetchedModelsCache.delete(key);
+      fetchedModelsCache.set(key, val);
+      return val;
+    }
+
+    function setCachedModelsLru(key, models) {
+      if (fetchedModelsCache.has(key)) {
+        fetchedModelsCache.delete(key);
+      } else if (fetchedModelsCache.size >= MAX_FETCHED_MODELS_CACHE) {
+        const oldestKey = fetchedModelsCache.keys().next().value;
+        if (oldestKey !== undefined) fetchedModelsCache.delete(oldestKey);
+      }
+      fetchedModelsCache.set(key, models);
+    }
+
+    activeCardCleanups.push(() => {
+      modelFetchSeq += 1;
+      cloudTestSeq += 1;
+      deleteSeq += 1;
+      if (activeModelFetchAbort) {
+        activeModelFetchAbort.abort();
+        activeModelFetchAbort = null;
+      }
+      if (activeCloudTestAbort) {
+        activeCloudTestAbort.abort();
+        activeCloudTestAbort = null;
+      }
+    });
 
     function populateCloudModelSelect(models, desiredModel, { preserveCustomMode = false } = {}) {
       const list = Array.isArray(models) ? models : [];
@@ -2713,7 +2881,9 @@ function createQuickSettingsUi({
         if (typeof cloudModelInput.focus === 'function') {
           try {
             cloudModelInput.focus();
-          } catch (_e) {}
+          } catch (_e) {
+            // Focus optional in minimal DOM stubs.
+          }
         }
       } else if (cloudModelSelect.value) {
         cloudModelInput.value = cloudModelSelect.value;
@@ -2793,6 +2963,7 @@ function createQuickSettingsUi({
     const apiKeyInput = targetDoc.createElement('input');
     apiKeyInput.type = 'password';
     apiKeyInput.autocomplete = 'off';
+    apiKeyInput.setAttribute('spellcheck', 'false');
     apiKeyInput.className = 'ko-qs-input';
     apiKeyInput.id = 'ko-qs-cloud-apikey-input';
     apiKeyInput.setAttribute('data-testid', 'ko-qs-cloud-apikey');
@@ -2842,6 +3013,10 @@ function createQuickSettingsUi({
 
     async function loadVendorCloudModels({ silent = false } = {}) {
       const seq = ++modelFetchSeq;
+      if (activeModelFetchAbort) {
+        activeModelFetchAbort.abort();
+        activeModelFetchAbort = null;
+      }
       if (!secretsFacade.available) {
         if (!silent) {
           cloudTestResultEl.textContent = 'Extenra v6.0.0 이상 호스트의 시크릿 저장소가 필요합니다.';
@@ -2858,7 +3033,7 @@ function createQuickSettingsUi({
       }
       const activePresetId = presetSelect.value;
       const activeBaseUrl = String(cloudUrlInput.value || '').trim() || getCloudPreset(activePresetId).baseUrl;
-      const cacheKey = `${activePresetId}|${activeBaseUrl}`;
+      const cacheKey = makeModelCacheKey(activePresetId, activeBaseUrl);
       if (!silent) {
         const secretSave = await persistPendingCloudSecretIfEntered();
         if (seq !== modelFetchSeq) return false;
@@ -2885,6 +3060,7 @@ function createQuickSettingsUi({
         cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
       }
       const reqCtrl = createLinkedAbortController(10000);
+      activeModelFetchAbort = reqCtrl;
       try {
         const res = await fetchCloudApiModels({
           config: {
@@ -2898,11 +3074,7 @@ function createQuickSettingsUi({
         });
         if (seq !== modelFetchSeq || disposed || cardClosed || presetSelect.value !== activePresetId) return false;
         if (res.ok && Array.isArray(res.models) && res.models.length > 0) {
-          if (!fetchedModelsCache.has(cacheKey) && fetchedModelsCache.size >= MAX_FETCHED_MODELS_CACHE) {
-            const oldestKey = fetchedModelsCache.keys().next().value;
-            if (oldestKey !== undefined) fetchedModelsCache.delete(oldestKey);
-          }
-          fetchedModelsCache.set(cacheKey, res.models);
+          setCachedModelsLru(cacheKey, res.models);
           const preserveCustom = cloudModelSelect.value === CLOUD_CUSTOM_MODEL_VALUE;
           populateCloudModelSelect(res.models, cloudModelInput.value, { preserveCustomMode: preserveCustom });
           if (!silent) {
@@ -2918,6 +3090,9 @@ function createQuickSettingsUi({
         return false;
       } finally {
         reqCtrl.cleanup();
+        if (activeModelFetchAbort === reqCtrl) {
+          activeModelFetchAbort = null;
+        }
         if (seq === modelFetchSeq && !disposed && !cardClosed) {
           cloudModelRefreshBtn.textContent = '불러오기';
           cloudModelRefreshBtn.disabled = !secretsFacade.available;
@@ -2955,7 +3130,7 @@ function createQuickSettingsUi({
           } catch (_err) {
             presetUrlValid = false;
           }
-          const cacheKey = `${activePresetId}|${activeBaseUrl}`;
+          const cacheKey = makeModelCacheKey(activePresetId, activeBaseUrl);
           if (presetUrlValid && autoLoadModels && selectedProvider === BUILTIN_PROVIDER_ID.CLOUD_API && !fetchedModelsCache.has(cacheKey)) {
             void loadVendorCloudModels({ silent: true });
           }
@@ -2977,11 +3152,28 @@ function createQuickSettingsUi({
 
     presetSelect.addEventListener('change', () => {
       modelFetchSeq += 1;
+      cloudTestSeq += 1;
+      deleteSeq += 1;
+      if (activeModelFetchAbort) {
+        activeModelFetchAbort.abort();
+        activeModelFetchAbort = null;
+      }
+      if (activeCloudTestAbort) {
+        activeCloudTestAbort.abort();
+        activeCloudTestAbort = null;
+      }
+      cloudModelRefreshBtn.textContent = '불러오기';
+      cloudModelRefreshBtn.disabled = !secretsFacade.available;
+      cloudTestBtn.disabled = !secretsFacade.available;
+      cloudTestResultEl.textContent = secretsFacade.available
+        ? 'API 키는 호스트 암호화 금고에 저장되며 번역 요청 시 호스트가 헤더를 주입합니다.'
+        : '외부 API 키 저장을 위해 Extenra v6.0.0 이상 호스트가 필요합니다.';
+      cloudTestResultEl.removeAttribute('data-kind');
       const nextPreset = getCloudPreset(presetSelect.value);
       cloudUrlInput.value = nextPreset.baseUrl;
       cloudUrlInput.placeholder = nextPreset.baseUrl;
-      const cacheKey = `${nextPreset.id}|${nextPreset.baseUrl}`;
-      const cachedList = fetchedModelsCache.get(cacheKey) || [];
+      const cacheKey = makeModelCacheKey(nextPreset.id, nextPreset.baseUrl);
+      const cachedList = getCachedModelsLru(cacheKey) || [];
       const nextDesiredModel = nextPreset.id === savedPresetId ? savedPresetModel : '';
       populateCloudModelSelect(cachedList, nextDesiredModel);
       apiKeyInput.placeholder = `${nextPreset.keyPlaceholder} (새 키 입력 시에만 갱신)`;
@@ -2991,20 +3183,29 @@ function createQuickSettingsUi({
 
     apiKeyDelBtn.addEventListener('click', async () => {
       if (!secretsFacade.available) return;
+      const delSeq = ++deleteSeq;
       const activePresetId = presetSelect.value;
-      const activeCacheKey = `${activePresetId}|${String(cloudUrlInput.value || '').trim()}`;
+      const activeCacheKey = makeModelCacheKey(activePresetId, String(cloudUrlInput.value || '').trim());
       const secretKey = getCloudSecretKeyForPreset(activePresetId);
       apiKeyDelBtn.disabled = true;
       try {
-        await secretsFacade.delete(secretKey);
-        fetchedModelsCache.delete(activeCacheKey);
-        if (disposed || cardClosed || presetSelect.value !== activePresetId) return;
+        const delRes = await secretsFacade.delete(secretKey);
+        const deleted = delRes === true || (Boolean(delRes) && typeof delRes === 'object' && delRes.ok === true);
+        if (deleted) {
+          fetchedModelsCache.delete(activeCacheKey);
+        }
+        if (delSeq !== deleteSeq || disposed || cardClosed || presetSelect.value !== activePresetId) return;
+        if (!deleted) {
+          cloudTestResultEl.textContent = 'API 키 삭제에 실패했습니다. 다시 시도해 주세요.';
+          cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.ERR);
+          return;
+        }
         populateCloudModelSelect([], activePresetId === savedPresetId ? savedPresetModel : '');
         apiKeyInput.value = '';
         cloudTestResultEl.textContent = '저장된 API 키를 삭제했습니다.';
         cloudTestResultEl.setAttribute('data-kind', UI_FEEDBACK_KIND.INFO);
       } finally {
-        if (!disposed && !cardClosed && presetSelect.value === activePresetId) {
+        if (delSeq === deleteSeq && !disposed && !cardClosed && presetSelect.value === activePresetId) {
           await refreshCloudKeyStatus({ autoLoadModels: false });
         }
       }
@@ -3033,6 +3234,8 @@ function createQuickSettingsUi({
       txt.appendChild(t);
       txt.appendChild(s);
       const { wrap: switchWrap, input } = createSlideSwitchControl(testId, checked);
+      input.id = `${testId}-input`;
+      row.htmlFor = input.id;
       row.appendChild(txt);
       row.appendChild(switchWrap);
       togglesWrap.appendChild(row);
@@ -3221,12 +3424,13 @@ function createQuickSettingsUi({
     }
 
     async function persistPendingCloudSecretIfEntered() {
+      const targetPresetId = presetSelect.value;
       const rawKey = String(apiKeyInput.value || '').trim();
       if (!rawKey) return { saved: false, ok: true };
       if (!secretsFacade.available) {
         return { saved: false, ok: false, reason: 'ERR_SECRETS_UNAVAILABLE' };
       }
-      const secretKey = getCloudSecretKeyForPreset(presetSelect.value);
+      const secretKey = getCloudSecretKeyForPreset(targetPresetId);
       const res = await secretsFacade.set(secretKey, rawKey);
       if (!res || res.ok !== true) {
         const secCode = sanitizeUiErrorCode(res, 'ERR_SECRETS_SAVE_FAILED', securityFacade);
@@ -3237,8 +3441,12 @@ function createQuickSettingsUi({
           diagnostic: sanitizeDiagnosticObject(res && typeof res === 'object' ? res.diagnostic : null, DIAGNOSTIC_CATEGORY.AUTH),
         };
       }
-      apiKeyInput.value = '';
-      await refreshCloudKeyStatus({ autoLoadModels: false });
+      if (!disposed && !cardClosed && presetSelect.value === targetPresetId && String(apiKeyInput.value || '').trim() === rawKey) {
+        apiKeyInput.value = '';
+      }
+      if (!disposed && !cardClosed && presetSelect.value === targetPresetId) {
+        await refreshCloudKeyStatus({ autoLoadModels: false });
+      }
       return { saved: true, ok: true };
     }
 
@@ -3348,7 +3556,7 @@ function createQuickSettingsUi({
           }
           return;
         }
-        if (disposed) return;
+        if (disposed || cardClosed) return;
         banner.hidden = true;
         setFeedback('저장 및 적용 완료', UI_FEEDBACK_KIND.OK);
         uiFeedback.showToast({
@@ -3356,7 +3564,7 @@ function createQuickSettingsUi({
           variant: UI_TOAST_VARIANT.SUCCESS,
           durationMs: 2400,
         });
-        if (!cardClosed) onClose();
+        onClose();
       } finally {
         saveInProgress = false;
         syncActionButtonsDisabled();
@@ -3407,7 +3615,9 @@ function createQuickSettingsUi({
           if (seq !== llmTestSeq || disposed || cardClosed) return;
           if (data && Array.isArray(data.models)) modelCount = data.models.length;
           else if (data && Array.isArray(data.data)) modelCount = data.data.length;
-        } catch (_jsonErr) {}
+        } catch (_jsonErr) {
+          // Optional model-count JSON body may be empty or non-JSON; HTTP 2xx probe already succeeded.
+        }
         if (seq !== llmTestSeq || disposed || cardClosed) return;
         testResultEl.textContent =
           modelCount !== null ? `연결 성공 · 모델 ${modelCount}개 확인` : '연결 성공';
@@ -3468,6 +3678,7 @@ function createQuickSettingsUi({
           return;
         }
         const reqCtrl = createLinkedAbortController(10000);
+        activeCloudTestAbort = reqCtrl;
         try {
           const probe = await probeCloudApiConnection({
             config: nextCloud,
@@ -3486,6 +3697,9 @@ function createQuickSettingsUi({
           }
         } finally {
           reqCtrl.cleanup();
+          if (activeCloudTestAbort === reqCtrl) {
+            activeCloudTestAbort = null;
+          }
         }
       } finally {
         if (seq === cloudTestSeq && !disposed && !cardClosed) {
@@ -3578,6 +3792,7 @@ function createQuickSettingsUi({
         syncActionButtonsDisabled();
         try {
           const saveRes = await translator.saveSettings(validated);
+          if (disposed || cardClosed) return;
           if (!saveRes || saveRes.ok !== true) {
             const msg = formatErrorMessage(saveRes, securityFacade);
             setFeedback(msg, UI_FEEDBACK_KIND.ERR);
@@ -3588,7 +3803,7 @@ function createQuickSettingsUi({
           const okMsg = '가져온 설정을 적용했습니다.';
           setFeedback(okMsg, UI_FEEDBACK_KIND.OK);
           uiFeedback.showToast({ message: okMsg, variant: UI_TOAST_VARIANT.SUCCESS, durationMs: 2600 });
-          if (!cardClosed) onClose();
+          onClose();
         } finally {
           saveInProgress = false;
           syncActionButtonsDisabled();
@@ -3722,7 +3937,12 @@ function createQuickSettingsUi({
       void handleCopyDiagnostics();
     });
     retranslateBtn.addEventListener('click', () => {
-      translator.retranslateNow(false);
+      const ret = translator.retranslateNow(false);
+      if (ret && typeof ret === 'object' && (ret.disposed === true || ret.lastError)) {
+        const errCode = sanitizeUiErrorCode(ret.lastError || 'ERR_INSTANCE_DISPOSED', 'ERR_INSTANCE_DISPOSED', securityFacade);
+        setFeedback(`다시 번역하지 못했습니다 (${errCode}).`, UI_FEEDBACK_KIND.ERR);
+        return;
+      }
       setFeedback('현재 화면의 Thinking 블록을 다시 번역합니다.', UI_FEEDBACK_KIND.OK);
     });
     clearCacheBtn.addEventListener('click', () => {
@@ -3764,7 +3984,9 @@ function createQuickSettingsUi({
         if (typeof unsubSecrets === 'function') {
           activeCardCleanups.push(unsubSecrets);
         }
-      } catch (_err) {}
+      } catch (err) {
+        recordHostRegistrationError('secrets.onDidChange', err);
+      }
     }
 
     syncSelectedEngineUi();
@@ -3780,7 +4002,9 @@ function createQuickSettingsUi({
     if (activeEngineBtn && typeof activeEngineBtn.focus === 'function') {
       try {
         activeEngineBtn.focus();
-      } catch (_err) {}
+      } catch (_err) {
+        // Focus optional in headless or detached card mounts.
+      }
     }
 
     return activeModalHandles;
@@ -3932,7 +4156,9 @@ function createQuickSettingsUi({
               label: getToggleEngineCommandLabel(),
               getLabel: getToggleEngineCommandLabel,
             });
-          } catch (_err) {}
+          } catch (_err) {
+            // Host command update is best-effort during status broadcasts.
+          }
         }
         updateModalLiveHeader(st);
       });
@@ -4030,13 +4256,17 @@ function createQuickSettingsUi({
     if (typeof unsubStatus === 'function') {
       try {
         unsubStatus();
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort status unsubscribe during dispose.
+      }
       unsubStatus = null;
     }
     if (v3StatusItemHandle && typeof v3StatusItemHandle.dispose === 'function') {
       try {
         v3StatusItemHandle.dispose();
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort status item handle disposal during teardown.
+      }
       v3StatusItemHandle = null;
     }
     while (hostRegistrations.length > 0) {
@@ -4049,13 +4279,17 @@ function createQuickSettingsUi({
         } else if (reg && typeof reg.unregister === 'function') {
           reg.unregister();
         }
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort host registration cleanup so remaining disposables still run.
+      }
     }
     while (cleanupListeners.length > 0) {
       const fn = cleanupListeners.pop();
       try {
         fn();
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort listener cleanup during dispose.
+      }
     }
   }
 
