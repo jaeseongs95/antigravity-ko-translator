@@ -44,7 +44,7 @@ function closeWindowSafe(win) {
     if (typeof win.close === 'function') {
       win.close();
     }
-  } catch (_err) {}
+  } catch (err) { if (!err || err.code !== 'ENOENT') throw err; }
 }
 
 function flushMicrotasks(ticks = 4) {
@@ -418,7 +418,7 @@ test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwar
   const noFallback = createHostAwareFetch({ hostCapability: null, fallbackFetch: null });
   await assert.rejects(() => noFallback('https://api.openai.com/v1/models', null), /ERR_NET_FETCH_FALLBACK_UNAVAILABLE/);
 
-  // Non-whitelisted URL in host-managed mode fails closed with ERR_NET_HOST_NOT_ALLOWED (I-0052 SEC-03)
+  // Non-whitelisted URL in host-managed mode fails closed with ERR_NET_HOST_NOT_ALLOWED
   const nonWhitelisted = createHostAwareFetch({ hostCapability: v3Full, fallbackFetch: null });
   await assert.rejects(() => nonWhitelisted('https://unlisted.example.com/api'), /ERR_NET_HOST_NOT_ALLOWED/);
 
@@ -465,7 +465,7 @@ test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwar
   assert.equal(minRes.statusText, '');
   assert.equal(await minRes.text(), '');
 
-  // Fail-closed on ERR_NET_HOST_NOT_ALLOWED / ERR_NET_LOOPBACK_NOT_ALLOWED (I-0052 SEC-03: zero fallbackFetch bypass)
+  // Fail-closed on ERR_NET_HOST_NOT_ALLOWED / ERR_NET_LOOPBACK_NOT_ALLOWED
   let fallbackCalls = 0;
   const v3HostDenied = {
     ...v3Full,
@@ -782,7 +782,7 @@ test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/e
 // 3. src/runtime/observer-scheduler.js
 // =============================================================================
 
-test('observer-scheduler: session switch freeze timer, fallback views, fastPass/scanAll defaults, error reporting, and MutationObserver branches', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0042', async () => {
+test('observer-scheduler: session switch freeze timer, fallback views, fastPass/scanAll defaults, error reporting, and MutationObserver contracts', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0042', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const timers = createFakeTimers();
   let capturedObserverCb = null;
@@ -1088,7 +1088,7 @@ test('observer-scheduler: session switch freeze timer, fallback views, fastPass/
     assert.deepEqual(getScanCounts(), beforeDisabled, 'disabled scheduler must execute zero scans');
     enabledFlag = true;
 
-    // 5) Microtask catch branch (line 296) when isEnabled throws inside microtask
+    // 5) Microtask catch branch when isEnabled throws inside microtask
     let throwInEnabled = false;
     const errScheduler = createObserverScheduler({
       targetWin: fakeWin,
@@ -1241,7 +1241,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
     const noSaveRes = await throwingBridgeRt.saveSettings({ enabled: true, provider: 'google-translate' });
     assert.equal(noSaveRes.ok, false);
     assert.equal(noSaveRes.reason, 'ERR_HOST_SAVE_UNSUPPORTED');
-    // Enable & start briefly so isHostIgnoredElement catch path (lines 367-368) is exercised
+    // Enable & start briefly so isHostIgnoredElement catch path is exercised
     throwingBridgeRt.updateSettings({ enabled: true, provider: 'google-translate' });
     throwingBridgeRt.start();
     throwingBridgeRt.scanAll();
@@ -1434,7 +1434,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
         responsePath: 'text',
       });
       assert.equal(impId, 'imp-one');
-      // Select decl-ok then remove it from customProviders -> triggers syncDesiredProviderFromExternal (line 676)
+      // Select decl-ok then remove it from customProviders -> triggers syncDesiredProviderFromExternal
       standaloneRt.updateSettings({ provider: 'decl-ok' });
       standaloneRt.updateSettings({ customProviders: [] });
       assert.equal(standaloneRt.getStatus().availableProviders.includes('decl-ok'), false);
@@ -1475,7 +1475,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
       assert.equal(standaloneRt.getStatus().showThinking, false);
       assert.equal(doc.documentElement.getAttribute('data-agy-hide-thinking'), '1');
 
-      // Trigger scanAll error path (lines 478-480), then recover scanError with clean scanAll
+      // Trigger scanAll error path, then recover scanError with clean scanAll
       scanShouldThrow = true;
       standaloneRt.scanAll();
       assert.equal(standaloneRt.getStatus().lastError, 'ERR_UNKNOWN');
@@ -1501,13 +1501,13 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
       assert.equal(savedStandalone.ok, true);
       assert.equal(savedStandalone.persisted, false);
 
-      // Trigger onTranslationError callback via always-fail provider (lines 347-348)
+      // Trigger onTranslationError callback via always-fail provider
       triggerTranslateError = true;
       standaloneRt.scanAll();
       await flushMicrotasks(8);
       assert.equal(standaloneRt.getStatus().lastError, 'ERR_UNKNOWN');
 
-      // Trigger scheduler onError callback via DOM mutation causing fastPass error (lines 504-505)
+      // Trigger scheduler onError callback via DOM mutation causing fastPass error
       fastPassShouldThrow = true;
       const mutNode = doc.createElement('div');
       mutNode.textContent = 'Trigger mutation';
@@ -1838,7 +1838,7 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
     handle.triggerChange('cloudPreset', 'anthropic');
     await flushMicrotasks(8);
     assert.match(getNode('qs-cloud-key-status').text, /세션 메모리/);
-    assert.equal(getNode('qs-cloud-key-status').variant, 'warn');
+    assert.equal(getNode('qs-cloud-key-status').variant, 'warning');
 
     persistenceMode = 'custom-unknown';
     handle.triggerChange('cloudPreset', 'openai');
@@ -1976,7 +1976,7 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
     fetchImpl = async () => ({ ok: true, status: 200, json: async () => { throw new Error('bad json'); } });
     handle.triggerAction('test-llm');
     await flushMicrotasks(6);
-    assert.equal(getNode('qs-llm-test-result').text, '연결 성공');
+    assert.match(getNode('qs-llm-test-result').text, /ERR_LLM_INVALID_RESPONSE/);
 
     fetchImpl = async () => { throw new Error('ECONNREFUSED'); };
     handle.triggerAction('test-llm');

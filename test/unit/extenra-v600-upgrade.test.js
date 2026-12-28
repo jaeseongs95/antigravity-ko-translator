@@ -69,7 +69,7 @@ const {
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V610_SHA = 'aa95decfa442183c738732fa7831775703945b02';
+const EXTENRA_V610_SHA = '3449efd94fbc5254d774ec5e8c118b2b2bc58f83';
 
 function resolveExtenraRoot() {
   const dir = path.resolve(REPO_ROOT, '..', 'extenra');
@@ -919,7 +919,7 @@ test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle 
     );
     const protoManifestPath = path.join(tmpDir, 'proto-manifest.json');
     fs.writeFileSync(protoManifestPath, '{"pluginId":"ko-thought-translator","__proto__":{"x":1}}', 'utf8');
-    assert.equal(readRegisteredManifest(protoManifestPath), null);
+    assert.throws(() => readRegisteredManifest(protoManifestPath), /ERR_MANIFEST_CORRUPT/);
 
     // 6. scripts/fs-safety.js OS-neutral system alias symlink validation (/var -> /private/var)
     const symStat = { isSymbolicLink: () => true };

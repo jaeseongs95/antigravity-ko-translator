@@ -11,10 +11,9 @@
 
 ## 절차 1: 데스크톱 네이티브 앱 (Extenra 호스트)
 
-1. 저장소 루트에서 네이티브 `src/` 다중 파일 CJS 번들의 구문과 `addon-manifest.v4.json` 머클 SHA-256 무결성을 검증합니다.
+1. 저장소 루트에서 네이티브 `src/` 다중 파일 CJS 번들의 구문과 `addon-manifest.v4.json` 머클 SHA-256 무결성을 검증합니다(런타임·빌드 의존성 0개로 별도 `npm ci` 불필요; 개발용 의존성 없이 의존성 동기화가 필요하면 `npm ci --omit=dev` 사용).
 
 ```bash
-npm ci
 npm run build
 npm run build:check
 ```

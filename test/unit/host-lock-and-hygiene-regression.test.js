@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
+const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const { Window } = require('happy-dom');
 const { findNodeById, isNodeDisabled } = require('./_declarative-ui-helper');
 
@@ -50,7 +50,7 @@ function flushMicrotasks(rounds = 8) {
   return p;
 }
 
-test('R11 I-0211: all 28 newly reported adversarial redactor variants mask secrets without overmasking', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0110', () => {
+test('all 28 newly reported adversarial redactor variants mask secrets without overmasking', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0110', () => {
   const cases = [
     ['Q5', 'https://host.example/a%252525253Fapi_key=s3cr3tQ5', 's3cr3tQ5'],
     ['EQ5', 'https://host.example/a?api_key%252525253Ds3cr3tEQ5', 's3cr3tEQ5'],
@@ -100,7 +100,7 @@ test('R11 I-0211: all 28 newly reported adversarial redactor variants mask secre
   assert.equal(redactSensitiveText('curl -b "a=1"; echo "done"'), 'curl -b "[REDACTED]"; echo "done"');
 }));
 
-test('R11 I-0223: ENDPOINT_FIXED_MESSAGES is shared single source of truth and maps every endpoint error to ERR_ENDPOINT_MALFORMED_URL', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0111', () => {
+test('ENDPOINT_FIXED_MESSAGES is shared single source of truth and maps every endpoint error to ERR_ENDPOINT_MALFORMED_URL', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0111', () => {
   for (const msg of Object.values(ENDPOINT_FIXED_MESSAGES)) {
     const sanitized = sanitizeErrorLocal(new RangeError(msg));
     assert.equal(sanitized.code, 'ERR_ENDPOINT_MALFORMED_URL', `Message failed mapping: ${msg}`);
@@ -122,7 +122,7 @@ test('R11 I-0223: ENDPOINT_FIXED_MESSAGES is shared single source of truth and m
   }
 }));
 
-test('R11 I-0212: scanForbiddenModuleImports blocks all 9 valid CJS bypass syntaxes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0112', () => {
+test('scanForbiddenModuleImports blocks all 9 valid CJS bypass syntaxes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0112', () => {
   const bypasses = [
     ['post-inc-div', "let a = 1;\nmodule.exports = a++ / 1 + (require('node:fs'), 0) / 1;\n"],
     ['post-dec-div', "let a = 1;\nmodule.exports = a-- / 1 + (require('node:fs'), 0) / 1;\n"],
@@ -134,7 +134,7 @@ test('R11 I-0212: scanForbiddenModuleImports blocks all 9 valid CJS bypass synta
     ['alias-require', "const r = require;\nmodule.exports = r('node:fs');\n"],
     ['indirect-comma-require', "module.exports = (0, require)('node:fs');\n"],
   ];
-  withTempDir('ko-r11-build-', (tmpDir) => {
+  withTempDir('ko-reg-build-', (tmpDir) => {
     const spec = { rootDir: 'src', entryFile: 'index.js', format: 'cjs' };
     for (const [label, src] of bypasses) {
       const full = path.join(tmpDir, 'src', 'index.js');
@@ -145,7 +145,7 @@ test('R11 I-0212: scanForbiddenModuleImports blocks all 9 valid CJS bypass synta
   });
 }));
 
-test('R11 I-0213: createFrozenMembershipSet resists Array.prototype.values & Function.prototype.call tampering, and exported RegExps are cloned per access', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0113', () => {
+test('createFrozenMembershipSet resists Array.prototype.values & Function.prototype.call tampering, and exported RegExps are cloned per access', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0113', () => {
   const s = createFrozenMembershipSet(['alpha', 'beta']);
   const origValues = Array.prototype.values;
   const origCall = Function.prototype.call;
@@ -182,7 +182,7 @@ test('R11 I-0213: createFrozenMembershipSet resists Array.prototype.values & Fun
   }
 }));
 
-test('R11 I-0214: ci.yml NEXUS_MIRROR_URL guard rejects raw traversal, percent-encoded traversal, and empty userinfo', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0114', () => {
+test('ci.yml NEXUS_MIRROR_URL guard rejects raw traversal, percent-encoded traversal, and empty userinfo', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0114', () => {
   const ciYml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   const match = ciYml.match(/validated="\$\(node -e '([\s\S]*?)'\)"/);
   assert.ok(match, 'NEXUS_MIRROR_URL validation script must exist in ci.yml');
@@ -214,7 +214,7 @@ test('R11 I-0214: ci.yml NEXUS_MIRROR_URL guard rejects raw traversal, percent-e
   assert.equal(okRes.status, 0, okRes.stderr);
 }));
 
-test('R11 I-0216 & I-0224: detectGmXhr survives throwing getters, disposableRegistry returns Error[], fs-safety handles null fsImpl', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0115', () => {
+test('detectGmXhr survives throwing getters, disposableRegistry returns Error[], fs-safety handles null fsImpl', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0115', () => {
   const hostileScope = {};
   Object.defineProperty(hostileScope, 'GM', {
     get() {
@@ -258,8 +258,9 @@ test('R11 I-0216 & I-0224: detectGmXhr survives throwing getters, disposableRegi
   }
 }));
 
-test('R11 I-0217: writeLockOwnerToken failure cleans up empty lock dir (kills M6) and serialized stale reclaim prevents split-brain', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0116', () => {
-  withTempDir('ko-r11-lock-', (tmpDir) => {
+test('host lock store: writeLockOwnerToken failure cleans up empty lock dir and parallel stale reclaim prevents split-brain', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0116', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-lock-race-'));
+  try {
     const lockPath = path.join(tmpDir, 'settings.lock');
     // Force writeLockOwnerToken openSync(O_CREAT|O_EXCL) to fail after mkdirSync
     const origOpenSync = fs.openSync;
@@ -297,28 +298,62 @@ test('R11 I-0217: writeLockOwnerToken failure cleans up empty lock dir (kills M6
     );
     assert.equal(recovered.enabled, true);
 
-    // Parallel stale reclaim race: 2 child processes race to reclaim the exact same stale lock
+    // True parallel stale reclaim race: 3 child processes simultaneously race to reclaim the exact same stale lock
     const oldDate = new Date(Date.now() - 60000);
     fs.mkdirSync(lockPath, { mode: 0o700 });
     fs.writeFileSync(path.join(lockPath, 'owner.token'), 'deadbeef', 'utf8');
     fs.utimesSync(lockPath, oldDate, oldDate);
 
-    const workerScript = `
-      const { acquireExclusiveLock, releaseExclusiveLock } = require(${JSON.stringify(path.join(REPO_ROOT, 'host', 'config-store.js'))});
-      const tok = acquireExclusiveLock(${JSON.stringify(lockPath)}, 2000, { maxRetries: 0 });
-      if (tok) {
-        setTimeout(() => { releaseExclusiveLock(${JSON.stringify(lockPath)}, tok); }, 120);
-        process.stdout.write('ACQUIRED:' + tok);
-      } else {
-        process.stdout.write('DENIED');
-      }
-    `;
-    const p1 = execFileSync(process.execPath, ['-e', workerScript], { encoding: 'utf8', shell: false });
-    assert.match(p1, /^ACQUIRED:/);
-  });
+    const workerFile = path.join(tmpDir, 'lock-racer.cjs');
+    fs.writeFileSync(
+      workerFile,
+      [
+        `'use strict';`,
+        `const { acquireExclusiveLock, releaseExclusiveLock } = require(${JSON.stringify(path.join(REPO_ROOT, 'host', 'config-store.js'))});`,
+        `const lockPath = process.argv[2];`,
+        `const startAt = Number(process.argv[3]);`,
+        `while (Date.now() < startAt) { /* align launch */ }`,
+        `const tok = acquireExclusiveLock(lockPath, 2000, { maxRetries: 0 });`,
+        `if (tok) {`,
+        `  process.stdout.write('ACQUIRED:' + tok);`,
+        `  setTimeout(() => { releaseExclusiveLock(lockPath, tok); }, 250);`,
+        `} else {`,
+        `  process.stdout.write('DENIED');`,
+        `}`,
+      ].join('\n'),
+      'utf8'
+    );
+
+    const runRacer = (startAt) =>
+      new Promise((resolve, reject) => {
+        const cp = spawn(process.execPath, [workerFile, lockPath, String(startAt)], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          shell: false,
+        });
+        let out = '';
+        let errOut = '';
+        cp.stdout.on('data', (d) => { out += String(d); });
+        cp.stderr.on('data', (d) => { errOut += String(d); });
+        cp.on('error', reject);
+        cp.on('close', (code) => {
+          if (code !== 0) reject(new Error(`racer exited ${code}: ${errOut}`));
+          else resolve(out.trim());
+        });
+      });
+
+    const startAt = Date.now() + 180;
+    const results = await Promise.all([runRacer(startAt), runRacer(startAt), runRacer(startAt)]);
+    const acquired = results.filter((r) => r.startsWith('ACQUIRED:'));
+    const denied = results.filter((r) => r === 'DENIED');
+    assert.equal(acquired.length, 1, `exactly 1 racer must acquire stale lock, got: ${JSON.stringify(results)}`);
+    assert.equal(denied.length, 2, `all other racers must be denied, got: ${JSON.stringify(results)}`);
+    assert.throws(() => fs.lstatSync(lockPath), { code: 'ENOENT' }, 'lock dir must be removed after winner releases');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 }));
 
-test('R11 I-0218 & I-0222: hygiene checker skips non-executable git on PATH, detects new commit/doc vectors, and docs/TEST_CASES.md passes hygiene', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0117', () => {
+test('public-text hygiene: skips non-executable git on PATH, detects commit/doc vectors, and docs/TEST_CASES.md passes hygiene', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0117', (t) => {
   const newCommitHits = scanPublicText(
     'fix: block ::ffff:127.0.0.1, 0177.0.0.1, 0x7f000001, owner.token, createFrozenMembershipSet, scanForbiddenModuleImports, \\x0a, -Uuser:pass, -b=sid=1, %2525252540',
     { kind: 'commit' }
@@ -337,8 +372,30 @@ test('R11 I-0218 & I-0222: hygiene checker skips non-executable git on PATH, det
   assert.equal(testCasesCheck.ok, true, JSON.stringify(testCasesCheck.violations));
   assert.ok(Array.isArray(collectProductionJsModuleStems()));
 
-  // Non-runnable dummy git placed ahead of real PATH must be skipped
-  withTempDir('ko-r11-fakegit-', (fakeDir) => {
+  // Non-runnable dummy git placed ahead of real PATH must be skipped (isolated temp git repo, no .git dependency on snapshot)
+  const gitProbe = spawnSync('git', ['--version'], { stdio: 'ignore', shell: false });
+  if (gitProbe.error || gitProbe.status !== 0) {
+    if (process.env.CI === 'true') {
+      assert.fail('git binary is required in CI');
+    }
+    t.skip('git binary not available in PATH');
+    return;
+  }
+  withTempDir('ko-hygiene-fakegit-', (fakeBase) => {
+    const fakeDir = path.join(fakeBase, 'bin');
+    const tempRepo = path.join(fakeBase, 'repo');
+    fs.mkdirSync(fakeDir, { recursive: true });
+    fs.mkdirSync(tempRepo, { recursive: true });
+    execFileSync('git', ['init'], { cwd: tempRepo, stdio: 'ignore', shell: false });
+    execFileSync('git', ['config', 'user.email', 'test@example.invalid'], { cwd: tempRepo, stdio: 'ignore', shell: false });
+    execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tempRepo, stdio: 'ignore', shell: false });
+    fs.writeFileSync(path.join(tempRepo, 'a.txt'), '1\n', 'utf8');
+    execFileSync('git', ['add', 'a.txt'], { cwd: tempRepo, stdio: 'ignore', shell: false });
+    execFileSync('git', ['commit', '-m', 'chore: initial commit'], { cwd: tempRepo, stdio: 'ignore', shell: false });
+    fs.writeFileSync(path.join(tempRepo, 'a.txt'), '2\n', 'utf8');
+    execFileSync('git', ['add', 'a.txt'], { cwd: tempRepo, stdio: 'ignore', shell: false });
+    execFileSync('git', ['commit', '-m', 'docs: update guide'], { cwd: tempRepo, stdio: 'ignore', shell: false });
+
     const dummy = path.join(fakeDir, 'git');
     fs.writeFileSync(dummy, 'not a binary', { mode: 0o644 });
     const origPath = process.env.PATH;
@@ -346,7 +403,7 @@ test('R11 I-0218 & I-0222: hygiene checker skips non-executable git on PATH, det
     try {
       process.env.PATH = `${fakeDir}${path.delimiter}${origPath || ''}`;
       if (origPathWin !== undefined) process.env.Path = process.env.PATH;
-      const res = runHygieneCheck({ commitRange: 'HEAD~1..HEAD', kind: 'commit' }, { repoRoot: REPO_ROOT });
+      const res = runHygieneCheck({ commitRange: 'HEAD~1..HEAD', kind: 'commit' }, { repoRoot: tempRepo });
       assert.equal(res.ok, true);
     } finally {
       process.env.PATH = origPath;
@@ -355,7 +412,7 @@ test('R11 I-0218 & I-0222: hygiene checker skips non-executable git on PATH, det
   });
 }));
 
-test('R11 I-0219/I-0220/I-0221/I-0225: Tier-2 zero-CSS declarative UI, async preset/delete/save/import races, retranslate error, close sync, and registration error recording', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0118', async () => {
+test('Tier-2 zero-CSS declarative UI: async preset/delete/save/import races, retranslate error, close sync, and registration error recording', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0118', async () => {
   assert.equal(MODAL_CSS, '', 'Tier-2 declarative UI must inject zero raw modal CSS');
 
   const win = new Window({ url: 'https://example.local/' });
@@ -498,6 +555,9 @@ test('R11 I-0219/I-0220/I-0221/I-0225: Tier-2 zero-CSS declarative UI, async pre
     await flushMicrotasks(6);
     resolveCloudTest({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'STALE_OK' } }] }) });
     await flushMicrotasks(6);
+    // Trigger a subsequent non-destructive UI update to prove sess.cloudTestText was not latently polluted
+    handle.triggerChange('cloudModelSelection', '__custom__');
+    await flushMicrotasks(4);
     assert.equal(String(findNodeById(handle.getTree(), 'qs-cloud-test-result').text || '').includes('STALE_OK'), false);
 
     // delete returning false reports failure, and A->B->A stale delete does not wipe new draft
@@ -505,7 +565,7 @@ test('R11 I-0219/I-0220/I-0221/I-0225: Tier-2 zero-CSS declarative UI, async pre
     await flushMicrotasks(6);
     handle.triggerAction('delete-cloud-key');
     await flushMicrotasks(8);
-    assert.equal(findNodeById(handle.getTree(), 'qs-cloud-test-result').tone, 'danger');
+    assert.equal(findNodeById(handle.getTree(), 'qs-cloud-test-result').variant, 'danger');
 
     let finishFirstDel;
     resolveDel = (fn) => {

@@ -19,6 +19,8 @@ const {
   findNodeById,
 } = require('./_declarative-ui-helper');
 
+const { createPortableDirLinkSync } = require('../helpers/fs-links');
+
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 const { replaceInlineBacktickCodeSpans, protectIdentifiersInThoughtText } = require('../../src/core/text-tokenizer');
@@ -81,6 +83,16 @@ test('v5.0.1: secret-redactor masks unlimited-length JWT/PEM/tokens, keeps senti
   const maskedJwt = redactSensitiveText(`token=${longJwt}`);
   assert.equal(maskedJwt.includes('A'.repeat(20)), false);
   assert.ok(maskedJwt.includes('[REDACTED]') || maskedJwt.includes('REDACTED'));
+
+  // Standalone bare JWT without key/scheme prefix (verifies JWT_LINEAR_RE directly)
+  const bareJwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123def456';
+  const bareMasked1 = redactSensitiveText(`debug log: ${bareJwt} end`);
+  assert.equal(bareMasked1, 'debug log: [REDACTED] end');
+  assert.equal(redactSensitiveText(bareMasked1), bareMasked1, 'bare JWT redaction must be idempotent');
+  const bareLongMasked = redactSensitiveText(`prefix\n${longJwt}-tail`);
+  assert.equal(bareLongMasked.includes('A'.repeat(20)), false);
+  assert.equal(bareLongMasked.includes('C'.repeat(20)), false);
+  assert.ok(bareLongMasked.includes('[REDACTED]'));
 
   const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA1234567890SECRETBODY\n-----END RSA PRIVATE KEY-----';
   const maskedPem = redactSensitiveText(`leak: ${pem}`);
@@ -250,7 +262,7 @@ test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyB
     for (const file of ['package.json', 'package-lock.json', 'addon-manifest.v4.json', 'plugin.json', 'LICENSE', 'README.md']) {
       fs.copyFileSync(path.join(REPO_ROOT, file), path.join(tmpRoot, file));
     }
-    for (const dir of ['host', 'scripts', 'skills', 'src']) {
+    for (const dir of ['host', 'scripts', 'skills', 'src', 'vendor']) {
       fs.cpSync(path.join(REPO_ROOT, dir), path.join(tmpRoot, dir), { recursive: true });
     }
     const outDir = path.join(tmpRoot, 'release');
@@ -278,12 +290,12 @@ test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyB
     assert.equal(rebuilt.ok, true);
     assert.equal(buildBundle({ checkOnly: true, repoRoot: tmpRoot }).ok, true);
 
-    // Plant nested symlink inside src/core/ — packRelease MUST reject fail-closed (kills M4b)
+    // Plant nested symlink inside src/core/ — packRelease MUST reject fail-closed
     const externalDir = path.join(tmpRoot, 'outside-secret-dir');
     fs.mkdirSync(externalDir, { recursive: true });
     fs.writeFileSync(path.join(externalDir, 'secret.js'), 'module.exports = 1;', 'utf8');
     const nestedLink = path.join(tmpRoot, 'src', 'core', 'nested-escape-link');
-    fs.symlinkSync(externalDir, nestedLink, process.platform === 'win32' ? 'junction' : 'dir');
+    createPortableDirLinkSync(externalDir, nestedLink);
 
     assert.throws(
       () => packRelease({ repoRoot: tmpRoot, outDir: path.join(tmpRoot, 'release2'), verifyBundle: false, includeUserscript: false }),
@@ -610,8 +622,8 @@ test('v5.0.2: gm-fetch sync throw & bootstrap saveSettings sanitize errors; mode
   assert.equal(customInit.headers['X-Custom-Mode'], 'fast');
 }));
 
-// 12. Hygiene checker rules (space-separated IDs, R8/R9 markers, dead code removal, parseArgs) & dead hostRedactFn removal
-test('v5.0.2: hygiene checker blocks spaced IDs and R8/R9 markers, uses parseArgs, and dead hostRedactFn is removed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0089', () => {
+// 12. Hygiene checker rules (space-separated IDs, round markers, dead code removal, parseArgs) & dead hostRedactFn removal
+test('v5.0.2: hygiene checker blocks spaced IDs and round markers, uses parseArgs, and dead hostRedactFn is removed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0089', () => {
   const vSpaced = scanPublicText('Fixed I - 0123 and D - 0042', { kind: HYGIENE_TEXT_KIND.COMMIT });
   assert.equal(vSpaced.some((v) => v.rule === 'internal-audit-id'), true);
 

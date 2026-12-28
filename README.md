@@ -39,10 +39,11 @@ flowchart LR
 
 > **v5.x / v6.0.x에서 업그레이드하는 경우**: Extenra `v6.1.0+`는 `AddonManifest.v4`·`AnalyzerPolicyV1`·Tier-2 선언형 Closed Shadow DOM UI 및 `trust-policy.json` v2(`rendererBundleSha256`)를 적용하므로, 매니페스트 등록을 갱신하고 `addon-host trust approve ko-thought-translator`로 신뢰 승인을 완료해야 합니다.
 
+> 런타임 및 빌드 의존성이 **0개**이므로 별도 `npm ci` 없이 바로 `npm run build`와 `npm run install:addon`을 실행할 수 있습니다.
+
 ```bash
 git clone https://github.com/jaeseongs95/antigravity-ko-translator.git
 cd antigravity-ko-translator
-npm ci
 npm run build
 ```
 
@@ -123,11 +124,14 @@ Antigravity 화면 하단 상태바 버튼(`번역:구글` / `번역:LLM` / `번
 
 ## 개발 및 테스트
 
+번들 무결성 검증(`npm run build` / `npm run build:check`)과 호스트 CLI(`npm run status` / `npm run install:addon`)는 외부 npm 패키지 없이 즉시 실행됩니다. 전체 자동화 테스트(`npm test`) 실행 시에는 비공개 npm 레지스트리에 배포된 테스트 어댑터 등 개발 의존성(`devDependencies`) 설치가 필요합니다.
+
 ```bash
 git clone https://github.com/jaeseongs95/antigravity-ko-translator.git
 cd antigravity-ko-translator
-npm ci
 npm run build
+# 전체 테스트 실행 시(프라이빗 npm 레지스트리 설정 필요):
+npm ci
 npm test
 ```
 

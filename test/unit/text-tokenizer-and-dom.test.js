@@ -154,7 +154,7 @@ function createMiniDom() {
   return { doc };
 }
 
-test('TextTokenizer (D-0036): multi-backtick Markdown code spans, CLI flags, file paths, and Korean particle correction', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0053', () => {
+test('TextTokenizer: multi-backtick Markdown code spans, CLI flags, file paths, and Korean particle correction', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0053', () => {
   const input = 'Inspect ``foo`bar`` in `ensure_statusbar_patch.js` with --watch-storage before continuing.';
   const { protectedText, savedTokens } = protectIdentifiersInThoughtText(input);
 
@@ -182,7 +182,7 @@ test('TextTokenizer (D-0036): multi-backtick Markdown code spans, CLI flags, fil
   assert.equal(restored2, '`LOCK_PACK`을 확인하고 `LOCK_PATH`를 점검한 뒤 `local_llm`으로 이동합니다.');
 }));
 
-test('TextTokenizer (D-0036): rejects Kana, Hanja, leaked T-tokens, or dropped C-tokens', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0054', () => {
+test('TextTokenizer: rejects Kana, Hanja, leaked T-tokens, or dropped C-tokens', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0054', () => {
   const src = 'Update ⟦C0⟧ and ⟦C1⟧ safely.';
   assert.equal(isInvalidCachedOrTranslatedText('⟦C0⟧와 ⟦C1⟧을 안전하게 업데이트합니다.', src), false);
   // Dropped ⟦C1⟧ -> invalid!
@@ -207,7 +207,7 @@ test('TextTokenizer (D-0036): rejects Kana, Hanja, leaked T-tokens, or dropped C
   ]);
 }));
 
-test('DomTokenizer (Rev6-F4 #2): nested <a href="..."><code>foo.js</code></a> tokenizes as a single outermost ⟦C0⟧', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0055', () => {
+test('DomTokenizer: nested <a href="..."><code>foo.js</code></a> tokenizes as a single outermost ⟦C0⟧', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0055', () => {
   const { doc } = createMiniDom();
   const p = doc.createElement('p');
   p.appendChild(doc.createTextNode('Open '));

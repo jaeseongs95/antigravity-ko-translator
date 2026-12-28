@@ -355,12 +355,12 @@ test('Extenra v3.5.0 storage-port: durable host storage cache sync avoids window
   const maxAllowedForCache = 65536 - SETTINGS_RESERVE_BYTES - otherKeysUsedBytes;
   assert.ok(Buffer.byteLength(persistedStr, 'utf8') <= maxAllowedForCache);
 
-  // When remaining quota after 16KB reserve is below minimum, write is safely skipped without throwing
+  // When remaining quota after 16KB reserve is below minimum, stale durable cache is evicted so memory and storage stay consistent
   otherKeysUsedBytes = 60000;
-  const beforeSkip = hostMap.get(STORAGE_KEYS.cache);
   port.setItem(STORAGE_KEYS.cache, JSON.stringify({ 'google-translate\u0000tiny': '작음' }));
   await flushMicrotasks(8);
-  assert.equal(hostMap.get(STORAGE_KEYS.cache), beforeSkip);
+  assert.equal(hostMap.has(STORAGE_KEYS.cache), false);
+  assert.equal(port.getItem(STORAGE_KEYS.cache), null);
   assert.equal(trimCacheJsonToBudget('{}', 10), null);
 
   // removeItem deletes from durable storage as well

@@ -204,6 +204,7 @@ test('packRelease normalizes CRLF text files to LF so Windows CRLF and clean LF 
       fs.mkdirSync(path.join(targetRepo, 'scripts'), { recursive: true });
       fs.mkdirSync(path.join(targetRepo, 'skills', 'ko-thought-translator'), { recursive: true });
       fs.mkdirSync(path.join(targetRepo, 'src'), { recursive: true });
+      fs.mkdirSync(path.join(targetRepo, 'vendor'), { recursive: true });
 
       for (const fileName of STATIC_ROOT_FILES) {
         const raw = fs.readFileSync(path.join(REPO_ROOT, fileName), 'utf8').replace(/\r\n/g, '\n');
@@ -212,6 +213,7 @@ test('packRelease normalizes CRLF text files to LF so Windows CRLF and clean LF 
       fs.writeFileSync(path.join(targetRepo, 'host', 'cli.js'), `'use strict';${lineEnding}module.exports = {};${lineEnding}`, 'utf8');
       fs.writeFileSync(path.join(targetRepo, 'scripts', 'build.js'), `'use strict';${lineEnding}module.exports = {};${lineEnding}`, 'utf8');
       fs.writeFileSync(path.join(targetRepo, 'src', 'index.js'), `'use strict';${lineEnding}module.exports = {};${lineEnding}`, 'utf8');
+      fs.writeFileSync(path.join(targetRepo, 'vendor', 'acorn.cjs'), `'use strict';${lineEnding}module.exports = {};${lineEnding}`, 'utf8');
       fs.writeFileSync(
         path.join(targetRepo, 'skills', 'ko-thought-translator', 'SKILL.md'),
         `# Skill${lineEnding}${lineEnding}Body line.${lineEnding}`,
@@ -235,7 +237,7 @@ test('packRelease normalizes CRLF text files to LF so Windows CRLF and clean LF 
   }
 }));
 
-test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approval warn UX, and responsive --ag-overlay-max-height CSS', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0034', async () => {
+test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approval warn UX, and zero inline MODAL_CSS', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0034', async () => {
   // 1. All Extenra v3.8.2/v3.8.3 update reason codes have dedicated Korean guidance (never raw fallback)
   const v383Codes = [
     ['ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL', /Extenra 설정/],
@@ -353,7 +355,7 @@ test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approva
     modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
     const statusNode = modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus);
-    assert.equal(statusNode.tone, 'warn');
+    assert.equal(statusNode.variant, 'warning');
     assert.match(statusNode.text, /Extenra 설정/);
     assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateApplyBtn), false);
     ui.dispose();
@@ -363,7 +365,7 @@ test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approva
 }));
 
 test(
-  'Real Extenra v3.8.3 E2E: @extenra/sdk scanUnsafeSinksAst reports 0 violations on dist/renderer.js & userscript and update-manager enforces trusted host approval',
+  'Real Extenra v3.8.3 E2E: @extenra/sdk scanUnsafeSinksAst reports 0 violations on modular src/ bundle & userscript and update-manager enforces trusted host approval',
   { skip: HAS_SIBLING_EXTENRA_V383 || process.env.CI === 'true' ? false : 'Sibling Extenra v3.8.3 repo not present locally' },
   veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0035', async () => {
     const { scanUnsafeSinksAst } = require(EXTENRA_AG_ADDON_PATH);

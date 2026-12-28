@@ -66,7 +66,7 @@ function makeLiveDirLink(targetDir, linkPath) {
   }
 }
 
-test('R10 I-0211: all 14 leaking CLI/URL/cookie redactor variants mask secrets without overmasking URLs and stay idempotent', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0101', () => {
+test('all 14 leaking CLI/URL/cookie redactor variants mask secrets without overmasking URLs and stay idempotent', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0101', () => {
   const cases = [
     ['CK-06', 'curl -b a="1"; b="s3cr3t" https://example.com', 's3cr3t'],
     ['OTH-01', 'curl -b "a=1";\nb="s3cr3t" https://example.com', 's3cr3t'],
@@ -97,8 +97,8 @@ test('R10 I-0211: all 14 leaking CLI/URL/cookie redactor variants mask secrets w
   assert.equal(redactSensitiveText('user@example.com'), 'user@example.com');
 }));
 
-test('R10 I-0212: scripts/build.js uses lexical import scanning + node --check and blocks dynamic require, template require, import(), and syntax errors', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0102', () => {
-  withTempDir('ko-r10-build-', (tmpDir) => {
+test('scripts/build.js uses lexical import scanning + node --check and blocks dynamic require, template require, import(), and syntax errors', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0102', () => {
+  withTempDir('ko-reg-build-', (tmpDir) => {
     const writeMod = (rel, content) => {
       const full = path.join(tmpDir, rel);
       fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -141,7 +141,7 @@ test('R10 I-0212: scripts/build.js uses lexical import scanning + node --check a
   });
 }));
 
-test('R10 I-0213 & I-0188: createFrozenMembershipSet and shared security lookup sets are truly immutable without [[SetData]]', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0103', () => {
+test('createFrozenMembershipSet and shared security lookup sets are truly immutable without [[SetData]]', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0103', () => {
   const custom = createFrozenMembershipSet(['__proto__', 'toString', '1', 2, NaN, '__proto__']);
   assert.equal(custom.size, 5);
   assert.equal(Object.getPrototypeOf(custom), null);
@@ -184,7 +184,7 @@ test('R10 I-0213 & I-0188: createFrozenMembershipSet and shared security lookup 
   assert.equal(FORBIDDEN_SECRET_KEY_SET.has('password'), true);
 }));
 
-test('R10 I-0214: CI workflow validates NEXUS_MIRROR_URL as https-only without traversal and cleans up .npmrc with if: always()', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0104', () => {
+test('CI workflow validates NEXUS_MIRROR_URL as https-only without traversal and cleans up .npmrc with if: always()', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0104', () => {
   const ciYml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ciYml, /u\.protocol !== "https:"/);
   assert.match(ciYml, /if:\s*always\(\)/);
@@ -192,8 +192,8 @@ test('R10 I-0214: CI workflow validates NEXUS_MIRROR_URL as https-only without t
   assert.equal(/host="\$\{host#http:\/\/\}"/.test(ciYml), false);
 }));
 
-test('R10 I-0215: real filesystem link checks reject symlinked /private ancestor and traversal', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0105', () => {
-  withTempDir('ko-r10-alias-', (tmpDir) => {
+test('real filesystem link checks reject symlinked /private ancestor and traversal', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0105', () => {
+  withTempDir('ko-reg-alias-', (tmpDir) => {
     const realPrivate = path.join(tmpDir, 'real-private');
     const realVar = path.join(realPrivate, 'var');
     fs.mkdirSync(realVar, { recursive: true });
@@ -242,7 +242,7 @@ test('R10 I-0215: real filesystem link checks reject symlinked /private ancestor
   });
 }));
 
-test('R10 I-0216: wrapStrictHostSave and bootstrap fail closed on bridge read/subscribe errors and readTranslatorSettings preserves cause', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0106', async () => {
+test('wrapStrictHostSave and bootstrap fail closed on bridge read/subscribe errors and readTranslatorSettings preserves cause', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0106', async () => {
   let saveCalls = 0;
   const adapter = createHostCapabilityAdapter({
     apiVersion: 3,
@@ -286,7 +286,7 @@ test('R10 I-0216: wrapStrictHostSave and bootstrap fail closed on bridge read/su
     win.close();
   }
 
-  withTempDir('ko-r10-cause-', (tmpDir) => {
+  withTempDir('ko-reg-cause-', (tmpDir) => {
     const cfgPath = path.join(tmpDir, 'settings.json');
     fs.writeFileSync(cfgPath, '{invalid-json', 'utf8');
     let caught = null;
@@ -301,8 +301,8 @@ test('R10 I-0216: wrapStrictHostSave and bootstrap fail closed on bridge read/su
   });
 }));
 
-test('R10 I-0217: lock owner token prevents delayed stale holder from deleting a new holder lock directory', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0107', () => {
-  withTempDir('ko-r10-lock-', (tmpDir) => {
+test('lock owner token prevents delayed stale holder from deleting a new holder lock directory', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0107', () => {
+  withTempDir('ko-reg-lock-', (tmpDir) => {
     const lockPath = path.join(tmpDir, 'settings.lock');
     const firstToken = acquireExclusiveLock(lockPath, 1000, { maxRetries: 0 });
     assert.ok(firstToken);
@@ -327,7 +327,7 @@ test('R10 I-0217: lock owner token prevents delayed stale holder from deleting a
   });
 }));
 
-test('R10 I-0218: hygiene checker detects nexus infra, bypass/TLD/CIDR phrases in commit profile, and reports ERR_GIT_BINARY_NOT_FOUND when PATH has no git', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0108', () => {
+test('hygiene checker detects nexus infra, bypass/TLD/CIDR phrases in commit profile, and reports ERR_GIT_BINARY_NOT_FOUND when PATH has no git', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0108', () => {
   const nexusHits = scanPublicText('chore: mirror deps through nexus.example.com', { kind: 'commit' });
   assert.ok(nexusHits.some((v) => v.rule === 'local-or-internal-infra'));
 
@@ -354,7 +354,7 @@ test('R10 I-0218: hygiene checker detects nexus infra, bypass/TLD/CIDR phrases i
   }
 }));
 
-test('R10 I-0220 & I-0221: non-canonical loopback rejected, manifest metadata is Korean, and Quick Settings async races, partial save, export guard, spellcheck, focus trap, and registration errors work', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0109', async () => {
+test('non-canonical loopback rejected, manifest metadata is Korean, and Quick Settings async races, partial save, export guard, and registration errors work', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0109', async () => {
   for (const nonCanonical of [
     'https://0177.0.0.1/v1',
     'https://0x7f000001/v1',

@@ -223,7 +223,7 @@ test('createAntigravityUiLocalizer skips code-viewer/diff elements and localizes
   }
 }));
 
-test('F3 (D-0016/D-0023): trigger-controller does NOT force-expand previous completed turn Thinking when latest turn is text-only', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0006', () => {
+test('trigger-controller does NOT force-expand previous completed turn Thinking when latest turn is text-only', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0006', () => {
   let prevBtnClicked = false;
   const latestUserBubble = {
     compareDocumentPosition: () => 0,
@@ -271,7 +271,7 @@ test('F3 (D-0016/D-0023): trigger-controller does NOT force-expand previous comp
   assert.equal(prevBtnClicked, false, 'Previous turn Thinking button must NOT be force-expanded');
 }));
 
-test('F3 (D-0023): within [data-turn-content="latest"], ONLY the last Thinking segment expands (earlier completed segments stay collapsed)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0007', () => {
+test('within [data-turn-content="latest"], ONLY the last Thinking segment expands (earlier completed segments stay collapsed)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0007', () => {
   const clicked = [];
   const makeBtn = (name) => ({
     name,
@@ -311,10 +311,10 @@ test('F3 (D-0023): within [data-turn-content="latest"], ONLY the last Thinking s
   });
 
   ctrl.scanTriggerButtonsSync(false);
-  assert.deepEqual(clicked, ['seg-2-active'], 'D-0023: only the active last Thinking segment may expand');
+  assert.deepEqual(clicked, ['seg-2-active'], 'only the active last Thinking segment may expand');
 }));
 
-test('F1 (D-0042): ALL Antigravity 2.0 code/diff/syntax/monospace selectors are excluded from static UI localization', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0008', () => {
+test('ALL Antigravity 2.0 code/diff/syntax/monospace selectors are excluded from static UI localization', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0008', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;

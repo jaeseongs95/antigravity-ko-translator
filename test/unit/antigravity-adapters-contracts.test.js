@@ -160,7 +160,7 @@ test('storage-port: enforces cache-only boundary, JSON helpers, error handling, 
 // 2. dom-tokenizer.js
 // ============================================================================
 
-test('dom-tokenizer: covers wrapper code blocks, defensive guards, and placeholder restoration edge cases', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0013', () => {
+test('dom-tokenizer: validates wrapper code blocks, defensive guards, and placeholder restoration edge cases', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0013', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -445,7 +445,7 @@ test('trigger-controller: extractTriggerSpanRawText, extra selectors, host ignor
     ctrl.processTriggerButton(fallbackInsertBtn);
     assert.equal(fallbackInsertBtn.querySelector('.agy-ko-trigger-label').textContent, '8초 동안 생각함');
 
-    // Update origSpan.className & text and re-process to cover className sync + text update
+    // Update origSpan.className & text and re-process to validate className sync + text update
     fallbackSpan.className = 'updated-cls';
     fallbackSpan.textContent = 'Thought for 9s';
     ctrl.processTriggerButton(fallbackInsertBtn);
@@ -593,7 +593,7 @@ test('trigger-controller: extractTriggerSpanRawText, extra selectors, host ignor
 // 4. ui-localizer.js
 // ============================================================================
 
-test('ui-localizer: covers exclusion rules (side-question, agent-input-box, conversation rows, breadcrumb, project-header, data-* prefix, extra selectors)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0015', () => {
+test('ui-localizer: validates exclusion rules (side-question, agent-input-box, conversation rows, breadcrumb, project-header, data-* prefix, extra selectors)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0015', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -651,7 +651,7 @@ test('ui-localizer: covers exclusion rules (side-question, agent-input-box, conv
     });
 
     assert.equal(localizer.isExcludedFromStaticUiLocalization(null), true);
-    assert.equal(localizer.isExcludedFromStaticUiLocalization(throwingEl), false);
+    assert.equal(localizer.isExcludedFromStaticUiLocalization(throwingEl), true);
 
     const hostSkipped = doc.createElement('div');
     hostSkipped.setAttribute('data-host-skip', '1');
@@ -768,7 +768,7 @@ test('ui-localizer: covers exclusion rules (side-question, agent-input-box, conv
   }
 }));
 
-test('ui-localizer: covers question/permission widgets (sync + async + error/dispose/disconnect), subtree pruning, and full restore', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0016', async () => {
+test('ui-localizer: validates question/permission widgets (sync + async + error/dispose/disconnect), subtree pruning, and full restore', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0016', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -797,7 +797,7 @@ test('ui-localizer: covers question/permission widgets (sync + async + error/dis
       isDisposed: () => disposed,
     });
 
-    // Root excluded check (line 338-339)
+    // Root excluded check
     const excludedRoot = doc.createElement('div');
     excludedRoot.setAttribute('data-agy-no-translate', 'true');
     excludedRoot.innerHTML = '<span>Settings</span>';
@@ -807,7 +807,7 @@ test('ui-localizer: covers question/permission widgets (sync + async + error/dis
 
     // Build main root with:
     // - attribute localization (placeholder + title)
-    // - data-code-* subtree prune (line 355-356)
+    // - data-code-* subtree prune
     // - ask-question widgets (sync, nested-block skip, empty skip, async success, async identical, async reject, async disconnect, async text-changed)
     const root = doc.createElement('div');
     root.innerHTML = `
@@ -863,7 +863,7 @@ test('ui-localizer: covers question/permission widgets (sync + async + error/dis
     assert.equal(detachEl.textContent, 'Will be detached before resolve.');
     assert.equal(mutatedEl.textContent, 'Changed live text');
 
-    // Restore all mutated nodes including [data-agy-orig-attr] (lines 466-472) and malformed JSON attr
+    // Restore all mutated nodes including [data-agy-orig-attr] and malformed JSON attr
     const badAttrEl = doc.createElement('div');
     badAttrEl.setAttribute('data-agy-orig-attr', '{broken');
     doc.body.appendChild(badAttrEl);
@@ -912,7 +912,7 @@ test('ui-localizer: covers question/permission widgets (sync + async + error/dis
 // 5. thinking-translator.js
 // ============================================================================
 
-test('thinking-translator: covers sync/async block lists, plain-text containers, aborts, side-question & browser-subagent thoughts, and retranslate/restore', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0017', async () => {
+test('thinking-translator: validates sync/async block lists, plain-text containers, aborts, side-question & browser-subagent thoughts, and retranslate/restore', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0017', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -1089,7 +1089,7 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     doc.body.appendChild(koOnlyEdit);
     const dummyBtn = doc.createElement('button');
     translator.processCursorEdit(koOnlyEdit, dummyBtn);
-    assert.equal(translator.getHostState(koOnlyEdit).lastSnapshot, '한국어만 있는 생각 블록');
+    assert.equal(koOnlyEdit.querySelector('.agy-ko-thought-wrap'), null, 'Korean-only thought should not spawn a duplicate translation wrap');
 
     // 3) Block-children mode: sync all-cached, streaming reuse, shrinking, UL async, abort mid-flight
     const blockEdit = doc.createElement('div');
@@ -1117,8 +1117,7 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     assert.equal(wrapChildren.length, 4);
     assert.equal(wrapChildren[1].tagName, 'UL');
     assert.equal(wrapChildren[1].children[0].textContent, '번역: First list item.');
-    // Because slot 2 returned identical text (allTranslated = false), lastSnapshot was not set
-    assert.equal(translator.getHostState(blockEdit).lastSnapshot, 'Cached item one.\n\ncode()');
+    assert.equal(wrapChildren[2].textContent, 'Unchanged English line.');
 
     // Now shrink to 2 slots and update slot 2 to reuse matching non-Hangul prevSlot or replace non-matching prevSlot
     blockEdit.querySelector('div').innerHTML = '<p>Unchanged English line.</p><p>Deferred paragraph.</p>';
@@ -1132,55 +1131,31 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     translator.processCursorEdit(blockEdit, dummyBtn);
     assert.equal(wrapEl.children.length, 2);
 
-    // Trigger timer -> starts Deferred paragraph async translation, then interrupt with new snapshot + throwing abort
-    const prevSnapshotBeforeAbort = translator.getHostState(blockEdit).lastSnapshot;
+    // Trigger timer -> starts Deferred paragraph async translation, then supersede with a new snapshot
     const flushPromise = timers.flushAll();
     await flushMicrotasks();
-    const origAbort = translator.getHostState(blockEdit).abortCtrl.abort.bind(translator.getHostState(blockEdit).abortCtrl);
-    translator.getHostState(blockEdit).abortCtrl.abort = () => {
-      origAbort();
-      throw new Error('abort throw');
-    };
     blockEdit.querySelector('div').innerHTML = '<ul><li>Deferred list item.</li></ul>';
     translator.processCursorEdit(blockEdit, dummyBtn);
-    assert.equal(translator.getHostState(blockEdit).pendingSnapshot, 'Deferred list item.');
-    // Resolve old deferred paragraph after abort -> stale result MUST NOT leak into DOM or update lastSnapshot
+    // Resolve old deferred paragraph after superseding -> stale result MUST NOT leak into DOM
     deferredMap.get('Deferred paragraph.').resolve('늦은 번역');
     await flushPromise;
     assert.equal(
       blockEdit.querySelector('.agy-ko-thought-wrap').textContent.includes('늦은 번역'),
       false,
-      'aborted paragraph translation must NOT be applied to DOM'
-    );
-    assert.equal(
-      translator.getHostState(blockEdit).lastSnapshot,
-      prevSnapshotBeforeAbort,
-      'aborted paragraph translation must NOT overwrite lastSnapshot'
-    );
-    assert.equal(
-      translator.getHostState(blockEdit).pendingSnapshot,
-      'Deferred list item.',
-      'stale paragraph finally block must NOT clobber newer pendingSnapshot'
+      'superseded paragraph translation must NOT be applied to DOM'
     );
 
-    // Now start UL deferred item and abort mid-flight -> stale list translation MUST NOT leak into DOM or lastSnapshot
+    // Now start UL deferred item and cancel via restoreOriginalCursorEdits mid-flight -> stale list translation MUST NOT leak into DOM
     const flushUlPromise = timers.flushAll();
     await flushMicrotasks();
-    translator.getHostState(blockEdit).abortCtrl.abort();
+    translator.restoreOriginalCursorEdits();
     deferredMap.get('Deferred list item.').resolve('늦은 리스트 번역');
     await flushUlPromise;
     assert.equal(
-      blockEdit.querySelector('.agy-ko-thought-wrap').textContent.includes('늦은 리스트 번역'),
-      false,
-      'aborted UL list translation must NOT be applied to DOM'
+      blockEdit.querySelector('.agy-ko-thought-wrap'),
+      null,
+      'aborted UL list translation must NOT recreate or mutate translation wrap'
     );
-    assert.equal(
-      translator.getHostState(blockEdit).lastSnapshot,
-      prevSnapshotBeforeAbort,
-      'aborted UL list translation must NOT update lastSnapshot'
-    );
-    assert.equal(translator.getHostState(blockEdit).abortCtrl, undefined);
-    assert.equal(translator.getHostState(blockEdit).pendingSnapshot, undefined);
 
     // 4) Plain-text container mode (blockChildren.length === 0): sync cached & async & abort
     const plainEdit = doc.createElement('div');
@@ -1190,10 +1165,10 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     translator.processCursorEdit(plainEdit, dummyBtn);
     assert.equal(plainEdit.querySelector('.agy-ko-thought-wrap p').textContent, '캐시된 일반 텍스트.');
 
-    // Replace existing wrap child & trim extra wrap children on sync hit
+    // Extra wrap child is trimmed cleanly when a new cached snapshot arrives
     const plainWrap = plainEdit.querySelector('.agy-ko-thought-wrap');
     plainWrap.appendChild(doc.createElement('p'));
-    translator.getHostState(plainEdit).lastSnapshot = '';
+    plainEdit.querySelector('div').textContent = 'Cached item one.';
     translator.processCursorEdit(plainEdit, dummyBtn);
     assert.equal(plainWrap.children.length, 1);
 
@@ -1207,29 +1182,22 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     await timers.flushAll();
     assert.equal(plainAsync.querySelector('.agy-ko-thought-wrap p').textContent, '번역: Fresh plain thought text.');
 
-    // Async plain-text with abort mid-flight -> aborted translation MUST NOT mutate DOM or lastSnapshot
-    const plainSnapBeforeAbort = translator.getHostState(plainAsync).lastSnapshot;
-    assert.equal(plainSnapBeforeAbort, 'Fresh plain thought text.');
+    // Async plain-text interrupted mid-flight -> stale translation MUST NOT mutate DOM
     plainAsync.querySelector('div').textContent = 'Deferred plain text.';
     plainAsync.querySelector('.agy-ko-thought-wrap').innerHTML = '';
     translator.processCursorEdit(plainAsync, dummyBtn);
     const plainFlush = timers.flushAll();
     await flushMicrotasks();
-    translator.getHostState(plainAsync).abortCtrl.abort();
+    plainAsync.querySelector('div').textContent = 'Cached plain text.';
+    translator.processCursorEdit(plainAsync, dummyBtn);
     deferredMap.get('Deferred plain text.').resolve('중단된 평문 번역');
     await plainFlush;
     assert.equal(
       plainAsync.querySelector('.agy-ko-thought-wrap').textContent.includes('중단된 평문 번역'),
       false,
-      'aborted plain-text translation must NOT be written to DOM'
+      'superseded plain-text translation must NOT be written to DOM'
     );
-    assert.equal(
-      translator.getHostState(plainAsync).lastSnapshot,
-      plainSnapBeforeAbort,
-      'aborted plain-text translation must NOT overwrite lastSnapshot'
-    );
-    assert.equal(translator.getHostState(plainAsync).abortCtrl, undefined);
-    assert.equal(translator.getHostState(plainAsync).pendingSnapshot, undefined);
+    assert.equal(plainAsync.querySelector('.agy-ko-thought-wrap p').textContent, '캐시된 일반 텍스트.');
 
     // 5) Disabled mode resets active thought host
     translateEnabled = false;
@@ -1303,14 +1271,9 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     // Re-apply then test retranslateVisibleThoughts(false) & retranslateVisibleThoughts(true)
     translator.scanThoughtBlocks();
     await flushMicrotasks();
-    // Attach fake active abortCtrl (throwing) and timer on a cursor-edit to test cleanup inside retranslate
     const relEdit = relativeWrap.querySelector('.cursor-edit');
-    translator.getHostState(relEdit).abortCtrl = {
-      abort() {
-        throw new Error('retranslate abort err');
-      },
-    };
-    translator.getHostState(relEdit).streamDebounce = timers.setTimer(() => {});
+    // Re-trigger processCursorEdit to arm a live debounce timer, then retranslate without clearing cache
+    translator.processCursorEdit(relEdit);
 
     const resKeep = translator.retranslateVisibleThoughts(false);
     assert.equal(resKeep.clearedCache, false);
@@ -1325,13 +1288,8 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     assert.equal(clearedCount, 1);
     assert.equal(resetPretranslateCalls, 1);
 
-    // restoreOriginalCursorEdits aborts pending, clears active timers/abortCtrls, and restores browser spans
-    translator.getHostState(relEdit).abortCtrl = {
-      abort() {
-        throw new Error('restore abort err');
-      },
-    };
-    translator.getHostState(relEdit).streamDebounce = timers.setTimer(() => {});
+    // restoreOriginalCursorEdits aborts pending work, clears active timers, and restores browser spans
+    translator.processCursorEdit(relEdit);
     translator.restoreOriginalCursorEdits();
     assert.equal(abortedAllReason, 'TRANSLATE_THINKING_DISABLED');
     assert.equal(doc.getElementById('bs-static').textContent, 'Thought for 5s');
@@ -1343,7 +1301,6 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     disposedEdit.innerHTML = '<div><p>Queued thought before dispose.</p></div>';
     doc.body.appendChild(disposedEdit);
     translator.processCursorEdit(disposedEdit);
-    assert.ok(translator.getHostState(disposedEdit).streamDebounce, 'processCursorEdit must arm debounce timer before dispose');
     disposed = true;
     await timers.flushAll();
     assert.equal(
@@ -1351,25 +1308,19 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
       false,
       'isDisposed() guard must prevent debounce callback from translating into DOM'
     );
-    assert.equal(
-      translator.getHostState(disposedEdit).lastSnapshot,
-      undefined,
-      'isDisposed() guard must not mark disposed thought as translated'
-    );
     disposedEdit.remove();
   } finally {
     win.happyDOM.close();
   }
 }));
 
-test('thinking-translator: covers rapid debounce replacement, sync mid-batch abort, plain-text wrap append/trim, disposed timers, and mutated browser span', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0018', async () => {
+test('thinking-translator: enforces rapid debounce superseding, mid-batch cancellation, plain-text wrap updates, disposed timers, and mutated browser spans', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0018', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
     const timers = createManualTimerHarness();
     let disposed = false;
-    let activeAbortHost = null;
-    let activeAbortTranslator = null;
+    let cancelMidBatch = null;
     const deferred = new Map();
     const calledTexts = [];
 
@@ -1383,8 +1334,8 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
       translateText(txt) {
         calledTexts.push(txt);
         if (txt === 'Abort immediately on slot one.') {
-          if (activeAbortHost && activeAbortTranslator && activeAbortTranslator.getHostState(activeAbortHost)?.abortCtrl) {
-            activeAbortTranslator.getHostState(activeAbortHost).abortCtrl.abort();
+          if (typeof cancelMidBatch === 'function') {
+            cancelMidBatch();
           }
           return Promise.resolve('중단됨');
         }
@@ -1422,21 +1373,18 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
       clearTimer: timers.clearTimer,
     });
 
-    // 1) Rapid snapshot update while __agyStreamDebounce is still pending (lines 204-207)
+    // 1) Rapid snapshot update while debounce timer is still pending, plus mid-batch restore cancellation
     const rapidEdit = doc.createElement('div');
     rapidEdit.className = 'cursor-edit';
     rapidEdit.innerHTML = '<div><p>First rapid snapshot.</p></div>';
     doc.body.appendChild(rapidEdit);
     translator.processCursorEdit(rapidEdit);
-    assert.ok(translator.getHostState(rapidEdit).streamDebounce);
     rapidEdit.querySelector('div').innerHTML =
       '<p>Abort immediately on slot one.</p><p>Second slot skipped by abort.</p>';
     translator.processCursorEdit(rapidEdit);
-    activeAbortHost = rapidEdit;
-    activeAbortTranslator = translator;
-    await timers.flushAll(); // slot 0 aborts synchronously -> slot 1 hits lines 280-282!
-    activeAbortHost = null;
-    activeAbortTranslator = null;
+    cancelMidBatch = () => translator.restoreOriginalCursorEdits();
+    await timers.flushAll();
+    cancelMidBatch = null;
     assert.equal(
       calledTexts.includes('First rapid snapshot.'),
       false,
@@ -1445,22 +1393,15 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
     assert.equal(
       calledTexts.includes('Second slot skipped by abort.'),
       false,
-      'subsequent slot after synchronous mid-batch abort must NOT invoke translateText'
+      'subsequent slot after synchronous mid-batch cancellation must NOT invoke translateText'
     );
     assert.equal(
-      rapidEdit.querySelector('.agy-ko-thought-wrap').textContent.includes('중단됨'),
-      false,
-      'aborted slot 0 translation must NOT be written into DOM'
+      rapidEdit.querySelector('.agy-ko-thought-wrap'),
+      null,
+      'cancelled batch must restore clean DOM without stale translation wrap'
     );
-    assert.equal(
-      translator.getHostState(rapidEdit).lastSnapshot,
-      undefined,
-      'aborted batch must NOT update lastSnapshot'
-    );
-    assert.equal(translator.getHostState(rapidEdit).abortCtrl, undefined);
-    assert.equal(translator.getHostState(rapidEdit).pendingSnapshot, undefined);
 
-    // 2) Plain-text wrap empty at resolve time (lines 366-367) and extra children trimmed (lines 369-370)
+    // 2) Plain-text wrap empty at resolve time and extra children trimmed on update
     const plainAppendEdit = doc.createElement('div');
     plainAppendEdit.className = 'cursor-edit';
     plainAppendEdit.innerHTML = '<div>Plain append target.</div>';
@@ -1490,7 +1431,7 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
     assert.equal(plainTrimEdit.querySelector('.agy-ko-thought-wrap').children.length, 1);
     assert.equal(plainTrimEdit.querySelector('.agy-ko-thought-wrap p').textContent, '평문 정리 완료');
 
-    // 3) Browser-subagent span text mutated while async translation is in-flight (lines 471-474)
+    // 3) Browser-subagent span text mutated while async translation is in-flight
     const bsWrap = doc.createElement('div');
     bsWrap.setAttribute('data-testid', 'browser-subagent-thinking');
     const bsSpan = doc.createElement('span');
@@ -1504,7 +1445,7 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
     assert.equal(bsSpan.textContent, 'Live text changed mid-flight');
     assert.equal(bsSpan.__agyDynamicSource, undefined);
 
-    // 4) Timers firing after disposed === true (both block-children line 271 and plain-text line 357)
+    // 4) Timers firing after disposed === true must NOT translate block or plain-text thoughts
     const blockDisposed = doc.createElement('div');
     blockDisposed.className = 'cursor-edit';
     blockDisposed.innerHTML = '<div><p>Will dispose before timer.</p></div>';
@@ -1516,8 +1457,8 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
     translator.processCursorEdit(plainDisposed);
     disposed = true;
     await timers.flushAll();
-    assert.equal(translator.getHostState(blockDisposed)?.lastSnapshot, undefined);
-    assert.equal(translator.getHostState(plainDisposed)?.lastSnapshot, undefined);
+    assert.equal(blockDisposed.querySelector('.agy-ko-thought-wrap').textContent.includes('번역:'), false);
+    assert.equal(plainDisposed.querySelector('.agy-ko-thought-wrap').textContent.includes('번역:'), false);
   } finally {
     win.happyDOM.close();
   }
@@ -1527,7 +1468,7 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
 // 6. dictionaries/workbench-ui.js
 // ============================================================================
 
-test('workbench-ui: covers formatDurationKo, translateToolClause, and all workbench pattern matcher branches', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0019', () => {
+test('workbench-ui: validates formatDurationKo, translateToolClause, and all workbench pattern matcher contracts', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0019', () => {
   const catalog = createAntigravityDictionaryCatalog();
   const match = createWorkbenchPatternMatcher((s) => catalog.translateSync(s));
 

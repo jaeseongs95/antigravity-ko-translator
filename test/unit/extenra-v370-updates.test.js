@@ -310,7 +310,7 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
     modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
     assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateApplyBtn), false);
-    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'warn');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).variant, 'warning');
     assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /신뢰 승인 후 적용됩니다/);
 
     // Live onStatusChange event pushes new update & host restart banner
@@ -336,7 +336,7 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
     applyRes = { ok: true, supported: true, applied: true, version: '3.6.0', requiresTrustApproval: false };
     modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'ok');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).variant, 'success');
     assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /v3\.6\.0 업데이트 적용 완료/);
 
     // Apply returning ERR_ALREADY_UP_TO_DATE and error
@@ -344,14 +344,14 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
     applyRes = { ok: false, supported: true, applied: false, reason: 'ERR_ALREADY_UP_TO_DATE' };
     modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'ok');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).variant, 'success');
     assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateApplyBtn), false);
 
     updateListener({ kind: 'updates-checked', plugin: { currentVersion: '3.6.0', latestVersion: '3.6.1', updateAvailable: true } });
     applyRes = { ok: false, supported: true, applied: false, reason: 'ERR_ASSET_CHECKSUM_MISMATCH' };
     modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'danger');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).variant, 'danger');
     assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /SHA-256/);
 
     // Closing modal unsubscribes onStatusChange cleanly
@@ -398,11 +398,11 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
     const errModal = errDeclUi.getLatestModal();
     errModal.triggerAction(QUICK_SETTINGS_ACTION_IDS.checkUpdate);
     await flushMicrotasks();
-    assert.equal(errModal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'danger');
+    assert.equal(errModal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).variant, 'danger');
     assert.match(errModal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /ERR_UPDATE_CHECK_FAILED/);
     errModal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(errModal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'danger');
+    assert.equal(errModal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).variant, 'danger');
     assert.match(errModal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /ERR_PLUGIN_UPDATE_FAILED/);
     errUi.dispose();
 

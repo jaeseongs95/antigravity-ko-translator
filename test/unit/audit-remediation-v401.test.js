@@ -70,7 +70,7 @@ function copyDirSync(srcDir, dstDir) {
 }
 
 // ============================================================================
-// 1. Quoted bracket & triple percent-encoded secret URL params (I-0153, I-0164)
+// 1. Quoted bracket & triple percent-encoded secret URL params
 // ============================================================================
 test('v4.0.1: quoted bracket and triple percent-encoded secret URL params are rejected across all 7 settings validators (0-write) and redacted', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0071', async () => {
   const SEC = 'PLAIN_SEC_99999';
@@ -342,7 +342,7 @@ test('v4.1.0: lightweight redactor masks standard JSON/URL/header secrets in O(N
 }));
 
 // ============================================================================
-// 5. Strict SemVer 2.0.0 Node version guard parity (I-0160)
+// 5. Strict SemVer 2.0.0 Node version guard parity
 // ============================================================================
 test('v4.0.1: host/node-version-guard rejects <24.0.0 prereleases & malformed SemVer and matches addon-registry compareSemver', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0073', () => {
   // Prereleases strictly below 24.0.0 must fail closed
@@ -390,7 +390,7 @@ test('v4.0.1: host/node-version-guard rejects <24.0.0 prereleases & malformed Se
 }));
 
 // ============================================================================
-// 6. All 6 CLI/script entrypoints fail fast BEFORE require() or disk I/O (I-0161)
+// 6. All 6 CLI/script entrypoints fail fast BEFORE require() or disk I/O
 // ============================================================================
 test('v4.0.1: all 6 CLI/script entrypoints fail fast with ERR_UNSUPPORTED_NODE_VERSION before third-party require() or disk I/O even without node_modules', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0074', () => {
   const tmpCopy = makeTempDir('ko-v401-nomod-');
@@ -471,7 +471,7 @@ test('v4.0.1: all 6 CLI/script entrypoints fail fast with ERR_UNSUPPORTED_NODE_V
 }));
 
 // ============================================================================
-// 7. ES2020 fallback when Array.prototype.toSorted is absent (I-0163)
+// 7. ES2020 fallback when Array.prototype.toSorted is absent
 // ============================================================================
 test('v4.0.1: translation-service hydrateCache restores durable cache on ES2020 runtimes lacking Array.prototype.toSorted (source + dist/renderer.js VM)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0075', async () => {
   // (a) Source unit verification with temporary removal of Array.prototype.toSorted
@@ -555,7 +555,7 @@ test('v4.0.1: translation-service hydrateCache restores durable cache on ES2020 
 }));
 
 // ============================================================================
-// 8. Standalone & bridge bootstrap saveSettings allowRemoteHttps boolean guard (I-0167)
+// 8. Standalone & bridge bootstrap saveSettings allowRemoteHttps boolean guard
 // ============================================================================
 test('v4.0.1: bootstrap saveSettings rejects non-boolean allowRemoteHttps with INVALID_ALLOW_REMOTE_HTTPS in both standalone and bridge modes (0-write)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0076', async () => {
   const win = new Window({ url: 'https://antigravity.local/' });

@@ -288,7 +288,7 @@ test('addon-registry enforces v4 bundle confinement, rejects v3 schema, mainHook
   }
 }));
 
-test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.json, addon-manifest.v4.json, runtime, host-capability-adapter, CLI, and modular bundle match', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0003', () => {
+test('Version metadata parity: package.json, package-lock.json, plugin.json, addon-manifest.v4.json, runtime, host-capability-adapter, CLI, and modular bundle match', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0003', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   const pkgLock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8'));
   const pluginJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));

@@ -10,11 +10,12 @@ const path = require('node:path');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 const FORBIDDEN_DISCLOSURE_PATTERNS = [
-  /\bI-00\d{2}\b/,
-  /\bD-00\d{2}\b/,
-  /\bT-00\d{2}\b/,
-  /\bSEC-0\d\b/,
-  /\bW6-0\d\b/,
+  /\bI-\d{4}\b/,
+  /\bD-\d{4}\b/,
+  /\bT-\d{4}\b/,
+  /\bVER-\d{4}\b/,
+  /\bSEC-\d+\b/,
+  /\bW\d+-\d+\b/,
   /\bWave\s+\d+\b/i,
   /\bRev\d+-F\d+\b/i,
   /\bTC-SEC-\d+\b/i,

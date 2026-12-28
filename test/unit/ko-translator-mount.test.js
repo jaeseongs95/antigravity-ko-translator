@@ -37,7 +37,7 @@ function createHappyDomEnv() {
     cleanup() {
       try {
         win.happyDOM.close();
-      } catch (_err) {}
+      } catch (err) { if (!err || err.code !== 'ENOENT') throw err; }
     },
   };
 }
@@ -132,13 +132,13 @@ test('F3: start() with enabled:false activates observer & listeners cleanly when
   }
 }));
 
-test('F4 (D-0042): real built dist/renderer.js bundle localizes UI while strictly excluding diff/code-viewer lines in happy-dom VM', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0081', () => {
+test('modular src/ bundle localizes UI while strictly excluding diff/code-viewer lines in happy-dom VM', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0081', () => {
   const { win, doc, cleanup } = createHappyDomEnv();
   const uiBtn = doc.createElement('button');
   uiBtn.textContent = 'Settings';
   doc.body.appendChild(uiBtn);
 
-  // D-0042: diff line with code token "Change" MUST NOT be localized into "변경"
+  // diff line with code token "Change" MUST NOT be localized into "변경"
   const diffLine = doc.createElement('div');
   diffLine.setAttribute('data-diff-line', '1');
   const codeSpan = doc.createElement('span');
@@ -157,7 +157,7 @@ test('F4 (D-0042): real built dist/renderer.js bundle localizes UI while strictl
     assert.equal(st.started, true);
     assert.equal(st.lastError, null);
     assert.equal(uiBtn.textContent, '설정');
-    assert.equal(codeSpan.textContent, 'Change', 'D-0042: code/diff lines must never be translated');
+    assert.equal(codeSpan.textContent, 'Change', 'code/diff lines must never be translated');
   } finally {
     if (win.__agyKoTranslator) win.__agyKoTranslator.dispose();
     bundleHandle.cleanup();
@@ -265,7 +265,7 @@ test('Vendor Independence: createTranslatorRuntime runs cleanly with a custom no
   }
 }));
 
-test('R6 F1+F2+F3+F4: colon providerId, corrupted settings fail-closed, imperative custom provider fingerprint, and 120s timeoutMs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0083', () => {
+test('colon providerId, corrupted settings fail-closed, imperative custom provider fingerprint, and 120s timeoutMs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0083', () => {
   const { win, doc, cleanup } = createHappyDomEnv();
   const { normalizeProviderId } = require('../../host/config-store');
   const { validateCustomProviderSpec } = require('../../src/adapters/translators/custom-provider');
@@ -329,7 +329,7 @@ test('R6 F1+F2+F3+F4: colon providerId, corrupted settings fail-closed, imperati
   }
 }));
 
-test('R7 F1+F3+F5+NB1+NB5: config-store strict validation, legacy file-lock defense, cache-variant invalidation, and React in-place __agyOrigValue', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0084', async () => {
+test('config-store strict validation, legacy file-lock defense, cache-variant invalidation, and React in-place __agyOrigValue', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0084', async () => {
   const os = require('node:os');
   const {
     normalizeProviderId,
@@ -371,7 +371,7 @@ test('R7 F1+F3+F5+NB1+NB5: config-store strict validation, legacy file-lock defe
     /Forbidden secret query parameter/
   );
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-lock-r7-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-lock-reg-'));
   try {
     const lockPath = path.join(tmpDir, 'settings.lock');
     fs.writeFileSync(lockPath, '{"pid":99999}', 'utf8');
@@ -445,7 +445,7 @@ test('R7 F1+F3+F5+NB1+NB5: config-store strict validation, legacy file-lock defe
   }
 }));
 
-test('R8 F1+F3: Thinking <pre><code> blocks never leak to translator & preserve DOM; config-store preserves enabled and rejects secret queries / >16 providers', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0085', async () => {
+test('Thinking <pre><code> blocks never leak to translator & preserve DOM; config-store preserves enabled and rejects secret queries / >16 providers', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0085', async () => {
   const os = require('node:os');
   const { win, doc, cleanup } = createHappyDomEnv();
   const { readTranslatorSettings, saveTranslatorSettings, sanitizeLlmConfig } = require('../../host/config-store');
@@ -501,7 +501,7 @@ test('R8 F1+F3: Thinking <pre><code> blocks never leak to translator & preserve 
     () => sanitizeLlmConfig({ baseUrl: 'http://127.0.0.1:11434/?api_key=leak' }, undefined, { strict: true }),
     /FORBIDDEN_SECRET_QUERY_IN_LLM_BASE_URL/
   );
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-cfg-r8-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-cfg-reg-'));
   try {
     const sp = path.join(tmpDir, 'ko_translator_settings.json');
     const lp = path.join(tmpDir, 'ko_translator_settings.lock');

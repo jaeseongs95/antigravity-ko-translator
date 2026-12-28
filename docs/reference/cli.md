@@ -113,7 +113,7 @@ Extenra `v6.1.0+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아
 | `ERR_RELEASE_PLUGIN_ID_MISMATCH` | `1` | 매니페스트 `pluginId`가 `ko-thought-translator`가 아님 |
 | `ERR_RELEASE_MANIFEST_INVALID` | `1` | 매니페스트 계약 검증 실패 |
 | `ERR_LEGACY_RENDERER_BUNDLE_FORBIDDEN` | `1` | 구형 단일 번들 파일이 잔존함 |
-| `ERR_RELEASE_MISSING_DIR` / `ERR_RELEASE_NON_DIRECTORY` | `1` | 필수 패키징 디렉터리(`host`, `scripts`, `skills`, `src`) 누락 또는 비디렉터리 |
+| `ERR_RELEASE_MISSING_DIR` / `ERR_RELEASE_NON_DIRECTORY` | `1` | 필수 패키징 디렉터리(`host`, `scripts`, `skills`, `src`, `vendor`) 누락 또는 비디렉터리 |
 | `ERR_RELEASE_SYMLINK_FORBIDDEN` | `1` | 패키징 대상 파일 또는 디렉터리에 심볼릭 링크·정션 포함 |
 | `ERR_RELEASE_HARDLINK_FORBIDDEN` | `1` | 패키징 대상 파일에 다중 하드링크(`nlink > 1`) 포함 |
 | `ERR_RELEASE_PATH_COLLISION` | `1` | 아카이브 엔트리 간 대소문자 무시 중복 또는 파일·디렉터리 접두사 경로 충돌 감지 |
@@ -145,4 +145,4 @@ Extenra `v6.1.0+` 신뢰 자동 업데이트 검증용 결정적 POSIX USTAR 아
 | `ERR_INCOMPLETE_PUSH_SHA_PAIR` | `1` | `--before-sha`와 `--after-sha` 중 하나만 단독 지정됨 |
 | `ERR_INVALID_GIT_RANGE` | `1` | `--commit-range` 인자가 허용된 Git 참조 범위 형식을 위반함 |
 | `ERR_INVALID_COMMIT_SHA` | `1` | `--before-sha` 또는 `--after-sha`가 유효한 40자리 16진수 SHA가 아님 |
-| `ERR_GIT_BINARY_NOT_FOUND` | `1` | 고정된 시스템 경로에서 `git` 실행 파일을 찾지 못함 |
+| `ERR_GIT_BINARY_NOT_FOUND` | `1` | `PATH` 환경변수에서 실행 가능한 `git` 바이너리를 찾지 못함 |

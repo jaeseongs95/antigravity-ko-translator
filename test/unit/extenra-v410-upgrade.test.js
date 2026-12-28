@@ -3,7 +3,7 @@
 /**
  * Extenra v4.1.0 Alignment, Structured Diagnostics (`ctx.security.sanitizeError`),
  * Zero-Raw-Echo Allowlist, `settingsBridge.rejectSecrets: true`, Endpoint Hardening,
- * and Release Packager Hardlink/Collision Regression Suite (Wave 2B — v4.1.0).
+ * and Release Packager Hardlink/Collision Regression Suite.
  */
 
 const test = require('node:test');
@@ -787,7 +787,7 @@ test('TC-V410-06: pack-release rejects hardlinks (nlink > 1) and case-insensitiv
   try {
     const fakeRepo = path.join(tmpBase, 'repo');
     const outDir = path.join(tmpBase, 'out');
-    for (const d of ['host', 'scripts', 'skills', 'src']) {
+    for (const d of ['host', 'scripts', 'skills', 'src', 'vendor']) {
       fs.mkdirSync(path.join(fakeRepo, d), { recursive: true });
     }
     for (const f of ['LICENSE', 'README.md', 'addon-manifest.v4.json', 'package-lock.json', 'package.json', 'plugin.json']) {

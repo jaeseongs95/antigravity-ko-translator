@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { createPortableDirLinkSync } = require('../helpers/fs-links');
 
 const { packRelease, buildDeterministicTarGz } = require('../../scripts/pack-release');
 const {
@@ -26,14 +27,14 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 
 function makeLiveJunctionOrDirSymlink(targetDir, linkPath) {
-  fs.symlinkSync(targetDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+  createPortableDirLinkSync(targetDir, linkPath);
   assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true);
 }
 
 function makeDanglingJunctionOrDirSymlink(linkPath, tmpDir) {
   const missingTarget = path.join(tmpDir, `dangling-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   fs.mkdirSync(missingTarget, { recursive: true });
-  fs.symlinkSync(missingTarget, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+  createPortableDirLinkSync(missingTarget, linkPath);
   fs.rmdirSync(missingTarget);
   assert.equal(fs.existsSync(linkPath), false, 'fixture must be dangling so existsSync returns false');
   assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true);

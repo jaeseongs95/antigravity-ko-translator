@@ -324,7 +324,7 @@ test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secret
 
     assert.equal(secretsMap.get(getCloudSecretKeyForPreset('anthropic')), 'sk-ant-secret-value-12345');
     assert.equal(overlayCtrl.getState().cloudApiKeyDraft, '', 'Password input must clear immediately after saving secret');
-    assert.equal(findNodeById(overlayCtrl.getTree(), 'qs-cloud-test-result').tone, 'ok');
+    assert.equal(findNodeById(overlayCtrl.getTree(), 'qs-cloud-test-result').variant, 'success');
     assert.equal(netCalls.length, 1);
     assert.equal(netCalls[0].url, 'https://api.anthropic.com/v1/messages');
     assert.deepEqual(JSON.parse(JSON.stringify(netCalls[0].init.secretHeaders)), {
@@ -345,7 +345,7 @@ test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secret
     // Reopen modal & delete secret key
     assert.equal(inst.openQuickSettings(), true);
     await new Promise((r) => setTimeout(r, 15));
-    assert.equal(findNodeById(overlayCtrl.getTree(), 'qs-cloud-key-status').variant, 'ok');
+    assert.equal(findNodeById(overlayCtrl.getTree(), 'qs-cloud-key-status').variant, 'success');
     overlayCtrl.triggerAction('delete-cloud-key');
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(secretsMap.has(getCloudSecretKeyForPreset('anthropic')), false);
@@ -532,7 +532,7 @@ test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini
     ['gpt-6.2-sol', 'gpt-6-luna', 'gpt-5.5']
   );
 
-  // 2. Anthropic: queries lifecycle[]=active (I-0047) and excludes deprecated/retired/legacy entries client-side too
+  // 2. Anthropic: queries lifecycle[]=active and excludes deprecated/retired/legacy entries client-side too
   const anthRes = await fetchCloudApiModels({
     config: { preset: 'anthropic', baseUrl: 'https://api.anthropic.com', model: '' },
     fetchFn: async (url, init) => {

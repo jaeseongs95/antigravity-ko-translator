@@ -2,7 +2,7 @@
 
 /**
  * Comprehensive regression, boundary, adversarial, and tarball-CLI smoke tests
- * for v3.10.8 remediation (I-0113, I-0119, I-0120, I-0129..I-0132, I-0142..I-0152).
+ * for v3.10.8 remediation.
  */
 
 const test = require('node:test');
@@ -173,7 +173,7 @@ function extractUstarTarGz(tarGzPath, destDir) {
 }
 
 /* ============================================================================
- * 1. Quote-phase integrity & nested JSON / trailing Bearer/KV (I-0130, I-0142)
+ * 1. Quote-phase integrity & nested JSON / trailing Bearer/KV
  * ============================================================================ */
 
 test('v3.10.8 / v4.1.0: lightweight redactor masks standard JSON/KV/headers and sanitizeErrorLocal guarantees Zero-Raw-Echo on adversarial quote-desync payloads', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0059', () => {
@@ -300,7 +300,7 @@ test('v3.10.8 / v4.1.0: sanitizeErrorLocal blocks multi-backslash escaped JSON e
 }));
 
 /* ============================================================================
- * 5. RFC 3986 URL userinfo credential redaction (I-0120, I-0132, I-0146)
+ * 5. RFC 3986 URL userinfo credential redaction
  * ============================================================================ */
 
 test('v3.10.8 / v4.1.0: redactSensitiveText masks RFC 3986 URL userinfo without false-positiving emails or path @', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0063', () => {
@@ -510,7 +510,7 @@ test('v3.10.8: secret-redactor maintains linear O(N) performance on 256KB advers
 }));
 
 /* ============================================================================
- * 7. Release tarball includes src/ and extracted CLI runs cleanly (I-0148)
+ * 7. Release tarball includes src/ and extracted CLI runs cleanly
  * ============================================================================ */
 
 test('v3.10.8: packed release tarball includes src/ and extracted host/cli.js + ensure_ko_thought_patch.js run without MODULE_NOT_FOUND', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0066', () => {
@@ -583,7 +583,7 @@ test('v3.10.8: packed release tarball includes src/ and extracted host/cli.js + 
 }));
 
 /* ============================================================================
- * 8. Non-object customProviders[].headers Fail-Closed (I-0149)
+ * 8. Non-object customProviders[].headers Fail-Closed
  * ============================================================================ */
 
 test('v3.10.8: non-object customProviders[].headers is rejected fail-closed (0-write) across all validators', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0067', async () => {
@@ -665,7 +665,7 @@ test('v3.10.8: non-object customProviders[].headers is rejected fail-closed (0-w
 }));
 
 /* ============================================================================
- * 9. bootstrap.js saveSettings & sanitizeBodyTemplate Fail-Closed (I-0150)
+ * 9. bootstrap.js saveSettings & sanitizeBodyTemplate Fail-Closed
  * ============================================================================ */
 
 test('v3.10.8: bootstrap saveSettings rejects top-level secrets & proto keys (0-write) and sanitizeBodyTemplate rejects proto keys', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0068', async () => {
@@ -745,7 +745,7 @@ test('v3.10.8: bootstrap saveSettings rejects top-level secrets & proto keys (0-
 }));
 
 /* ============================================================================
- * 10. Release-note hygiene rules (I-0151) & configuration.md parity (I-0152)
+ * 10. Release-note hygiene rules & configuration.md parity
  * ============================================================================ */
 
 test('v3.10.8: check-public-text-hygiene release-note profile detects SonarQube and raw CRITICAL/HIGH severity', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0069', () => {

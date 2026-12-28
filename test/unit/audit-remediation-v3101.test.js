@@ -24,7 +24,7 @@ const { assertSafeLocalPath } = require('../../scripts/fs-safety');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const SOURCE_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 
-test('I-0072: REDACT_SECRET_RE masks base64/JWT/+/:=/= Bearer and x-api-key tokens completely including UI error paths', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0001', async () => {
+test('REDACT_SECRET_RE masks base64/JWT/+/:=/= Bearer and x-api-key tokens completely including UI error paths', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0001', async () => {
   const bearerBase64 = 'eyJhbGciOiJIUzI1NiJ9.abc+def/ghi==';
   const apiKeySpecial = 'live:key+part/12345=';
   const googKeySpecial = 'AIzaSyAbc+def/123456==';
@@ -72,7 +72,7 @@ test('I-0072: REDACT_SECRET_RE masks base64/JWT/+/:=/= Bearer and x-api-key toke
   );
 }));
 
-test('I-0073: buildUserscriptArgs rejects malicious --connect hosts and --update-base-url inputs fail-closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0002', () => {
+test('buildUserscriptArgs rejects malicious --connect hosts and --update-base-url inputs fail-closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0002', () => {
   const baseManifest = loadSourceAddonManifest(SOURCE_MANIFEST_PATH);
   const outDir = path.join(os.tmpdir(), 'ko-userscript-args-check');
 
@@ -139,7 +139,7 @@ test('I-0073: buildUserscriptArgs rejects malicious --connect hosts and --update
   assert.equal(withoutUpdate.args.includes('--update-base-url'), false);
 }));
 
-test('I-0074: assertSafeRelativeEntryPath and assertSafeLocalPath reject NTFS ADS, trailing dot/space, and control chars', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0003', () => {
+test('assertSafeRelativeEntryPath and assertSafeLocalPath reject NTFS ADS, trailing dot/space, and control chars', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0003', () => {
   const unsafeEntries = [
     'host/cli.js:zone.identifier',
     'scripts/foo:bar',
@@ -176,7 +176,7 @@ test('I-0074: assertSafeRelativeEntryPath and assertSafeLocalPath reject NTFS AD
   assert.throws(() => assertSafeLocalPath(path.join(os.tmpdir(), 'bad\ndir'), { label: 'outDir' }), /ERR_RELEASE_UNSAFE_PATH/);
 }));
 
-test('I-0075: CloudApiAdapter and LocalLlmAdapter single translate() reject dropped placeholder tokens and prevent caching', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0004', async () => {
+test('CloudApiAdapter and LocalLlmAdapter single translate() reject dropped placeholder tokens and prevent caching', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0004', async () => {
   // 1. CloudApiAdapter: drops token on both initial and retry -> returns ''
   let cloudCalls = 0;
   const cloudDropAll = createCloudApiAdapter({
@@ -307,7 +307,7 @@ test('I-0075: CloudApiAdapter and LocalLlmAdapter single translate() reject drop
   }
 }));
 
-test('I-0076: Quick Settings handleSave acquires saving lock synchronously before awaited secretsFacade.set()', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0005', async () => {
+test('Quick Settings handleSave acquires saving lock synchronously before awaited secretsFacade.set()', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0005', async () => {
   const win = new Window({ url: 'https://antigravity.local/' });
   const doc = win.document;
 
@@ -401,7 +401,7 @@ test('I-0076: Quick Settings handleSave acquires saving lock synchronously befor
   }
 }));
 
-test('I-0077: TranslationService batch partial fallback enforces global maxConcurrency without deadlock', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0006', async () => {
+test('TranslationService batch partial fallback enforces global maxConcurrency without deadlock', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0006', async () => {
   // 1. Multi-batch fallback concurrency bound: maxConcurrency = 2 across 3 batches (9 items, 6 fallbacks)
   let inFlight = 0;
   let peakInFlight = 0;
@@ -501,7 +501,7 @@ test('I-0077: TranslationService batch partial fallback enforces global maxConcu
   }
 }));
 
-test('I-0078: createHostCapabilityAdapter delegates isElementInsideIgnored on Pure V3 and rejects legacy V2 handles fail-closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0007', () => {
+test('createHostCapabilityAdapter delegates isElementInsideIgnored on Pure V3 and rejects legacy V2 handles fail-closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0007', () => {
   const calls = [];
   const pureV3Ctx = {
     apiVersion: 3,
@@ -532,7 +532,7 @@ test('I-0078: createHostCapabilityAdapter delegates isElementInsideIgnored on Pu
   );
 }));
 
-test('I-0079: isSafeUpdateAssetName rejects Windows trailing dot and trailing space asset names', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0008', () => {
+test('isSafeUpdateAssetName rejects Windows trailing dot and trailing space asset names', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0008', () => {
   const baseManifest = loadSourceAddonManifest(SOURCE_MANIFEST_PATH);
   const pluginsRoot = path.join(os.tmpdir(), 'ko-asset-name-test');
 

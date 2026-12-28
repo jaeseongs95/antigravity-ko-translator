@@ -52,7 +52,7 @@ const { mountIfBrowser } = require('../../src/index');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
-test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official hostnames and resets URL on preset switch', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0121', async () => {
+test('binds 1st-party Cloud API presets & secret keys to official hostnames and resets URL on preset switch', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0121', async () => {
   // 1. Preset-to-hostname binding in validateCloudApiConfig
   assert.throws(
     () => validateCloudApiConfig({ preset: 'openai', baseUrl: 'https://api.deepseek.com/v1' }),
@@ -307,7 +307,7 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
   }
 }));
 
-test('SEC-02 (MEDIUM): restoreAllMutatedNodes ignores untrusted DOM data-agy-orig-attr JSON and restores only WeakMap-owned whitelisted attributes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0122', () => {
+test('restoreAllMutatedNodes ignores untrusted DOM data-agy-orig-attr JSON and restores only WeakMap-owned whitelisted attributes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0122', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   try {
@@ -362,7 +362,7 @@ test('SEC-02 (MEDIUM): restoreAllMutatedNodes ignores untrusted DOM data-agy-ori
   }
 }));
 
-test('SEC-03 (MEDIUM): host-managed mode fails closed without fallbackFetch bypass and custom-provider blocks Content-Type override', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0123', async () => {
+test('host-managed mode fails closed without fallbackFetch bypass and custom-provider blocks Content-Type override', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0123', async () => {
   let fallbackCalls = 0;
   const fallbackFetch = async () => {
     fallbackCalls += 1;
@@ -449,7 +449,7 @@ test('SEC-03 (MEDIUM): host-managed mode fails closed without fallbackFetch bypa
   assert.equal(seenHeaders['X-Custom'], 'ok');
 }));
 
-test('SEC-04 (MEDIUM): gm-fetch forwards redirect:"error" and rejects 3xx or redirected finalUrl responses', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0124', async () => {
+test('gm-fetch forwards redirect:"error" and rejects 3xx or redirected finalUrl responses', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0124', async () => {
   const seenDetails = [];
   const redirect302Fetch = createUserscriptFetch({
     gmXhr(details) {
@@ -502,8 +502,8 @@ test('SEC-04 (MEDIUM): gm-fetch forwards redirect:"error" and rejects 3xx or red
   assert.deepEqual(await okRes.json(), { ok: true });
 }));
 
-test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow permissions/SHAs, and RFC 8215 NAT64 / localhost.localdomain blocking', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0125', () => {
-  // SEC-05: cloud-api cannot be shadowed by custom provider
+test('reserved cloud-api ID, pinned CI workflow permissions/SHAs, and RFC 8215 NAT64 / localhost.localdomain blocking', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0125', () => {
+  // cloud-api cannot be shadowed by custom provider
   assert.throws(
     () =>
       validateCustomProviderSpec({
@@ -515,7 +515,7 @@ test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow pe
     /conflicts with built-in provider/
   );
 
-  // SEC-06: .github/workflows/ci.yml declares permissions: contents: read and pins all actions + extenra to 40-char SHAs
+  // .github/workflows/ci.yml declares permissions: contents: read and pins all actions + extenra to 40-char SHAs
   const ciYaml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ciYaml, /^permissions:\r?\n\s+contents:\s*read$/m);
   const usesLines = ciYaml.match(/^\s*-?\s*uses:\s*.+$/gm) || [];
@@ -525,7 +525,7 @@ test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow pe
   }
   assert.match(ciYaml, /repository:\s*jaeseongs95\/extenra\r?\n\s+ref:\s*[0-9a-f]{40}\b/);
 
-  // SEC-07: RFC 8215 local-use NAT64 64:ff9b:1::/48 and localhost.localdomain blocked
+  // RFC 8215 local-use NAT64 64:ff9b:1::/48 and localhost.localdomain blocked
   assert.equal(isForbiddenIp('[64:ff9b:1::8.8.8.8]'), true);
   assert.equal(isForbiddenIp('[64:ff9b:1::10.0.0.1]'), true);
   assert.equal(isForbiddenIp('[64:ff9b:1:cafe::1]'), true);
@@ -543,7 +543,7 @@ test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow pe
   }
 }));
 
-test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases from shadowing or deleting built-in providers across validator, config-store, and bootstrap runtime', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0126', async () => {
+test('blocks all 11 built-in provider aliases from shadowing or deleting built-in providers across validator, config-store, and bootstrap runtime', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0126', async () => {
   const allReservedIds = [
     ...BUILTIN_PROVIDER_IDS,
     ...Object.keys(PROVIDER_ALIAS_MAP),
@@ -561,7 +561,7 @@ test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases 
     responsePath: 'result',
   };
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-w6-01-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-alias-reg-'));
   const layout = {
     SETTINGS_PATH: path.join(tmpDir, 'ko_translator_settings.json'),
     SETTINGS_LOCK_PATH: path.join(tmpDir, 'ko_translator_settings.json.lock'),
@@ -731,7 +731,7 @@ test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases 
   }
 }));
 
-test('W6-02 (LOW): Desktop or non-remote-web surface with hasLocalLoopback:false fails closed on port 11434 without fallbackFetch bypass', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0127', async () => {
+test('Desktop or non-remote-web surface with hasLocalLoopback:false fails closed on port 11434 without fallbackFetch bypass', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0127', async () => {
   let fallbackCalls = 0;
   let netCalls = 0;
   const fallbackFetch = async () => {
@@ -777,7 +777,7 @@ test('W6-02 (LOW): Desktop or non-remote-web surface with hasLocalLoopback:false
   assert.equal(fallbackCalls, 1);
 }));
 
-test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.storage pre-validates customProviders before persisting', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0128', async () => {
+test('malformed secretHeaders descriptors fail closed and v3Ctx.storage pre-validates customProviders before persisting', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0128', async () => {
   let netCalls = 0;
   let fallbackCalls = 0;
   const v3Ctx = {
@@ -947,7 +947,7 @@ test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.sto
   assert.deepEqual(adapted.getSettings().data.customProviders, []);
 }));
 
-test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototype rejection and single-pass immutable snapshot against getter TOCTOU (source + built modular bundle)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0129', async () => {
+test('raw secretHeaders key CRLF/whitespace/prototype rejection and single-pass immutable snapshot against getter TOCTOU (source + built modular bundle)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0129', async () => {
   const { loadModularBundleTemp } = require('../helpers/run-modular-bundle');
   const capturedCalls = [];
   const v3Ctx = {
@@ -1065,7 +1065,7 @@ test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototy
   }
 }));
 
-test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrite/removal and Quick Settings excludes built-in aliases from custom engines', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0130', async () => {
+test('providerRegistry.protectProvider blocks overwrite/removal and Quick Settings excludes built-in aliases from custom engines', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0130', async () => {
   const { createProviderRegistry } = require('../../src/core/provider-registry');
   const { PROVIDER_ALIAS_MAP } = require('../../src/adapters/translators/provider-constants');
   const { createQuickSettingsUi } = require('../../src/adapters/antigravity/quick-settings-ui');

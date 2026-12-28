@@ -11,10 +11,11 @@
 
 ## 1단계: 저장소 복제 및 모듈 번들 무결성 동기화
 
+런타임 및 빌드 의존성이 없으므로 별도 패키지 설치(`npm ci`) 없이 바로 실행합니다.
+
 ```bash
 git clone https://github.com/jaeseongs95/antigravity-ko-translator.git
 cd antigravity-ko-translator
-npm ci
 npm run build
 ```
 
@@ -26,7 +27,7 @@ macOS 또는 Linux:
 
 ```bash
 mkdir -p ~/.gemini/config/plugins/ko-thought-translator
-cp -R addon-manifest.v4.json plugin.json package.json package-lock.json host src scripts skills ~/.gemini/config/plugins/ko-thought-translator/
+cp -R addon-manifest.v4.json plugin.json package.json package-lock.json host src scripts skills vendor ~/.gemini/config/plugins/ko-thought-translator/
 ```
 
 Windows PowerShell:
@@ -34,7 +35,7 @@ Windows PowerShell:
 ```powershell
 $dest = Join-Path $env:USERPROFILE '.gemini\config\plugins\ko-thought-translator'
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Copy-Item -Recurse -Force addon-manifest.v4.json, plugin.json, package.json, package-lock.json, host, src, scripts, skills $dest
+Copy-Item -Recurse -Force addon-manifest.v4.json, plugin.json, package.json, package-lock.json, host, src, scripts, skills, vendor $dest
 ```
 
 ## 3단계: 매니페스트 등록 및 머클 SHA-256 신뢰 승인

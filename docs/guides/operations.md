@@ -18,15 +18,16 @@
 3. Extenra 설정 화면에서 새 `src/` 모듈 번들 머클 SHA-256(`rendererBundleSha256`) 신뢰 승인을 확인해 활성화합니다.
 
 ### 방법 B: 소스에서 수동 업그레이드
-1. 대상 릴리즈 태그 또는 커밋을 체크아웃하고 네이티브 모듈 번들 무결성을 검증합니다.
+1. 대상 릴리즈 태그 또는 커밋을 체크아웃하고 네이티브 모듈 번들 무결성을 검증합니다(런타임·빌드 의존성 0개).
 
 ```bash
 git fetch --tags
 git checkout vX.Y.Z
-npm ci
 npm run build
-npm test
+npm run build:check
 ```
+
+*(선택 사항: 전체 자동화 테스트 `npm test`를 실행하려면 프라이빗 npm 레지스트리 설정 후 `npm ci`로 개발 의존성을 설치합니다.)*
 
 2. 심볼릭 링크 없이 갱신된 실제 파일을 `~/.gemini/config/plugins/ko-thought-translator/`에 미러링합니다([설치 가이드](installation.md) 참고).
 3. Extenra에서 `AddonManifest.v4` 재등록 및 새 머클 SHA-256 신뢰 승인을 실행합니다.

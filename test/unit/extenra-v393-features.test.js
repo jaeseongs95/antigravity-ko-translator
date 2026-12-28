@@ -982,7 +982,7 @@ test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementS
 
     // Remote Bridge bar starts disconnected with connect button
     assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.bridgeSection), true);
-    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.bridgeStatus).variant, 'warn');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.bridgeStatus).variant, 'warning');
     assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.bridgeConnectBtn), true);
 
     // Click connect -> opens host bridge dialog
@@ -998,7 +998,7 @@ test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementS
     // Live bridge connected event updates bar and hides connect button
     bridgeState = { available: true, connected: true, baseUrl: 'http://127.0.0.1:4243' };
     for (const cb of Array.from(bridgeListeners)) cb(bridgeState);
-    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.bridgeStatus).variant, 'ok');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.bridgeStatus).variant, 'success');
     assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.bridgeConnectBtn), false);
 
     // Release notes button opens HTTPS releaseUrl via ctx.env.openExternal

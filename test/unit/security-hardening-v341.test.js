@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { loadModularBundleTemp } = require('../helpers/run-modular-bundle');
+const { createPortableDirLinkSync } = require('../helpers/fs-links');
 
 const { createHostAwareFetch } = require('../../src/adapters/antigravity/host-capability-adapter');
 const { acquireExclusiveLock, releaseExclusiveLock } = require('../../host/config-store');
@@ -18,14 +19,14 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 function makeDanglingJunctionOrSymlink(linkPath, tmpDir) {
   const targetDir = path.join(tmpDir, `dangling-target-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   fs.mkdirSync(targetDir, { recursive: true });
-  fs.symlinkSync(targetDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+  createPortableDirLinkSync(targetDir, linkPath);
   fs.rmdirSync(targetDir);
   assert.equal(fs.existsSync(linkPath), false, 'fixture must be dangling so existsSync returns false');
   assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true, 'fixture must be recognized as symlink/junction by lstatSync');
 }
 
 function makeLiveJunctionOrSymlink(targetDir, linkPath) {
-  fs.symlinkSync(targetDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+  createPortableDirLinkSync(targetDir, linkPath);
   assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true);
 }
 

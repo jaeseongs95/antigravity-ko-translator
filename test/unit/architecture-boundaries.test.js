@@ -123,7 +123,7 @@ test('DIP boundary: src/runtime/ and host/addon-registry.js contain zero hardcod
   }
 }));
 
-test('Quality gate invariant (I-0050): sonar-project.properties has zero exclusion/inclusion/ignore directives and all JS files (src, host, scripts, test) have zero lint suppressions', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0009', () => {
+test('Quality gate invariant: sonar-project.properties has zero exclusion/inclusion/ignore directives and all JS files (src, host, scripts, test) have zero lint suppressions', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0009', () => {
   const sonarProps = fs.readFileSync(path.join(REPO_ROOT, 'sonar-project.properties'), 'utf8');
   for (const rawLine of sonarProps.split(/\r?\n/)) {
     const line = rawLine.trim();

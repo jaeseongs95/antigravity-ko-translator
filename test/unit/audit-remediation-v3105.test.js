@@ -26,6 +26,7 @@ const {
 } = require('../../host/config-store');
 const { runCli } = require('../../host/cli');
 
+const { createPortableDirLinkSync } = require('../helpers/fs-links');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 const NINE_FORBIDDEN_SECRET_KEYS = [
@@ -448,13 +449,13 @@ test('host/config-store and host/cli eliminate existsSync and reject NTFS juncti
   fs.writeFileSync(outsideSettings, JSON.stringify({ schemaVersion: 1, enabled: false, provider: 'local-llm' }), 'utf8');
   fs.writeFileSync(outsideConfig, JSON.stringify({ plugins: { 'ko-thought-translator': { enabled: true } } }), 'utf8');
 
-  // Create live NTFS junction on Windows (works unprivileged without EPERM) or dir symlink on POSIX
-  fs.symlinkSync(outsideDir, junctionDir, process.platform === 'win32' ? 'junction' : 'dir');
+  // Create live directory link (symlink or NTFS junction via OS-neutral capability detection)
+  createPortableDirLinkSync(outsideDir, junctionDir);
 
-  // Create dangling NTFS junction / symlink at SETTINGS_PATH (existsSync === false, lstatSync.isSymbolicLink() === true)
+  // Create dangling directory link at SETTINGS_PATH (existsSync === false, lstatSync.isSymbolicLink() === true)
   const missingTarget = path.join(tmpBase, 'dangling-target');
   fs.mkdirSync(missingTarget, { recursive: true });
-  fs.symlinkSync(missingTarget, danglingLink, process.platform === 'win32' ? 'junction' : 'dir');
+  createPortableDirLinkSync(missingTarget, danglingLink);
   fs.rmdirSync(missingTarget);
   assert.equal(fs.existsSync(danglingLink), false, 'fixture must be dangling so existsSync returns false');
   assert.equal(fs.lstatSync(danglingLink).isSymbolicLink(), true, 'fixture must be detected via lstatSync');
@@ -557,12 +558,8 @@ test('host/config-store and host/cli eliminate existsSync and reject NTFS juncti
       /ERR_SETTINGS_UNSAFE_PATH/
     );
   } finally {
-    try {
-      fs.unlinkSync(danglingLink);
-    } catch (_err) {}
-    try {
-      fs.unlinkSync(junctionDir);
-    } catch (_err) {}
+    fs.rmSync(danglingLink, { force: true });
+    fs.rmSync(junctionDir, { force: true });
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
 }));
@@ -609,7 +606,10 @@ function collectAllSettingsValidationErrorCodesFromSource() {
   const bridgeStart = adapterSrc.indexOf('function createV3StorageSettingsBridge');
   const bridgeEnd = adapterSrc.indexOf('\nfunction ', bridgeStart + 10);
   const adapterBridgeSlice = adapterSrc.slice(bridgeStart, bridgeEnd);
-  for (const c of collectErrorCodesFromSourceText(`${adapterValSlice}\n${adapterBridgeSlice}`)) {
+  const strictSaveStart = adapterSrc.indexOf('function wrapStrictHostSave');
+  const strictSaveEnd = adapterSrc.indexOf('const nativeSettingsBridge =', strictSaveStart);
+  const adapterStrictSaveSlice = strictSaveStart >= 0 && strictSaveEnd > strictSaveStart ? adapterSrc.slice(strictSaveStart, strictSaveEnd) : '';
+  for (const c of collectErrorCodesFromSourceText(`${adapterValSlice}\n${adapterBridgeSlice}\n${adapterStrictSaveSlice}`)) {
     if (c === 'ERR_STORAGE_CONFLICT') continue;
     codes.add(c);
   }

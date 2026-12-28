@@ -219,7 +219,7 @@ test('host/paths: resolveHostPaths handles env fallbacks and optional profile fi
 // 2. host/addon-registry.js
 // ============================================================================
 
-test('host/addon-registry: parseSemver and compareSemver cover prerelease and invalid cases', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0004', () => {
+test('host/addon-registry: parseSemver and compareSemver validate prerelease and invalid cases', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0004', () => {
   assert.equal(parseSemver(null), null);
   assert.equal(parseSemver(123), null);
   assert.equal(parseSemver('invalid'), null);
@@ -528,11 +528,11 @@ test('host/addon-registry: manifest IO, loader version detection, register & unr
     // readRegisteredManifest & loadSourceAddonManifest malformed / array / missing
     const badJsonPath = path.join(tmpDir, 'bad.json');
     fs.writeFileSync(badJsonPath, '{ not valid json', 'utf8');
-    assert.equal(readRegisteredManifest(badJsonPath), null);
+    assert.throws(() => readRegisteredManifest(badJsonPath), /ERR_MANIFEST_CORRUPT/);
 
     const arrayJsonPath = path.join(tmpDir, 'arr.json');
     fs.writeFileSync(arrayJsonPath, '[1, 2, 3]', 'utf8');
-    assert.equal(readRegisteredManifest(arrayJsonPath), null);
+    assert.throws(() => readRegisteredManifest(arrayJsonPath), /ERR_MANIFEST_CORRUPT/);
 
     assert.throws(() => loadSourceAddonManifest(path.join(tmpDir, 'missing.json')), /SOURCE_MANIFEST_UNREADABLE:/);
 
@@ -680,7 +680,7 @@ test('host/config-store: lock edge cases, Atomics.wait fallback, and writeFileAt
   });
 }));
 
-test('host/config-store: normalizeProviderId, sanitizeLlmConfig, and sanitizeCloudApiConfig branches', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0009', () => {
+test('host/config-store: normalizeProviderId, sanitizeLlmConfig, and sanitizeCloudApiConfig contracts', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0009', () => {
   assert.equal(normalizeProviderId(undefined), 'google-translate');
   assert.equal(normalizeProviderId(null), 'google-translate');
   assert.equal(normalizeProviderId(''), 'google-translate');
@@ -833,7 +833,7 @@ test('host/config-store: isPluginEnabled, readTranslatorSettings, saveTranslator
 // 4. host/cli.js
 // ============================================================================
 
-test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v4 schema, compatible host, and invalid args', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0011', async () => {
+test('host/cli: buildStatusReport and runCli validate status, corrupted settings, v4 schema, compatible host, and invalid args', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0011', async () => {
   await withTempDirAsync('ko-cov-cli-', async (tmpDir) => {
     const layout = createTempHostLayout(tmpDir);
 
@@ -902,7 +902,7 @@ test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v
 // 5. scripts/build-userscript.js
 // ============================================================================
 
-test('scripts/build-userscript: resolveExtenraBinPath, buildUserscriptArgs, and verifyUserscriptMetadata branches', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0012', () => {
+test('scripts/build-userscript: resolveExtenraBinPath, buildUserscriptArgs, and verifyUserscriptMetadata contracts', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0012', () => {
   // Custom bin path
   const customPath = resolveExtenraBinPath('./custom/addon-host.js');
   assert.equal(customPath, path.resolve('./custom/addon-host.js'));
@@ -1158,7 +1158,7 @@ test('scripts/build-userscript: buildUserscript errors and CLI entrypoint succes
 // 6. scripts/build.js
 // ============================================================================
 
-test('scripts/build: snapshotModularBundle, buildBundle check/write branches, legacy dist rejection, and CLI entrypoint', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0014', () => {
+test('scripts/build: snapshotModularBundle, buildBundle check/write contracts, legacy dist rejection, and CLI entrypoint', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0014', () => {
   // 1. Legacy dist/renderer.js present -> throws ERR_LEGACY_RENDERER_BUNDLE_FORBIDDEN
   withTempDir('ko-cov-build-legacy-', (tmpRepo) => {
     fs.mkdirSync(path.join(tmpRepo, 'dist'), { recursive: true });

@@ -33,6 +33,7 @@ const {
   createHostCapabilityAdapter,
 } = require('../../src/index');
 const { MODAL_CSS } = require('../../src/adapters/antigravity/quick-settings-ui');
+const { QUICK_SETTINGS_NODE_IDS } = require('../../src/adapters/antigravity/quick-settings-schema');
 const { loadSourceAddonManifest, validateAddonManifestContract } = require('../../host/addon-registry');
 const {
   hasControlChar,
@@ -51,7 +52,7 @@ const { createDeclarativeOverlayController, findNodeById, walkUiNodes } = requir
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V610_SHA = 'aa95decfa442183c738732fa7831775703945b02';
+const EXTENRA_V610_SHA = '3449efd94fbc5254d774ec5e8c118b2b2bc58f83';
 const EXTENRA_V610_HOST_LIB_SHA256 = '5ae561fcc73a8e09ac5b8e0307d59f648c54e0865bd7c4740b04bd549d3d7a44';
 
 function resolveExtenraRoot() {
@@ -294,16 +295,27 @@ test(
         assert.equal(ov.element ?? null, null, `${surface}: Closed Shadow DOM overlay must not expose element`);
         assert.equal(ov.bodyEl ?? null, null, `${surface}: Closed Shadow DOM overlay must not expose bodyEl`);
 
-        // Switch to cloud-api and type a secret into password field -> verify TestHarnessV1 masks state snapshot
-        host.triggerOverlayNode(ovId, { nodeId: 'qs-provider' }, { type: 'change', value: 'cloud-api' });
-        await new Promise((r) => setTimeout(r, 10));
-        host.triggerOverlayNode(
+        // Switch to cloud-api via real segmented engine node and type a secret into password field
+        const switchRes = host.triggerOverlayNode(
           ovId,
-          { nodeId: 'qs-cloud-api-key' },
+          { nodeId: QUICK_SETTINGS_NODE_IDS.engineSegmented, optionValue: 'cloud-api' },
+          { type: 'click' }
+        );
+        assert.equal(switchRes.ok, true, `${surface}: engine switch failed: ${JSON.stringify(switchRes)}`);
+        await new Promise((r) => setTimeout(r, 15));
+        const afterSwitchSnap = host.getOverlayState(ovId);
+        assert.equal(afterSwitchSnap.provider, 'cloud-api', `${surface}: provider must switch to cloud-api`);
+
+        const inputRes = host.triggerOverlayNode(
+          ovId,
+          { nodeId: QUICK_SETTINGS_NODE_IDS.cloudApiKey },
           { type: 'input', value: 'sk-test-v610-masked-secret-9999' }
         );
+        assert.equal(inputRes.ok, true, `${surface}: cloudApiKey input failed: ${JSON.stringify(inputRes)}`);
         const snap = host.getOverlayState(ovId);
         assert.ok(snap && typeof snap === 'object', `${surface}: expected TestHarnessV1 overlay state snapshot`);
+        assert.equal(snap.provider, 'cloud-api');
+        assert.equal(snap.cloudApiKeyDraft, null, `${surface}: TestHarnessV1 must mask password field as null`);
         assert.equal(
           JSON.stringify(snap).includes('sk-test-v610-masked-secret-9999'),
           false,
