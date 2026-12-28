@@ -1,6 +1,13 @@
 'use strict';
 
-const { BUILTIN_PROVIDER_ID, CLOUD_API_PROTOCOL, CLOUD_API_PRESET, LLM_MESSAGE_ROLE, createFrozenMembershipSet } = require('../../core/enums');
+const {
+  BUILTIN_PROVIDER_ID,
+  CLOUD_API_PROTOCOL,
+  CLOUD_API_PRESET,
+  CLOUD_FALLBACK_FLAG,
+  LLM_MESSAGE_ROLE,
+  createFrozenMembershipSet,
+} = require('../../core/enums');
 
 /**
  * External Cloud LLM Translation Adapter (OpenAI · Anthropic Claude · Google Gemini · OpenAI-Compatible)
@@ -93,25 +100,26 @@ function requestBodyIncludesTemperature(bodyStr) {
 function detectUnsupportedRequestParam(status, detail, bodyStr) {
   if (Number(status) !== 400 || typeof bodyStr !== 'string') return null;
   if (isTemperatureUnsupportedError(status, detail) && requestBodyIncludesTemperature(bodyStr)) {
-    return 'omitTemperature';
+    return CLOUD_FALLBACK_FLAG.OMIT_TEMPERATURE;
   }
   const text = String(detail || '');
   if (
     REASONING_PARAM_UNSUPPORTED_RE.test(text) &&
     (/"reasoning_effort"\s*:/.test(bodyStr) || /"thinkingConfig"\s*:/.test(bodyStr))
   ) {
-    return 'omitReasoning';
+    return CLOUD_FALLBACK_FLAG.OMIT_REASONING;
   }
   if (
     JSON_MODE_UNSUPPORTED_RE.test(text) &&
     (/"response_format"\s*:/.test(bodyStr) || /"responseMimeType"\s*:/.test(bodyStr))
   ) {
-    return 'omitJsonMode';
+    return CLOUD_FALLBACK_FLAG.OMIT_JSON_MODE;
   }
   return null;
 }
 
 const BEARER_HEADER_PREFIX = 'Bearer ';
+const ANTHROPIC_API_VERSION = '2023-06-01';
 
 const CLOUD_API_PRESETS = Object.freeze({
   [CLOUD_API_PRESET.OPENAI]: Object.freeze({
@@ -246,8 +254,13 @@ function validateCloudApiConfig(rawCfg = {}, { requireModel = false } = {}) {
     throw new Error('ERR_CLOUD_API_HTTPS_REQUIRED');
   }
   const hostname = parsed.hostname.toLowerCase();
-  if (Array.isArray(preset.allowedHosts) && !preset.allowedHosts.includes(hostname)) {
-    throw new Error('ERR_CLOUD_API_PRESET_HOST_MISMATCH');
+  if (Array.isArray(preset.allowedHosts)) {
+    if (!preset.allowedHosts.includes(hostname)) {
+      throw new Error('ERR_CLOUD_API_PRESET_HOST_MISMATCH');
+    }
+    if (parsed.port !== '' && parsed.port !== '443') {
+      throw new Error('ERR_NET_NON_STANDARD_HTTPS_PORT_FORBIDDEN');
+    }
   }
 
   const rawModel = typeof src.model === 'string' ? src.model.trim() : '';
@@ -334,7 +347,7 @@ function buildCloudApiRequest(
 
   let bodyObj;
   if (validated.protocol === CLOUD_API_PROTOCOL.ANTHROPIC) {
-    headers['anthropic-version'] = '2023-06-01';
+    headers['anthropic-version'] = ANTHROPIC_API_VERSION;
     // Anthropic frontier Claude models (Opus 4.7+, Sonnet 5+, Haiku 5+) reject `temperature` with HTTP 400,
     // and `temperature` is optional on all legacy Claude models as well.
     bodyObj = {
@@ -552,7 +565,8 @@ async function readCloudErrorResponse(res) {
   let rawText = '';
   try {
     rawText = String((await res.text()) || '').trim();
-  } catch {
+  } catch (_err) {
+    // Error response body stream could not be read; fall back to HTTP status classification.
     return { rawBodyForParamProbe: '', providerCode: '' };
   }
   if (!rawText) return { rawBodyForParamProbe: '', providerCode: '' };
@@ -560,7 +574,8 @@ async function readCloudErrorResponse(res) {
   let providerCode;
   try {
     providerCode = extractAllowlistedProviderCodeFromJson(JSON.parse(bounded));
-  } catch {
+  } catch (_err) {
+    // Non-JSON error body is expected from proxies/CDNs; rely on HTTP status code instead.
     providerCode = '';
   }
   return { rawBodyForParamProbe: bounded, providerCode };
@@ -800,7 +815,7 @@ function buildCloudModelsRequestHeaders(validated) {
   const headers = Object.create(null);
   headers.Accept = 'application/json';
   if (validated.protocol === CLOUD_API_PROTOCOL.ANTHROPIC) {
-    headers['anthropic-version'] = '2023-06-01';
+    headers['anthropic-version'] = ANTHROPIC_API_VERSION;
   }
   const secretSpec = Object.create(null);
   secretSpec.secretKey = validated.secretKey;
@@ -823,15 +838,17 @@ async function fetchCloudApiModels({ config, fetchFn, signal = undefined } = {})
   }
   const url = buildCloudModelsUrl(validated);
   const { headers, secretHeaders } = buildCloudModelsRequestHeaders(validated);
+  const effectiveTimeoutMs = Math.min(validated.timeoutMs, 15000);
+  const linked = createLinkedAbort(signal, effectiveTimeoutMs);
   try {
     const res = await fetchFn(url, {
       method: 'GET',
       headers,
       secretHeaders,
-      timeoutMs: Math.min(validated.timeoutMs, 15000),
+      timeoutMs: effectiveTimeoutMs,
       credentials: 'omit',
       redirect: 'error',
-      signal,
+      signal: linked.signal,
     });
     if (!res || !res.ok) {
       return buildCloudModelsHttpErrorResult(res);
@@ -851,7 +868,15 @@ async function fetchCloudApiModels({ config, fetchFn, signal = undefined } = {})
     }
     return { ok: true, status: okStatus, code: null, providerCode: '', models, reason: null };
   } catch (err) {
+    if (linked.isTimedOut()) {
+      const timeoutErr = new Error('The operation timed out.', { cause: err });
+      timeoutErr.name = 'TimeoutError';
+      timeoutErr.code = 'ERR_NET_TIMEOUT';
+      return buildCloudModelsExceptionResult(timeoutErr);
+    }
     return buildCloudModelsExceptionResult(err);
+  } finally {
+    linked.cleanup();
   }
 }
 
@@ -892,11 +917,11 @@ function buildCloudFetchFailureOutcome(res, providerCode) {
 
 function hasFallbackFlag(flags, flagName) {
   switch (flagName) {
-    case 'omitTemperature':
+    case CLOUD_FALLBACK_FLAG.OMIT_TEMPERATURE:
       return flags.omitTemperature;
-    case 'omitReasoning':
+    case CLOUD_FALLBACK_FLAG.OMIT_REASONING:
       return flags.omitReasoning;
-    case 'omitJsonMode':
+    case CLOUD_FALLBACK_FLAG.OMIT_JSON_MODE:
       return flags.omitJsonMode;
     default:
       return true;
@@ -905,11 +930,11 @@ function hasFallbackFlag(flags, flagName) {
 
 function withFallbackFlag(flags, flagName) {
   switch (flagName) {
-    case 'omitTemperature':
+    case CLOUD_FALLBACK_FLAG.OMIT_TEMPERATURE:
       return { ...flags, omitTemperature: true };
-    case 'omitReasoning':
+    case CLOUD_FALLBACK_FLAG.OMIT_REASONING:
       return { ...flags, omitReasoning: true };
-    case 'omitJsonMode':
+    case CLOUD_FALLBACK_FLAG.OMIT_JSON_MODE:
       return { ...flags, omitJsonMode: true };
     default:
       return flags;
@@ -969,14 +994,16 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined } =
     };
   }
   const probeMaxTokens = needsThinkingTokenHeadroom(validated) ? 512 : 64;
+  const effectiveTimeoutMs = Math.min(validated.timeoutMs, 15000);
+  const linked = createLinkedAbort(signal, effectiveTimeoutMs);
   try {
     const outcome = await executeCloudFetchWithFallback({
       validated,
       userPrompt: 'Translate to Korean:\nReady.',
       fetchFn,
       maxTokens: probeMaxTokens,
-      timeoutMs: Math.min(validated.timeoutMs, 15000),
-      signal,
+      timeoutMs: effectiveTimeoutMs,
+      signal: linked.signal,
     });
     if (!outcome.ok) {
       const validStatus = outcome.hasRes && outcome.status >= 100 && outcome.status <= 599 ? outcome.status : null;
@@ -1004,15 +1031,23 @@ async function probeCloudApiConnection({ config, fetchFn, signal = undefined } =
     }
     return { ok: true, status: outcome.status, code: null, providerCode: '', sample: text.slice(0, 60), reason: null };
   } catch (err) {
-    const sanitized = sanitizeErrorLocal(err, { fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED' });
+    const effectiveErr = linked.isTimedOut()
+      ? Object.assign(new Error('The operation timed out.', { cause: err }), {
+          name: 'TimeoutError',
+          code: 'ERR_NET_TIMEOUT',
+        })
+      : err;
+    const sanitized = sanitizeErrorLocal(effectiveErr, { fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED' });
     return {
       ok: false,
       status: 0,
       code: sanitized.code,
       providerCode: '',
       sample: '',
-      reason: formatCloudApiError(err),
+      reason: formatCloudApiError(effectiveErr),
     };
+  } finally {
+    linked.cleanup();
   }
 }
 
@@ -1091,13 +1126,26 @@ function createCloudApiAdapter({
       const data = await outcome.res.json();
       return extractCloudApiResponseText(validated.protocol, data);
     } catch (err) {
-      if (err && (err.name === 'AbortError' || err.__isFormattedCloudApiError === true)) throw err;
+      if (err && (err.name === 'AbortError' || err.name === 'TimeoutError' || err.__isFormattedCloudApiError === true)) {
+        throw err;
+      }
+      if (linked.isTimedOut()) {
+        const timeoutErr = new Error('The operation timed out.', { cause: err });
+        timeoutErr.name = 'TimeoutError';
+        timeoutErr.code = 'ERR_NET_TIMEOUT';
+        throw timeoutErr;
+      }
       if (linked.signal.aborted || (signal && signal.aborted)) {
-        const abortErr = new Error('The operation was aborted.');
+        const abortErr = new Error('The operation was aborted.', { cause: err });
         abortErr.name = 'AbortError';
+        abortErr.code = 'ERR_NET_ABORTED';
         throw abortErr;
       }
-      throw new Error(formatCloudApiError(err));
+      const sanitized = sanitizeErrorLocal(err, { fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED' });
+      const wrapped = new Error(formatCloudApiError(err), { cause: err });
+      wrapped.code = sanitized.code;
+      wrapped.__isFormattedCloudApiError = true;
+      throw wrapped;
     } finally {
       linked.cleanup();
     }
@@ -1109,7 +1157,8 @@ function createCloudApiAdapter({
       try {
         const cfg = validateCloudApiConfig(cloudApiConfigPort.getCloudApiConfig());
         return cfg.model ? `외부 API (${cfg.label} · ${cfg.model})` : `외부 API (${cfg.label})`;
-      } catch {
+      } catch (_err) {
+        // Fallback static label when config port is temporarily unreadable or invalid.
         return '외부 API (OpenAI · Claude · Gemini)';
       }
     },
@@ -1140,8 +1189,10 @@ function createCloudApiAdapter({
         },
         buildPrimaryPrompt: ({ normalizedInput, tokenHint }) =>
           `Translate to Korean (한글만 사용, 모든 토큰 유지)${tokenHint}:\n${normalizedInput}`,
-        buildRetryPrompt: ({ normalizedInput, allPlaceholders }) =>
-          `Translate strictly to Korean (한글만 사용; 일본어·한자 절대 금지; ${allPlaceholders.join(', ')} 토큰 전부 포함):\n${normalizedInput}`,
+        buildRetryPrompt: ({ normalizedInput, allPlaceholders }) => {
+          const tokenClause = allPlaceholders.length > 0 ? `; ${allPlaceholders.join(', ')} 토큰 전부 포함` : '';
+          return `Translate strictly to Korean (한글만 사용; 일본어·한자 절대 금지${tokenClause}):\n${normalizedInput}`;
+        },
       });
     },
     async translateBatch(texts, ctx = {}) {

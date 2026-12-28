@@ -129,7 +129,10 @@ function createAntigravityTriggerController({
     if (typeof isHostIgnoredElement === 'function') {
       try {
         if (isHostIgnoredElement(el)) return true;
-      } catch {}
+      } catch {
+        // Fail-closed: if the host ignore guard throws, skip mutating this trigger.
+        return true;
+      }
     }
     if (typeof el.closest !== 'function') return false;
     return Boolean(el.closest(noTranslateSelector));
@@ -255,14 +258,17 @@ function createAntigravityTriggerController({
   function attachListeners() {
     if (!doc || clickListenerAttached || typeof doc.addEventListener !== 'function') return;
     if (typeof addManagedListener === 'function') {
+      let managedUnsub = null;
       try {
-        const unsub = addManagedListener(doc, 'click', onTriggerClickCapture, true);
-        if (typeof unsub === 'function') {
-          detachClickListener = unsub;
-          clickListenerAttached = true;
-          return;
-        }
-      } catch {}
+        managedUnsub = addManagedListener(doc, 'click', onTriggerClickCapture, true);
+      } catch {
+        managedUnsub = null;
+      }
+      if (typeof managedUnsub === 'function') {
+        detachClickListener = managedUnsub;
+        clickListenerAttached = true;
+        return;
+      }
     }
     doc.addEventListener('click', onTriggerClickCapture, true);
     detachClickListener = () => {
@@ -281,7 +287,12 @@ function createAntigravityTriggerController({
     if (typeof cleanup === 'function') {
       try {
         cleanup();
-      } catch {}
+      } catch {
+        // Fallback: remove direct listener if managed teardown threw on a torn-down document.
+        if (doc && typeof doc.removeEventListener === 'function') {
+          doc.removeEventListener('click', onTriggerClickCapture, true);
+        }
+      }
     }
   }
 
@@ -356,7 +367,7 @@ function createAntigravityTriggerController({
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   extractTriggerSpanRawText,
   createAntigravityTriggerController,
-};
+});

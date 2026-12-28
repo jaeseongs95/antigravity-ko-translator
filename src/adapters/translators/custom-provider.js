@@ -111,11 +111,16 @@ function createCustomProviderAdapter(rawSpec, {
           headers: reqHeaders,
           credentials: 'omit',
           redirect: 'error',
+          userApprovedHttps: spec.allowRemoteHttps === true,
           body: JSON.stringify(requestBody),
           signal: linked.signal,
         });
         if (!res || !res.ok) {
-          throw new Error(`HTTP ${res ? res.status : 'ERR'}`);
+          const httpErr = new Error(`HTTP ${res ? res.status : 'ERR'}`);
+          if (res && Number.isInteger(Number(res.status))) {
+            httpErr.httpStatus = Number(res.status);
+          }
+          throw httpErr;
         }
         const json = await res.json();
         const candidate = extractResponseValue(json, spec.responsePath);
@@ -299,6 +304,9 @@ function sanitizeBodyTemplate(rootVal) {
         return Object.freeze(val.map((item) => walk(item)));
       }
       if (typeof val === 'object') {
+        if (!isPlainRecordObject(val)) {
+          throw new TypeError('Unsupported non-plain object in bodyTemplate');
+        }
         for (const k of Object.getOwnPropertyNames(val)) {
           if (FORBIDDEN_PATH_SEGMENTS.has(k)) {
             throw new RangeError(`ERR_UNSAFE_JSON_PROTO_KEY:${k}`);
@@ -352,7 +360,7 @@ function validateSingleCustomHeaderEntry(rawName, rawVal) {
     throw new RangeError(`Forbidden HTTP header name: "${name}"`);
   }
   const val = String(rawVal ?? '');
-  if (/[\r\n\0]/.test(val)) {
+  if (/[\u0000-\u001f\u007f]/.test(val)) {
     throw new RangeError(`Header "${name}" contains forbidden CR/LF/NUL control characters`);
   }
   return [name, val];

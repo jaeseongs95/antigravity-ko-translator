@@ -12,6 +12,8 @@
  *   toggles) MUST NEVER be read from or written to `window.localStorage`.
  */
 
+const { sanitizeErrorLocal } = require('../../core/secret-redactor');
+
 const STORAGE_KEYS = Object.freeze({
   cache: 'agy-ko-thought-cache-v15',
   provider: 'agy-ko-thought-provider',
@@ -127,12 +129,19 @@ function trimCacheJsonToBudget(rawJson, budgetBytes, { doubleEncoded = false } =
 }
 
 function createSafeLocalStorage(targetWin) {
+  let ls = null;
   try {
-    const ls = targetWin && targetWin.localStorage;
-    if (ls && typeof ls.getItem === 'function' && typeof ls.setItem === 'function') {
-      return ls;
+    const candidate = targetWin && targetWin.localStorage;
+    if (candidate && typeof candidate.getItem === 'function' && typeof candidate.setItem === 'function') {
+      ls = candidate;
     }
-  } catch {}
+  } catch (err) {
+    ls = null;
+    void sanitizeErrorLocal(err, { fallbackCode: 'ERR_STORAGE_UNAVAILABLE' });
+  }
+  if (ls) {
+    return ls;
+  }
 
   const map = new Map();
   return {
@@ -168,9 +177,34 @@ function createStoragePort({
   let disposed = false;
   let writeSeq = 0;
   let lastPersistedCacheBytes = 0;
+  let lastStorageError = null;
+  let hostOpQueue = Promise.resolve();
+
+  function recordStorageError(err, fallbackCode = 'ERR_STORAGE_IO_FAILED') {
+    lastStorageError = sanitizeErrorLocal(err, { fallbackCode }).code;
+  }
+
+  function enqueueHostOp(task) {
+    const run = () => Promise.resolve().then(task);
+    hostOpQueue = hostOpQueue.then(run, run);
+    return hostOpQueue;
+  }
 
   function isAllowedCacheKey(key) {
     return key === STORAGE_KEYS.cache;
+  }
+
+  async function deleteCacheFromHostStorage(key, seq) {
+    if (!useDurableHostStorage || disposed || seq !== writeSeq) return;
+    if (typeof hostStorage.delete !== 'function') return;
+    try {
+      await hostStorage.delete(key);
+      if (!disposed && seq === writeSeq) {
+        lastPersistedCacheBytes = 0;
+      }
+    } catch (err) {
+      recordStorageError(err, 'ERR_STORAGE_DELETE_FAILED');
+    }
   }
 
   async function syncCacheToHostStorage(rawOrEntries, seq) {
@@ -192,15 +226,23 @@ function createStoragePort({
         : trimCacheJsonToBudget(rawOrEntries, envelopeBudget, { doubleEncoded: true });
       if (disposed || seq !== writeSeq) return;
       if (bounded === null) {
+        memMap.delete(STORAGE_KEYS.cache);
+        pendingCacheEntries = null;
+        lastPersistedCacheBytes = 0;
+        if (typeof hostStorage.delete === 'function') {
+          await hostStorage.delete(STORAGE_KEYS.cache);
+        }
         return;
       }
       await hostStorage.set(STORAGE_KEYS.cache, bounded);
-      if (seq === writeSeq) {
+      if (!disposed && seq === writeSeq) {
         memMap.set(STORAGE_KEYS.cache, bounded);
         pendingCacheEntries = null;
+        lastPersistedCacheBytes = measurePersistedCacheBytes(bounded);
       }
-      lastPersistedCacheBytes = measurePersistedCacheBytes(bounded);
-    } catch {}
+    } catch (err) {
+      recordStorageError(err, 'ERR_STORAGE_WRITE_FAILED');
+    }
   }
 
   if (useDurableHostStorage) {
@@ -218,7 +260,9 @@ function createStoragePort({
         if (typeof onCacheHydrated === 'function') {
           try {
             onCacheHydrated(stored);
-          } catch {}
+          } catch (err) {
+            recordStorageError(err, 'ERR_STORAGE_HYDRATE_CALLBACK_FAILED');
+          }
         }
       } else if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
         const serialized = JSON.stringify(stored);
@@ -227,13 +271,19 @@ function createStoragePort({
         if (typeof onCacheHydrated === 'function') {
           try {
             onCacheHydrated(serialized);
-          } catch {}
+          } catch (err) {
+            recordStorageError(err, 'ERR_STORAGE_HYDRATE_CALLBACK_FAILED');
+          }
         }
       }
     };
-    Promise.resolve()
-      .then(readInitial)
-      .catch(() => {});
+    void enqueueHostOp(async () => {
+      try {
+        await readInitial();
+      } catch (err) {
+        recordStorageError(err, 'ERR_STORAGE_HYDRATE_FAILED');
+      }
+    });
   }
 
   function getItem(key) {
@@ -242,7 +292,10 @@ function createStoragePort({
       if (pendingCacheEntries !== null) {
         const obj = Object.create(null);
         for (let i = 0; i < pendingCacheEntries.length; i += 1) {
-          obj[pendingCacheEntries[i][0]] = pendingCacheEntries[i][1];
+          const pair = pendingCacheEntries[i];
+          if (Array.isArray(pair) && pair.length >= 2 && typeof pair[0] === 'string' && typeof pair[1] === 'string') {
+            obj[pair[0]] = pair[1];
+          }
         }
         const serialized = JSON.stringify(obj);
         memMap.set(key, serialized);
@@ -265,7 +318,7 @@ function createStoragePort({
       pendingCacheEntries = null;
       memMap.set(key, str);
       const seq = ++writeSeq;
-      void syncCacheToHostStorage(str, seq);
+      void enqueueHostOp(() => syncCacheToHostStorage(str, seq));
       return true;
     }
     try {
@@ -282,7 +335,7 @@ function createStoragePort({
     if (useDurableHostStorage) {
       pendingCacheEntries = list;
       const seq = ++writeSeq;
-      void syncCacheToHostStorage(list, seq);
+      void enqueueHostOp(() => syncCacheToHostStorage(list, seq));
       return true;
     }
     const obj = Object.create(null);
@@ -305,10 +358,10 @@ function createStoragePort({
     if (useDurableHostStorage) {
       pendingCacheEntries = null;
       memMap.delete(key);
-      writeSeq += 1;
+      const seq = ++writeSeq;
       lastPersistedCacheBytes = 0;
       if (typeof hostStorage.delete === 'function') {
-        Promise.resolve(hostStorage.delete(key)).catch(() => {});
+        void enqueueHostOp(() => deleteCacheFromHostStorage(key, seq));
       }
       return true;
     }
@@ -360,11 +413,13 @@ function createStoragePort({
     getJson,
     setJson,
     getInitialSettings,
+    getLastStorageError: () => lastStorageError,
+    flushPendingHostOps: () => hostOpQueue,
     dispose,
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   STORAGE_KEYS,
   SETTINGS_RESERVE_BYTES,
   isDurableHostStorage,
@@ -372,4 +427,4 @@ module.exports = {
   trimCacheJsonToBudget,
   createSafeLocalStorage,
   createStoragePort,
-};
+});

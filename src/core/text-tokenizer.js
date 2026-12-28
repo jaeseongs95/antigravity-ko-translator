@@ -5,12 +5,98 @@ const { createFrozenMembershipSet } = require('./enums');
 const PLACEHOLDER_TOKEN_REGEX = /(?:⟦|\[|【)\s*[CT]\d+\s*(?:⟧|\]|】)/gi;
 const QUOTED_KO_AND_URL_REGEX =
   /"(?=[^"\n]{0,139}[가-힣])[^"\n]{1,140}"|“(?=[^”\n]{0,139}[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]{0,79}[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+/g;
-const FILE_EXT_PATH_REGEX =
-  /\b[A-Za-z0-9_.-]+\.(?:md|js|mjs|cjs|ts|tsx|json|jsonl|py|sh|ps1|yaml|yml|toml|html|css|asar|exe|lock)\b/g;
+const KNOWN_FILE_EXT_SET = createFrozenMembershipSet([
+  'md',
+  'js',
+  'mjs',
+  'cjs',
+  'ts',
+  'tsx',
+  'json',
+  'jsonl',
+  'py',
+  'sh',
+  'ps1',
+  'yaml',
+  'yml',
+  'toml',
+  'html',
+  'css',
+  'asar',
+  'exe',
+  'lock',
+]);
+const DOT_PATH_RUN_REGEX = /[A-Za-z0-9_.-]+/g;
 const CLI_AND_IDENTIFIER_REGEX =
   /(?:--[a-z0-9-]+)|\b(?:[A-Z0-9]+-[A-Za-z0-9-]+|[a-z]+-[0-9][a-z0-9-]*)\b|\b[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b/g;
-const PROTECT_NON_CODE_IDENTIFIERS_REGEX =
-  /("(?=[^"\n]{0,139}[가-힣])[^"\n]{1,140}"|“(?=[^”\n]{0,139}[가-힣])[^”\n]{1,140}”|(?<![A-Za-z0-9⟧])'(?=[^'\n]{0,79}[가-힣])[^'\n]{1,80}'(?![A-Za-z0-9])|\bhttps?:\/\/\S+|\b[A-Za-z0-9_.-]+\.(?:md|js|mjs|cjs|ts|tsx|json|jsonl|py|sh|ps1|yaml|yml|toml|html|css|asar|exe|lock)\b|(?:--[a-z0-9-]+)|\b(?:[A-Z0-9]+-[A-Za-z0-9-]+|[a-z]+-[0-9][a-z0-9-]*)\b|\b[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b)/g;
+
+function isAsciiWordCode(code) {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95
+  );
+}
+
+/**
+ * Replaces file-extension path tokens (e.g. `foo.bar.js`) in strict O(N) linear time
+ * without regex backtracking on adversarial dot-separated strings.
+ *
+ * @param {string} text
+ * @param {(match: string) => string} replaceFn
+ * @returns {string}
+ */
+function replaceFileExtPathsLinear(text, replaceFn) {
+  if (!text || text.indexOf('.') === -1) return text;
+  return text.replace(DOT_PATH_RUN_REGEX, (run) => {
+    if (run.indexOf('.') === -1) return run;
+    return replaceFileExtPathsInRun(run, replaceFn);
+  });
+}
+
+function replaceFileExtPathsInRun(run, replaceFn) {
+  const n = run.length;
+  let out = '';
+  let cursor = 0;
+  while (cursor < n) {
+    let start = cursor;
+    while (start < n && !isAsciiWordCode(run.charCodeAt(start))) {
+      start += 1;
+    }
+    if (start >= n) break;
+    const matchEnd = findRightmostFileExtEnd(run, start);
+    if (matchEnd > start) {
+      out += run.slice(cursor, start) + replaceFn(run.slice(start, matchEnd));
+      cursor = matchEnd;
+    } else {
+      break;
+    }
+  }
+  return cursor === 0 ? run : out + run.slice(cursor);
+}
+
+function findRightmostFileExtEnd(run, start) {
+  const n = run.length;
+  let bestEnd = -1;
+  let i = start;
+  while (i < n) {
+    if (run.charCodeAt(i) === 46 && i > start) {
+      let extEnd = i + 1;
+      while (extEnd < n && isAsciiWordCode(run.charCodeAt(extEnd))) {
+        extEnd += 1;
+      }
+      const extLen = extEnd - (i + 1);
+      if (extLen >= 2 && extLen <= 5 && KNOWN_FILE_EXT_SET.has(run.slice(i + 1, extEnd))) {
+        bestEnd = extEnd;
+      }
+      i = extEnd;
+    } else {
+      i += 1;
+    }
+  }
+  return bestEnd;
+}
 const RESTORE_TOKEN_WITH_PARTICLE_REGEX =
   /(?:⟦|\[|【)\s*T(\d+)\s*(?:⟧|\]|】)(?:(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)]))?/gi;
 const QUOTED_KOREAN_PARTICLE_REGEX =
@@ -102,16 +188,17 @@ function fixQuotedKoreanParticles(text) {
  */
 function protectIdentifiersInThoughtText(text) {
   const savedTokens = [];
-  const stepOne = replaceInlineBacktickCodeSpans(String(text || ''), (match) => {
+  const saveToken = (match) => {
     const idx = savedTokens.length;
     savedTokens.push(match);
     return `⟦T${idx}⟧`;
-  });
-  const protectedText = stepOne.replace(PROTECT_NON_CODE_IDENTIFIERS_REGEX, (match) => {
-    const idx = savedTokens.length;
-    savedTokens.push(match);
-    return `⟦T${idx}⟧`;
-  });
+  };
+  let cur = replaceInlineBacktickCodeSpans(String(text || ''), saveToken);
+  if (cur.includes('"') || cur.includes('“') || cur.includes("'") || cur.includes('://')) {
+    cur = cur.replace(QUOTED_KO_AND_URL_REGEX, saveToken);
+  }
+  cur = replaceFileExtPathsLinear(cur, saveToken);
+  const protectedText = cur.replace(CLI_AND_IDENTIFIER_REGEX, saveToken);
   return { protectedText, savedTokens };
 }
 
@@ -174,7 +261,7 @@ function isAlreadyKoreanOrNonEnglish(text) {
     stripped = stripped.replace(QUOTED_KO_AND_URL_REGEX, ' ');
   }
   if (stripped.includes('.')) {
-    stripped = stripped.replace(FILE_EXT_PATH_REGEX, ' ');
+    stripped = replaceFileExtPathsLinear(stripped, () => ' ');
   }
   stripped = stripped.replace(CLI_AND_IDENTIFIER_REGEX, ' ');
 

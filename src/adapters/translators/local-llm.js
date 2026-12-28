@@ -103,6 +103,7 @@ function createLocalLlmAdapter({
     if (!target || target.apiFormat !== LOCAL_LLM_FORMAT.OLLAMA || !isCanonicalLoopbackHost(target.hostname)) {
       return;
     }
+    const unloadLinked = createLinkedAbort(null, 3000, setTimer, clearTimer);
     try {
       Promise.resolve(
         fetchFn(buildOllamaUnloadUrl(target.baseUrl), {
@@ -110,18 +111,25 @@ function createLocalLlmAdapter({
           headers: { 'Content-Type': 'application/json' },
           credentials: 'omit',
           redirect: 'error',
+          signal: unloadLinked.signal,
           body: JSON.stringify({ model: target.model, keep_alive: 0 }),
         })
-      ).catch(() => {
-        // Best-effort loopback Ollama unload hint must never emit an unhandled rejection.
-      });
-    } catch {
+      )
+        .catch(() => {
+          // Best-effort loopback Ollama unload hint must never emit an unhandled rejection.
+        })
+        .finally(() => {
+          unloadLinked.cleanup();
+        });
+    } catch (_err) {
+      unloadLinked.cleanup();
       // Best-effort loopback Ollama unload hint must never break provider deactivation/switching.
     }
   }
 
+  let unsubscribeConfig = null;
   if (typeof llmConfigPort.subscribe === 'function') {
-    llmConfigPort.subscribe(() => {
+    const off = llmConfigPort.subscribe(() => {
       try {
         const nextCfg = readValidatedConfig();
         if (
@@ -134,10 +142,13 @@ function createLocalLlmAdapter({
           sendLoopbackOllamaUnloadHint(lastActiveLoopbackOllama);
           lastActiveLoopbackOllama = null;
         }
-      } catch {
+      } catch (_err) {
         // Keep previous unload target when transient config state is temporarily invalid during editing.
       }
     });
+    if (typeof off === 'function') {
+      unsubscribeConfig = off;
+    }
   }
 
   async function sendLocalChatRequest(cfg, systemPrompt, userPrompt, signal) {
@@ -170,11 +181,16 @@ function createLocalLlmAdapter({
         headers: { 'Content-Type': 'application/json' },
         credentials: 'omit',
         redirect: 'error',
+        userApprovedHttps: cfg.allowRemoteHttps === true,
         body: JSON.stringify(payload),
         signal: linked.signal,
       });
       if (!res || !res.ok) {
-        throw new Error(`HTTP ${res ? res.status : 'ERR'}`);
+        const httpErr = new Error(`HTTP ${res ? res.status : 'ERR'}`);
+        if (res && Number.isInteger(Number(res.status))) {
+          httpErr.httpStatus = Number(res.status);
+        }
+        throw httpErr;
       }
       const data = await res.json();
       return (
@@ -218,6 +234,17 @@ function createLocalLlmAdapter({
     maxBatchChars,
     batchWindowMs,
     onDeactivate() {
+      if (lastActiveLoopbackOllama) {
+        sendLoopbackOllamaUnloadHint(lastActiveLoopbackOllama);
+        lastActiveLoopbackOllama = null;
+      }
+    },
+    dispose() {
+      if (unsubscribeConfig) {
+        const off = unsubscribeConfig;
+        unsubscribeConfig = null;
+        off();
+      }
       if (lastActiveLoopbackOllama) {
         sendLoopbackOllamaUnloadHint(lastActiveLoopbackOllama);
         lastActiveLoopbackOllama = null;

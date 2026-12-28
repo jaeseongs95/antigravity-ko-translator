@@ -270,7 +270,9 @@ function formatCloudResultFailure(prefix, res, securityFacade = null) {
 function formatPersistenceLabel(mode) {
   if (mode === SECRETS_PERSISTENCE_MODE.OS_ENCRYPTED) return 'OS 암호화';
   if (mode === SECRETS_PERSISTENCE_MODE.REMOTE_BRIDGE) return '원격 브리지';
-  if (mode === SECRETS_PERSISTENCE_MODE.SESSION_MEMORY) return '세션 메모리';
+  if (mode === SECRETS_PERSISTENCE_MODE.SESSION_MEMORY || mode === SECRETS_PERSISTENCE_MODE.MEMORY) {
+    return '세션 메모리';
+  }
   if (mode === SECRETS_PERSISTENCE_MODE.UNAVAILABLE) return '사용 불가';
   return '미지원';
 }
@@ -565,31 +567,44 @@ function resolveSecretsFacade(hostCapability, v3Ctx) {
   return createSecretsFacade(v3Ctx || hostCapability);
 }
 
+function abortControllerSafe(ac) {
+  if (!ac || typeof ac.abort !== 'function') return false;
+  if (ac.signal && ac.signal.aborted) return true;
+  try {
+    ac.abort();
+    return true;
+  } catch (err) {
+    return Boolean(err && err.name === 'AbortError');
+  }
+}
+
 function composeAbortWithExternalSignal(ac, externalSignal) {
   if (!externalSignal) {
     return { signal: ac.signal, onExternalAbort: null };
   }
   if (externalSignal.aborted) {
-    try {
-      ac.abort();
-    } catch {}
+    abortControllerSafe(ac);
     return { signal: ac.signal, onExternalAbort: null };
   }
   if (typeof externalSignal.addEventListener === 'function') {
     const onExternalAbort = () => {
-      try {
-        ac.abort();
-      } catch {}
+      abortControllerSafe(ac);
     };
     try {
       externalSignal.addEventListener('abort', onExternalAbort, { once: true });
       return { signal: ac.signal, onExternalAbort };
-    } catch {}
+    } catch (err) {
+      return {
+        signal: ac.signal,
+        onExternalAbort: null,
+        subscribeErrorCode: sanitizeUiErrorCode(err, 'ERR_LIFECYCLE_ABORT_SUBSCRIBE_FAILED'),
+      };
+    }
   }
   return { signal: ac.signal, onExternalAbort: null };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   STATUSBAR_ADDON_ID,
   QUICK_SETTINGS_MODAL_SLOT_ID,
   QUICK_SETTINGS_TAB_ID,
@@ -623,4 +638,4 @@ module.exports = {
   resolveSecretsFacade,
   composeAbortWithExternalSignal,
   extractV3Context,
-};
+});

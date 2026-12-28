@@ -8,23 +8,8 @@ const {
 const INLINE_PROTECTED_DOM_SELECTOR = 'code, pre, kbd, a, span.font-mono';
 const WHOLE_CODE_BLOCK_SELECTOR =
   'pre, code, .code-block, .shiki, .cm-editor, .monaco-editor, .xterm, [class*="language-"], [data-code-block], [data-diff-line]';
-const CODE_PLACEHOLDER_RESTORE_REGEX = /[⟦[【]\s*C(\d+)\s*[⟧\]】]/gi;
 const LEADING_PARTICLE_AFTER_CODE_REGEX =
   /^(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)])/;
-
-function isDirectProtectedCodeElement(el) {
-  if (!el || el.nodeType !== 1) return false;
-  const tag = String(el.tagName || '').toUpperCase();
-  if (tag === 'PRE' || tag === 'CODE' || tag === 'STYLE' || tag === 'SCRIPT') return true;
-  if (typeof el.matches === 'function') {
-    try {
-      if (el.matches(WHOLE_CODE_BLOCK_SELECTOR)) return true;
-    } catch {
-      // Malformed/unsupported CSS selector engine must fail safe to non-matching.
-    }
-  }
-  return false;
-}
 
 function isWholeProtectedCodeBlock(rootEl) {
   let cur = rootEl;
@@ -200,10 +185,10 @@ function buildTranslatedBlockElement(origEl, savedNodes, translatedText, _target
   return out;
 }
 
-module.exports = {
+module.exports = Object.freeze({
   INLINE_PROTECTED_DOM_SELECTOR,
   WHOLE_CODE_BLOCK_SELECTOR,
   isWholeProtectedCodeBlock,
   tokenizeBlockElement,
   buildTranslatedBlockElement,
-};
+});

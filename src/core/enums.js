@@ -5,13 +5,19 @@
  * (Core Layer — zero DOM dependencies).
  */
 
+const _objectHasOwn = typeof Object.hasOwn === 'function' ? Object.hasOwn : null;
+const _objHasOwnProp = Object.prototype.hasOwnProperty;
+const _objCreate = Object.create;
+const _objFreeze = Object.freeze;
+const _objValues = Object.values;
+const _arrayIsArray = Array.isArray;
+
 /**
  * Recursively freezes an object/array graph in place (cycle-safe) so nested lookup tables
  * and rule arrays cannot be mutated in a shared renderer Isolated World.
  *
  * @template T
  * @param {T} value
- * @param {WeakSet<object>} [seen]
  * @returns {T}
  */
 function deepFreeze(value) {
@@ -25,50 +31,81 @@ function deepFreeze(value) {
     if (cur === null || (typeof cur !== 'object' && typeof cur !== 'function') || seen.has(cur)) {
       continue;
     }
+    if (cur instanceof Set || cur instanceof Map) {
+      throw new TypeError('deepFreeze cannot genuinely freeze Set or Map; use createFrozenMembershipSet');
+    }
     seen.add(cur);
-    const children = Array.isArray(cur) ? cur : Object.values(cur);
-    for (const child of children) {
+    const children = _arrayIsArray(cur) ? cur : _objValues(cur);
+    for (let i = 0; i < children.length; i += 1) {
+      const child = children[i];
       if (child !== null && (typeof child === 'object' || typeof child === 'function')) {
         stack.push(child);
       }
     }
-    Object.freeze(cur);
+    _objFreeze(cur);
   }
   return value;
 }
 
 /**
- * Creates a genuinely immutable membership set backed by a private `Set` and frozen array
- * (zero mutator methods exposed, ES2020-compatible, and free of dynamic descriptor mutations).
+ * Creates a genuinely immutable membership set backed by frozen null-prototype lookup tables
+ * and a frozen snapshot array, immune to `Set.prototype`, `Object.prototype`, `Array.prototype`,
+ * and `Function.prototype` tampering in a shared renderer Isolated World.
  *
  * @param {Iterable<string | number>} values
  * @returns {Readonly<{ size: number, has: (value: unknown) => boolean, values: () => IterableIterator<string | number>, [Symbol.iterator]: () => IterableIterator<string | number> }>}
  */
 function createFrozenMembershipSet(values) {
-  const backing = new Set();
+  const strTable = _objCreate(null);
+  const numTable = _objCreate(null);
+  const items = [];
   for (const raw of values) {
-    if (typeof raw !== 'string' && typeof raw !== 'number') {
+    if (typeof raw === 'string') {
+      if (strTable[raw] !== true) {
+        strTable[raw] = true;
+        items.push(raw);
+      }
+    } else if (typeof raw === 'number') {
+      const numKey = String(raw);
+      if (numTable[numKey] !== true) {
+        numTable[numKey] = true;
+        items.push(raw);
+      }
+    } else {
       throw new TypeError('createFrozenMembershipSet only accepts string or number values');
     }
-    backing.add(raw);
   }
-  const itemCount = backing.size;
+  _objFreeze(strTable);
+  _objFreeze(numTable);
+  const frozenItems = _objFreeze(items);
+  const itemCount = frozenItems.length;
+  function* iterateItems() {
+    for (let i = 0; i < itemCount; i += 1) {
+      yield frozenItems[i];
+    }
+  }
   const facade = {
     __proto__: null,
     get size() {
       return itemCount;
     },
     has(value) {
-      return (typeof value === 'string' || typeof value === 'number') && backing.has(value);
+      if (typeof value === 'string') {
+        return strTable[value] === true;
+      }
+      if (typeof value === 'number') {
+        return numTable[String(value)] === true;
+      }
+      return false;
     },
     values() {
-      return backing.values();
+      return iterateItems();
     },
     [Symbol.iterator]() {
-      return backing.values();
+      return iterateItems();
     },
   };
-  return Object.freeze(facade);
+  return _objFreeze(facade);
 }
 
 const BUILTIN_PROVIDER_ID = Object.freeze({
@@ -245,18 +282,39 @@ const DIAGNOSTIC_CATEGORY = Object.freeze({
 
 const ALLOWED_DIAGNOSTIC_CATEGORY_SET = createFrozenMembershipSet(Object.values(DIAGNOSTIC_CATEGORY));
 
+const PROVIDER_REGISTRY_EVENT = _objFreeze({
+  __proto__: null,
+  REGISTER: 'register',
+  UNREGISTER: 'unregister',
+});
+
+const CANCELLATION_CODE = _objFreeze({
+  __proto__: null,
+  ABORTED: 'ABORTED',
+  DISPOSED: 'DISPOSED',
+});
+
+const CLOUD_FALLBACK_FLAG = _objFreeze({
+  __proto__: null,
+  OMIT_TEMPERATURE: 'omitTemperature',
+  OMIT_REASONING: 'omitReasoning',
+  OMIT_JSON_MODE: 'omitJsonMode',
+});
+
 /**
- * ES2020-compatible own-property check (does not require ES2022 `Object.hasOwn`).
+ * ES2020-compatible primordial-safe own-property check immune to `Object.prototype` and `Function.prototype` tampering.
  *
  * @param {unknown} obj
  * @param {PropertyKey} key
  * @returns {boolean}
  */
 function hasOwn(obj, key) {
-  return obj !== null && obj !== undefined && Object.prototype.hasOwnProperty.call(obj, key);
+  if (obj === null || obj === undefined) return false;
+  if (_objectHasOwn) return _objectHasOwn(obj, key);
+  return _objHasOwnProp.call(obj, key);
 }
 
-module.exports = {
+module.exports = _objFreeze({
   deepFreeze,
   createFrozenMembershipSet,
   BUILTIN_PROVIDER_ID,
@@ -284,5 +342,8 @@ module.exports = {
   DANGEROUS_PROTO_KEYS,
   DIAGNOSTIC_CATEGORY,
   ALLOWED_DIAGNOSTIC_CATEGORY_SET,
+  PROVIDER_REGISTRY_EVENT,
+  CANCELLATION_CODE,
+  CLOUD_FALLBACK_FLAG,
   hasOwn,
-};
+});

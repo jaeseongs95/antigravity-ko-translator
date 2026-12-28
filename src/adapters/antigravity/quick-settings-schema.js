@@ -5,7 +5,7 @@
  * (Extenra v6.1.0 Closed Shadow DOM — `permissions.ui.canvas: false`).
  *
  * - Strictly 100% pure JSON `UiNode` tree (zero DOM APIs, zero HTML, zero CSS strings).
- * - Guaranteed <= 55 nodes (limit 256) and depth <= 4 (limit 12).
+ * - Guaranteed <= 64 nodes (limit 256) and depth <= 4 (limit 12).
  * - Uses `inputType: 'password'` for write-only Cloud API keys so Extenra v6.1.0
  *   `TestHarnessV1` automatically masks secret values in read-only state DTOs.
  */
@@ -15,6 +15,16 @@ const { CLOUD_API_PRESETS, BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP, getCloudPre
 const { hasOwn } = require('../../core/enums');
 
 const CLOUD_CUSTOM_MODEL_VALUE = '__custom__';
+const MAX_SEGMENTED_LABEL_CHARS = 16;
+const MAX_ENGINE_DESC_ID_CHARS = 24;
+
+function truncateDisplayLabel(raw, maxChars) {
+  const str = String(raw || '').trim();
+  if (!str) return '';
+  const chars = Array.from(str);
+  if (chars.length <= maxChars) return str;
+  return `${chars.slice(0, Math.max(1, maxChars - 1)).join('')}…`;
+}
 
 const QUICK_SETTINGS_NODE_IDS = Object.freeze({
   root: 'qs-root',
@@ -92,17 +102,19 @@ const QUICK_SETTINGS_ACTION_IDS = Object.freeze({
 });
 
 function feedbackKindToVariant(kind) {
-  if (kind === UI_FEEDBACK_KIND.OK) return 'ok';
+  if (kind === UI_FEEDBACK_KIND.OK) return 'success';
   if (kind === UI_FEEDBACK_KIND.ERR) return 'danger';
-  if (kind === UI_FEEDBACK_KIND.WARN) return 'warn';
-  return 'info';
+  if (kind === UI_FEEDBACK_KIND.WARN) return 'warning';
+  return 'default';
 }
 
-function feedbackKindToTone(kind) {
-  if (kind === UI_FEEDBACK_KIND.OK) return 'ok';
-  if (kind === UI_FEEDBACK_KIND.ERR) return 'danger';
-  if (kind === UI_FEEDBACK_KIND.WARN) return 'warn';
-  return 'muted';
+function normalizeUiBadgeVariant(variant, fallback = 'default') {
+  if (variant === 'success' || variant === 'warning' || variant === 'danger' || variant === 'default') {
+    return variant;
+  }
+  if (variant === 'ok') return 'success';
+  if (variant === 'warn') return 'warning';
+  return fallback;
 }
 
 function buildEngineOptions(customProviders) {
@@ -118,7 +130,8 @@ function buildEngineOptions(customProviders) {
       !BUILTIN_PROVIDER_IDS.includes(normCpId) &&
       !hasOwn(PROVIDER_ALIAS_MAP, normCpId)
     ) {
-      options.push({ value: normCpId, label: cp.label || normCpId });
+      const rawLabel = typeof cp.label === 'string' && cp.label.trim() ? cp.label.trim() : normCpId;
+      options.push({ value: normCpId, label: truncateDisplayLabel(rawLabel, MAX_SEGMENTED_LABEL_CHARS) });
     }
   }
   return options;
@@ -134,7 +147,8 @@ function describeEngine(providerId) {
   if (providerId === BUILTIN_PROVIDER_ID.GOOGLE_TRANSLATE) {
     return '별도 서버나 API 키 없이 빠르게 한국어로 번역합니다.';
   }
-  return `사용자 지정 HTTP 번역 프로바이더(${providerId || '커스텀'})를 사용합니다.`;
+  const safeId = truncateDisplayLabel(providerId || '커스텀', MAX_ENGINE_DESC_ID_CHARS);
+  return `사용자 지정 HTTP 번역 프로바이더(${safeId})를 사용합니다.`;
 }
 
 function buildCloudPresetOptions() {
@@ -205,7 +219,7 @@ function buildQuickSettingsSchema(viewModel) {
           {
             type: 'badge',
             id: N.statusBadge,
-            variant: vm.statusBadgeVariant || 'ok',
+            variant: normalizeUiBadgeVariant(vm.statusBadgeVariant, 'success'),
             text: vm.statusBadgeText || '번역 활성',
           },
           {
@@ -251,7 +265,7 @@ function buildQuickSettingsSchema(viewModel) {
               {
                 type: 'badge',
                 id: N.bridgeStatus,
-                variant: vm.bridgeConnected ? 'ok' : 'warn',
+                variant: vm.bridgeConnected ? 'success' : 'warning',
                 text: vm.bridgeStatusText || '원격 호스트 브리지 미연결',
               },
               {
@@ -335,15 +349,15 @@ function buildQuickSettingsSchema(viewModel) {
             label: '원격 HTTPS 엔드포인트 허용 (사설·내부 IP 자동 차단)',
           },
           {
+            type: 'alert',
+            id: N.llmTestResult,
+            variant: feedbackKindToVariant(vm.llmTestKind),
+            text: vm.llmTestText || '로컬 LLM 서버 응답을 테스트할 수 있습니다.',
+          },
+          {
             type: 'row',
             id: 'qs-llm-test-row',
             children: [
-              {
-                type: 'text',
-                id: N.llmTestResult,
-                tone: feedbackKindToTone(vm.llmTestKind),
-                text: vm.llmTestText || '로컬 LLM 서버 응답을 테스트할 수 있습니다.',
-              },
               {
                 type: 'button',
                 id: N.llmTestBtn,
@@ -384,7 +398,7 @@ function buildQuickSettingsSchema(viewModel) {
               {
                 type: 'badge',
                 id: N.cloudKeyStatus,
-                variant: vm.cloudKeyStatusVariant || 'muted',
+                variant: normalizeUiBadgeVariant(vm.cloudKeyStatusVariant, 'default'),
                 text: vm.cloudKeyStatusText || '확인 중...',
               },
               {
@@ -408,16 +422,16 @@ function buildQuickSettingsSchema(viewModel) {
             disabledWhen: { field: 'secretsUnavailable', eq: true },
           },
           {
+            type: 'select',
+            id: N.cloudModelSelect,
+            field: 'cloudModelSelection',
+            label: '모델 선택',
+            options: cloudModelOptions,
+          },
+          {
             type: 'row',
             id: 'qs-cloud-model-row',
             children: [
-              {
-                type: 'select',
-                id: N.cloudModelSelect,
-                field: 'cloudModelSelection',
-                label: '모델 선택',
-                options: cloudModelOptions,
-              },
               {
                 type: 'button',
                 id: N.cloudModelRefreshBtn,
@@ -447,17 +461,17 @@ function buildQuickSettingsSchema(viewModel) {
             submitActionId: A.saveSettings,
           },
           {
+            type: 'alert',
+            id: N.cloudTestResult,
+            variant: feedbackKindToVariant(vm.cloudTestKind),
+            text:
+              vm.cloudTestText ||
+              'API 키는 호스트 암호화 금고에 저장되며 번역 요청 시 호스트가 헤더를 주입합니다.',
+          },
+          {
             type: 'row',
             id: 'qs-cloud-test-row',
             children: [
-              {
-                type: 'text',
-                id: N.cloudTestResult,
-                tone: feedbackKindToTone(vm.cloudTestKind),
-                text:
-                  vm.cloudTestText ||
-                  'API 키는 호스트 암호화 금고에 저장되며 번역 요청 시 호스트가 헤더를 주입합니다.',
-              },
               {
                 type: 'button',
                 id: N.cloudTestBtn,
@@ -501,9 +515,9 @@ function buildQuickSettingsSchema(viewModel) {
         visibleWhen: { field: 'showUpdatesBar', eq: true },
         children: [
           {
-            type: 'text',
+            type: 'alert',
             id: N.updateStatus,
-            tone: feedbackKindToTone(vm.updateStatusKind),
+            variant: feedbackKindToVariant(vm.updateStatusKind),
             text: vm.updateStatusText || '최신 버전',
           },
           {
@@ -622,8 +636,9 @@ function buildQuickSettingsSchema(viewModel) {
             type: 'button',
             id: N.cancelBtn,
             label: '취소',
-            variant: 'ghost',
+            variant: 'default',
             actionId: A.closeModal,
+            visibleWhen: { field: 'isModalSurface', eq: true },
           },
           {
             type: 'button',
@@ -639,13 +654,17 @@ function buildQuickSettingsSchema(viewModel) {
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   CLOUD_CUSTOM_MODEL_VALUE,
+  MAX_SEGMENTED_LABEL_CHARS,
   QUICK_SETTINGS_NODE_IDS,
   QUICK_SETTINGS_ACTION_IDS,
+  truncateDisplayLabel,
+  feedbackKindToVariant,
+  normalizeUiBadgeVariant,
   buildEngineOptions,
   describeEngine,
   buildCloudPresetOptions,
   buildCloudModelSelectOptions,
   buildQuickSettingsSchema,
-};
+});

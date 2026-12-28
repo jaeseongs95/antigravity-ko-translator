@@ -40,11 +40,7 @@ function createDisposableRegistry() {
   function registerInterval(id, clearFn = clearInterval) {
     if (id !== null && id !== undefined) {
       stack.push(() => {
-        try {
-          clearFn(id);
-        } catch {
-          // Best-effort timer teardown so remaining disposables still run.
-        }
+        clearFn(id);
       });
     }
     return id;
@@ -53,11 +49,7 @@ function createDisposableRegistry() {
   function registerTimeout(id, clearFn = clearTimeout) {
     if (id !== null && id !== undefined) {
       stack.push(() => {
-        try {
-          clearFn(id);
-        } catch {
-          // Best-effort timer teardown so remaining disposables still run.
-        }
+        clearFn(id);
       });
     }
     return id;
@@ -69,15 +61,21 @@ function createDisposableRegistry() {
     }
     target.addEventListener(type, listener, options);
     let active = true;
+    let curTarget = target;
+    let curListener = listener;
     const off = () => {
       if (!active) return;
       active = false;
-      try {
-        if (typeof target.removeEventListener === 'function') {
-          target.removeEventListener(type, listener, options);
-        }
-      } catch {
-        // Best-effort listener detach on potentially destroyed DOM targets.
+      const idx = stack.lastIndexOf(off);
+      if (idx !== -1) {
+        stack.splice(idx, 1);
+      }
+      const t = curTarget;
+      const l = curListener;
+      curTarget = null;
+      curListener = null;
+      if (t && typeof t.removeEventListener === 'function') {
+        t.removeEventListener(type, l, options);
       }
     };
     stack.push(off);
@@ -111,6 +109,6 @@ function createDisposableRegistry() {
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   createDisposableRegistry,
-};
+});

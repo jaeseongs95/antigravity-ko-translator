@@ -1068,10 +1068,6 @@
     "에이전트 실행, 대기열 메시지 전송 방식 및 권한을 설정합니다."
   ],
   [
-    "Configure what the agent can do in local and remote conversations. ",
-    "로컬 및 원격 대화에서 에이전트가 수행할 수 있는 작업 권한을 설정합니다. "
-  ],
-  [
     "Learn more.",
     "자세히 알아보기."
   ],
@@ -1174,10 +1170,6 @@
   [
     "Configure global allowed and denied resource permissions.",
     "전역 허용 및 차단 리소스 권한을 설정합니다."
-  ],
-  [
-    "Configure global allowed and denied resource permissions. ",
-    "전역 허용 및 차단 리소스 권한을 설정합니다. "
   ],
   [
     "Permission Preset",

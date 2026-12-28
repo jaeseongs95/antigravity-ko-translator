@@ -1,6 +1,10 @@
 'use strict';
 
 const {
+  PROVIDER_REGISTRY_EVENT,
+  CANCELLATION_CODE,
+} = require('./enums');
+const {
   isAlreadyKoreanOrNonEnglish,
   isInvalidCachedOrTranslatedText,
   protectIdentifiersInThoughtText,
@@ -60,15 +64,17 @@ function createTranslationService({
     throw new RangeError('defaultProviderId must be a valid provider id');
   }
 
+  const effectiveMaxCacheEntries =
+    Number.isInteger(maxCacheEntries) && maxCacheEntries > 0 ? maxCacheEntries : 3000;
   const isExternalMemCache = sharedMemCache instanceof Map;
   const memCache = isExternalMemCache ? sharedMemCache : new Map();
   const inflightMap = new Map();
   const activeBatchControllers = new Set();
   const queue = new Set();
   const subscribers = new Set();
-  const lruThreshold = Math.max(1, Math.floor(maxCacheEntries / 2));
+  const lruThreshold = Math.max(1, Math.floor(effectiveMaxCacheEntries / 2));
   const activeTaskTokens = new Set();
-  const epochMarks = new Set();
+  let epochCounter = 0;
   let disposed = false;
   const settledBatchItems = new WeakSet();
   let saveCacheTimer = null;
@@ -97,13 +103,15 @@ function createTranslationService({
     const snap = {
       desiredProviderId,
       effectiveProviderId: getEffectiveProviderId(),
-      epoch: epochMarks.size,
+      epoch: epochCounter,
       cacheSize: memCache.size,
     };
     for (const fn of Array.from(subscribers)) {
       try {
         fn(snap);
-      } catch {}
+      } catch (_err) {
+        // Isolate subscriber callback errors so remaining listeners still receive updates.
+      }
     }
   }
 
@@ -117,7 +125,9 @@ function createTranslationService({
     if (effChanged && prevEff && typeof prevEff.onDeactivate === 'function') {
       try {
         prevEff.onDeactivate();
-      } catch {}
+      } catch (_err) {
+        // Provider deactivation hooks are best-effort during provider switch.
+      }
     }
     if (effChanged || forceBump) {
       bumpEpoch();
@@ -128,7 +138,7 @@ function createTranslationService({
   const offRegistry =
     typeof registry.onChange === 'function'
       ? registry.onChange(({ type, id }) => {
-          if (type === 'register' && pendingSavedCustomProviderId && id === pendingSavedCustomProviderId) {
+          if (type === PROVIDER_REGISTRY_EVENT.REGISTER && pendingSavedCustomProviderId && id === pendingSavedCustomProviderId) {
             desiredProviderId = id;
             pendingSavedCustomProviderId = null;
             if (hasProviderStorage && typeof storage.setItem === 'function') {
@@ -187,7 +197,7 @@ function createTranslationService({
   }
 
   function enforceCacheBound() {
-    while (memCache.size > maxCacheEntries) {
+    while (memCache.size > effectiveMaxCacheEntries) {
       const oldestKey = memCache.keys().next().value;
       if (oldestKey === undefined) break;
       memCache.delete(oldestKey);
@@ -217,10 +227,10 @@ function createTranslationService({
 
   function scheduleSaveCache(writeEpoch) {
     enforceCacheBound();
-    if (disposed || saveCacheTimer || writeEpoch !== epochMarks.size) return;
+    if (disposed || saveCacheTimer || writeEpoch !== epochCounter) return;
     saveCacheTimer = setTimer(() => {
       saveCacheTimer = null;
-      if (!disposed && writeEpoch === epochMarks.size) {
+      if (!disposed && writeEpoch === epochCounter) {
         flushCache();
       }
     }, saveDebounceMs);
@@ -276,7 +286,9 @@ function createTranslationService({
       if (shouldFlush) {
         flushCache();
       }
-    } catch {}
+    } catch (_err) {
+      // Corrupt persisted translation cache is ignored safely; fresh translations repopulate it.
+    }
   }
 
   function abortActiveInflightEntries() {
@@ -286,7 +298,9 @@ function createTranslationService({
       if (entry && entry.ctrl && typeof entry.ctrl.abort === 'function' && (!entry.ctrl.signal || !entry.ctrl.signal.aborted)) {
         try {
           entry.ctrl.abort();
-        } catch {}
+        } catch (_err) {
+          // Best-effort abort of inflight controller during epoch bump or disposal.
+        }
       }
     }
     const batchCtrls = Array.from(activeBatchControllers);
@@ -295,20 +309,22 @@ function createTranslationService({
       if (ctrl && typeof ctrl.abort === 'function' && (!ctrl.signal || !ctrl.signal.aborted)) {
         try {
           ctrl.abort();
-        } catch {}
+        } catch (_err) {
+          // Best-effort abort of batch controller during epoch bump or disposal.
+        }
       }
     }
   }
 
   function bumpEpoch() {
-    epochMarks.add({});
+    epochCounter += 1;
     clearPendingBatch();
     if (saveCacheTimer) {
       clearTimer(saveCacheTimer);
       saveCacheTimer = null;
     }
     abortActiveInflightEntries();
-    return epochMarks.size;
+    return epochCounter;
   }
 
   function clearCache() {
@@ -396,10 +412,12 @@ function createTranslationService({
       if (!entry || entry.aborted) continue;
       if (entry.signal && entry.signal.aborted) {
         entry.aborted = true;
-        entry.reject(new Error('ABORTED'));
+        entry.cleanupAbortListener();
+        entry.reject(makeCancellationError(CANCELLATION_CODE.ABORTED));
         continue;
       }
       entry.started = true;
+      entry.cleanupAbortListener();
       const taskToken = {};
       activeTaskTokens.add(taskToken);
       void Promise.resolve()
@@ -411,50 +429,59 @@ function createTranslationService({
         .finally(() => {
           activeTaskTokens.delete(taskToken);
           drainQueue();
-        })
-        .catch(() => {});
+        });
     }
   }
 
   function enqueue(fn, { signal = null } = {}) {
-    if (disposed) return Promise.reject(new Error('DISPOSED'));
-    if (signal && signal.aborted) return Promise.reject(new Error('ABORTED'));
+    if (disposed) return Promise.reject(makeCancellationError(CANCELLATION_CODE.DISPOSED));
+    if (signal && signal.aborted) return Promise.reject(makeCancellationError(CANCELLATION_CODE.ABORTED));
     return new Promise((resolve, reject) => {
-      const entry = { fn, resolve, reject, signal, started: false, aborted: false };
+      let onAbort = null;
+      const cleanupAbortListener = () => {
+        if (onAbort && signal && typeof signal.removeEventListener === 'function') {
+          signal.removeEventListener('abort', onAbort);
+          onAbort = null;
+        }
+      };
+      const entry = { fn, resolve, reject, signal, started: false, aborted: false, cleanupAbortListener };
       if (signal && typeof signal.addEventListener === 'function') {
-        signal.addEventListener(
-          'abort',
-          () => {
-            if (!entry.started && !entry.aborted) {
-              entry.aborted = true;
-              reject(new Error('ABORTED'));
-            }
-          },
-          { once: true }
-        );
+        onAbort = () => {
+          onAbort = null;
+          if (!entry.started && !entry.aborted) {
+            entry.aborted = true;
+            queue.delete(entry);
+            reject(makeCancellationError(CANCELLATION_CODE.ABORTED));
+          }
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
       }
       queue.add(entry);
       drainQueue();
     });
   }
 
-  function makeCancellationError(reason = 'ABORTED') {
+  function makeCancellationError(reason = CANCELLATION_CODE.ABORTED) {
     const err = new Error(reason);
     err.name = 'AbortError';
+    err.code = reason;
     err.__koAborted = true;
     return err;
   }
 
-  function abortAllPending(reason = 'ABORTED') {
+  function abortAllPending(reason = CANCELLATION_CODE.ABORTED) {
     clearPendingBatch();
     const pendingItems = Array.from(queue.values());
     queue.clear();
     for (const item of pendingItems) {
       if (!item || item.aborted) continue;
       item.aborted = true;
+      item.cleanupAbortListener();
       try {
         item.reject(makeCancellationError(reason));
-      } catch {}
+      } catch (_err) {
+        // Rejection callback error must not interrupt aborting remaining queued entries.
+      }
     }
     abortActiveInflightEntries();
   }
@@ -549,14 +576,16 @@ function createTranslationService({
       if (item && item.upstreamCtrl && typeof item.upstreamCtrl.abort === 'function' && (!item.upstreamSignal || !item.upstreamSignal.aborted)) {
         try {
           item.upstreamCtrl.abort();
-        } catch {}
+        } catch (_err) {
+          // Best-effort abort of buffered batch item during epoch bump or disposal.
+        }
       }
       settleBatchItem({ item, value: item.text });
     }
   }
 
   function isRequestContextStale(reqEpoch, reqEffectiveId) {
-    return disposed || epochMarks.size !== reqEpoch || getEffectiveProviderId() !== reqEffectiveId;
+    return disposed || epochCounter !== reqEpoch || getEffectiveProviderId() !== reqEffectiveId;
   }
 
   function filterLiveBatchItems({ items }) {
@@ -581,8 +610,8 @@ function createTranslationService({
       disposed ||
       !err ||
       err.__koAborted === true ||
-      err.message === 'ABORTED' ||
-      err.message === 'DISPOSED' ||
+      err.code === CANCELLATION_CODE.ABORTED ||
+      err.code === CANCELLATION_CODE.DISPOSED ||
       err.name === 'AbortError' ||
       typeof reqEpoch !== 'number' ||
       !reqEffectiveId ||
@@ -593,7 +622,9 @@ function createTranslationService({
     }
     try {
       onTranslationError(err, providerId);
-    } catch {}
+    } catch (_err) {
+      // Isolate user/host error reporter failures so translation queue processing continues.
+    }
   }
 
   function cacheAndSettleIfValid({ item, candidate }) {
@@ -793,7 +824,9 @@ function createTranslationService({
         for (const off of cleanups) {
           try {
             off();
-          } catch {}
+          } catch (_err) {
+            // Best-effort abort listener cleanup after batch completion.
+          }
         }
         for (const it of items) {
           if (!handedOffFallbackItems.has(it)) {
@@ -835,7 +868,7 @@ function createTranslationService({
     const cachedHit = getCachedSync(clean);
     if (cachedHit !== null) return cachedHit;
 
-    const reqEpoch = epochMarks.size;
+    const reqEpoch = epochCounter;
     const reqEffectiveId = getEffectiveProviderId();
     if (!reqEffectiveId) return text;
     const cacheKey = makeCacheKey(reqEffectiveId, clean);
@@ -931,7 +964,7 @@ function createTranslationService({
       .enqueue(
         async () => {
       if (disposed || upstreamSignal.aborted) return text;
-      if (epochMarks.size !== reqEpoch || getEffectiveProviderId() !== reqEffectiveId) {
+      if (epochCounter !== reqEpoch || getEffectiveProviderId() !== reqEffectiveId) {
         return text;
       }
       const recheck = getCachedSync(clean);
@@ -957,7 +990,7 @@ function createTranslationService({
 
       if (upstreamSignal.aborted) return text;
       if (candidate && candidate !== clean && !isInvalidCachedOrTranslatedText(candidate, clean)) {
-        if (!disposed && epochMarks.size === reqEpoch && getEffectiveProviderId() === reqEffectiveId) {
+        if (!disposed && epochCounter === reqEpoch && getEffectiveProviderId() === reqEffectiveId) {
           memCache.set(cacheKey, '' + candidate);
           scheduleSaveCache(reqEpoch);
         }
@@ -1001,11 +1034,13 @@ function createTranslationService({
     if (activeProv && typeof activeProv.onDeactivate === 'function') {
       try {
         activeProv.onDeactivate();
-      } catch {}
+      } catch (_err) {
+        // Provider deactivation hook error is isolated during disposal.
+      }
     }
     disposed = true;
     offRegistry();
-    abortAllPending('DISPOSED');
+    abortAllPending(CANCELLATION_CODE.DISPOSED);
     if (saveCacheTimer) {
       clearTimer(saveCacheTimer);
       saveCacheTimer = null;
@@ -1033,13 +1068,13 @@ function createTranslationService({
     bumpEpoch,
     abortAllPending,
     getCacheSize: () => memCache.size,
-    getEpoch: () => epochMarks.size,
+    getEpoch: () => epochCounter,
     getMemCache: () => memCache,
     subscribe,
     dispose,
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   createTranslationService,
-};
+});

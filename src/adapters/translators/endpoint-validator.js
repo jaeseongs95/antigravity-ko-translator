@@ -226,9 +226,10 @@ function isForbiddenIpv62001Subrange(g1, g2) {
 
 function isForbiddenIpv6Prefix(g0, g1, g2) {
   // 0000::/8 (RFC 4291) includes ::/128, ::1, ::ffff:0:0/96, NAT64 64:ff9b::/96, and RFC 8215 64:ff9b:1::/48.
+  // 5f00::/16 (RFC 9602) is reserved for Segment Routing over IPv6 (SRv6) SIDs.
   if ((g0 & 0xff00) === 0x0000 || (g0 & 0xfe00) === 0xfc00 || (g0 & 0xff00) === 0xff00) return true;
   if ((g0 & 0xffc0) === 0xfe80 || (g0 & 0xffc0) === 0xfec0) return true;
-  if (g0 === 0x2002) return true;
+  if (g0 === 0x2002 || g0 === 0x5f00) return true;
   if (g0 === 0x3fff && (g1 & 0xf000) === 0x0000) return true;
   return g0 === 0x2001 && isForbiddenIpv62001Subrange(g1, g2);
 }

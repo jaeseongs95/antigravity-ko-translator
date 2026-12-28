@@ -39,10 +39,10 @@ function translateStaticUiSync(rawText) {
   return defaultAntigravityCatalog.translateSync(rawText);
 }
 
-module.exports = {
+module.exports = Object.freeze({
   createAntigravityDictionaryCatalog,
   defaultAntigravityCatalog,
   translateStaticUiSync,
   formatDurationKo,
   translateToolClause,
-};
+});

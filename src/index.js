@@ -16,6 +16,7 @@
  */
 
 const { HOST_SURFACE } = require('./core/enums');
+const { sanitizeErrorLocal } = require('./core/secret-redactor');
 const bootstrapMod = require('./runtime/bootstrap');
 const hostAdapterMod = require('./adapters/antigravity/host-adapter');
 const {
@@ -65,7 +66,9 @@ function resolveDocumentFromV3Context(v3Ctx) {
       if (probe && probe.ownerDocument) {
         return probe.ownerDocument;
       }
-    } catch {}
+    } catch (_err) {
+      // Headless or disposed UI handle cannot supply an ownerDocument probe.
+    }
   }
   return null;
 }
@@ -119,24 +122,47 @@ function createMountedTranslatorInstance({ win, doc, initialSettings, resolvedHo
 
   const origDispose = instance.dispose;
   instance.dispose = function disposeWithQuickSettingsUi() {
+    let uiDisposeErr = null;
     try {
       quickSettingsUi.dispose();
-    } catch {}
-    return origDispose();
+    } catch (err) {
+      uiDisposeErr = err;
+    }
+    const res = origDispose();
+    if (uiDisposeErr) {
+      throw uiDisposeErr;
+    }
+    return res;
   };
   instance.openQuickSettings = () => quickSettingsUi.openModal();
   instance.closeQuickSettings = () => quickSettingsUi.closeModal();
 
-  if (resolvedHostCap && typeof resolvedHostCap.onDispose === 'function') {
+  try {
+    if (resolvedHostCap && typeof resolvedHostCap.onDispose === 'function') {
+      try {
+        resolvedHostCap.onDispose(() => {
+          instance.dispose();
+        });
+      } catch (disposeRegErr) {
+        // Isolate host onDispose registration errors so mount remains resilient.
+        void sanitizeErrorLocal(disposeRegErr, { fallbackCode: 'ERR_LIFECYCLE_DISPOSE_REG_FAILED' });
+      }
+    }
+    instance.start();
+    quickSettingsUi.start();
+  } catch (startErr) {
     try {
-      resolvedHostCap.onDispose(() => {
-        instance.dispose();
-      });
-    } catch {}
+      quickSettingsUi.dispose();
+    } catch (_uiErr) {
+      // Preserve primary initialization error while still cleaning up runtime instance below.
+    }
+    try {
+      origDispose();
+    } catch (_instErr) {
+      // Preserve primary initialization error during rollback cleanup.
+    }
+    throw startErr;
   }
-
-  instance.start();
-  quickSettingsUi.start();
   return instance;
 }
 
@@ -202,7 +228,9 @@ function mountIfBrowser(globalScope, hostCapabilityArg = null) {
   if (!isHostManaged && win.__agyKoTranslator && typeof win.__agyKoTranslator.dispose === 'function') {
     try {
       win.__agyKoTranslator.dispose();
-    } catch {}
+    } catch (_err) {
+      // Isolate errors from a previous standalone instance during hot-reload replacement.
+    }
   }
 
   // Under Extenra AddonManifest.v4 host mode, ignore mutable window globals; settings come exclusively from settingsBridge / ctx.storage.
@@ -249,9 +277,6 @@ function setup(ctx) {
   if (!resolvedHostCap) return null;
 
   const allowRemoteSubframe = resolvedHostCap.surface === HOST_SURFACE.REMOTE_WEB;
-  if (effectiveWin.__AGY_KO_TRANSLATOR_AUTO_MOUNT__ === false) {
-    return null;
-  }
   if (isBlockedInNonTopFrame(effectiveWin, allowRemoteSubframe)) {
     return null;
   }
@@ -264,7 +289,7 @@ function setup(ctx) {
   });
 }
 
-module.exports = {
+module.exports = Object.freeze({
   PLUGIN_VERSION,
   STYLE_ID,
   STATUSBAR_ADDON_ID,
@@ -282,4 +307,4 @@ module.exports = {
   mountIfBrowser,
   setup,
   activate: setup,
-};
+});

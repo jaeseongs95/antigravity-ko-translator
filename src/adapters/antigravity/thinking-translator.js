@@ -70,20 +70,22 @@ function createAntigravityThinkingTranslator({
   }
 
   function abortControllerSafely(ctrl) {
-    if (!ctrl || typeof ctrl.abort !== 'function') return;
+    if (!ctrl || typeof ctrl.abort !== 'function') return false;
+    if (ctrl.signal && ctrl.signal.aborted) return true;
     try {
       ctrl.abort();
-    } catch {}
+      return true;
+    } catch (err) {
+      return Boolean(err && err.name === 'AbortError');
+    }
   }
 
   function clearHostSlotJobs(el) {
     const jobs = el ? slotJobsByHost.get(el) : null;
     if (jobs) {
       for (const job of jobs.values()) {
-        if (job && job.ctrl && typeof job.ctrl.abort === 'function') {
-          try {
-            job.ctrl.abort();
-          } catch {}
+        if (job && job.ctrl) {
+          abortControllerSafely(job.ctrl);
         }
       }
       jobs.clear();
@@ -182,11 +184,7 @@ function createAntigravityThinkingTranslator({
       const abortCtrl = st.abortCtrl;
       if (abortCtrl) {
         st.abortCtrl = undefined;
-        if (typeof abortCtrl.abort === 'function') {
-          try {
-            abortCtrl.abort();
-          } catch {}
-        }
+        abortControllerSafely(abortCtrl);
       }
       const debounceId = st.streamDebounce;
       if (debounceId) {
@@ -236,7 +234,8 @@ function createAntigravityThinkingTranslator({
     try {
       return Boolean(isHostIgnoredElement(el));
     } catch {
-      return false;
+      // Fail-closed: if the host ignore predicate throws, do not mutate the element.
+      return true;
     }
   }
 
@@ -331,7 +330,7 @@ function createAntigravityThinkingTranslator({
         if (
           prevSlot &&
           prevSlot.getAttribute('data-agy-src') === chSrc &&
-          /[가-힣]/.test(prevSlot.textContent || '')
+          (/[가-힣]/.test(prevSlot.textContent || '') || domTokenizer.isWholeProtectedCodeBlock(ch))
         ) {
           slotTranslatedByEl.set(prevSlot, true);
           return { orig: ch, slot: prevSlot, alreadyDone: true, alreadyInflight: false, src: chSrc, slotKey };
@@ -768,6 +767,6 @@ function createAntigravityThinkingTranslator({
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   createAntigravityThinkingTranslator,
-};
+});

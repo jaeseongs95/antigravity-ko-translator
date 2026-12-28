@@ -58,14 +58,28 @@ const {
 } = qsFormatters;
 const {
   CLOUD_CUSTOM_MODEL_VALUE,
+  MAX_SEGMENTED_LABEL_CHARS,
   QUICK_SETTINGS_NODE_IDS,
   QUICK_SETTINGS_ACTION_IDS,
+  truncateDisplayLabel,
   buildCloudModelSelectOptions,
   buildQuickSettingsSchema,
 } = require('./quick-settings-schema');
 
 const MAX_FETCHED_MODELS_CACHE = 24;
+const MAX_HOST_REGISTRATION_ERRORS = 50;
 const SAFE_EXPORT_JSON_MIME = 'application/json';
+
+function abortControllerSafe(ac) {
+  if (!ac || typeof ac.abort !== 'function') return false;
+  if (ac.signal && ac.signal.aborted) return true;
+  try {
+    ac.abort();
+    return true;
+  } catch (err) {
+    return Boolean(err && err.name === 'AbortError');
+  }
+}
 
 function computeStatusBadgeView(status) {
   const safe = status && typeof status === 'object' ? status : {};
@@ -73,21 +87,22 @@ function computeStatusBadgeView(status) {
     return { text: '설정 오류', variant: 'danger' };
   }
   if (!safe.enabled) {
-    return { text: '꺼짐', variant: 'muted' };
+    return { text: '꺼짐', variant: 'default' };
   }
   if (!qsFormatters.isTranslationActiveStatus(safe)) {
-    return { text: '번역 꺼짐', variant: 'muted' };
+    return { text: '번역 꺼짐', variant: 'default' };
   }
   if (safe.provider === BUILTIN_PROVIDER_ID.LOCAL_LLM) {
-    return { text: '활성 · 로컬 LLM', variant: 'ok' };
+    return { text: '활성 · 로컬 LLM', variant: 'success' };
   }
   if (safe.provider === BUILTIN_PROVIDER_ID.CLOUD_API) {
-    return { text: '활성 · 외부 API', variant: 'ok' };
+    return { text: '활성 · 외부 API', variant: 'success' };
   }
   if (safe.provider === BUILTIN_PROVIDER_ID.GOOGLE_TRANSLATE) {
-    return { text: '활성 · 구글 번역', variant: 'ok' };
+    return { text: '활성 · 구글 번역', variant: 'success' };
   }
-  return { text: `활성 · ${safe.provider || '커스텀'}`, variant: 'ok' };
+  const safeProvider = truncateDisplayLabel(safe.provider || '커스텀', MAX_SEGMENTED_LABEL_CHARS);
+  return { text: `활성 · ${safeProvider}`, variant: 'success' };
 }
 
 function makeModelCacheKey(presetId, baseUrl) {
@@ -193,23 +208,21 @@ function createQuickSettingsUi({
         : null;
     const { signal, onExternalAbort } = qsFormatters.composeAbortWithExternalSignal(ac, lifecycleSignal);
     const timer = managedSetTimeout(() => {
-      try {
-        ac.abort();
-      } catch {}
+      abortControllerSafe(ac);
     }, timeoutMs);
     return {
       signal,
       abort() {
-        try {
-          ac.abort();
-        } catch {}
+        abortControllerSafe(ac);
       },
       cleanup() {
         managedClearTimeout(timer);
         if (onExternalAbort && lifecycleSignal && typeof lifecycleSignal.removeEventListener === 'function') {
           try {
             lifecycleSignal.removeEventListener('abort', onExternalAbort);
-          } catch {}
+          } catch (err) {
+            recordHostRegistrationError('lifecycle.removeAbortListener', err);
+          }
         }
       },
     };
@@ -282,12 +295,16 @@ function createQuickSettingsUi({
   let cloudTestToken = null;
   let deleteToken = null;
   let keyStatusToken = null;
+  let updateSeq = 0;
   const cleanupListeners = [];
   const hostRegistrations = [];
   const hostRegistrationErrors = [];
 
   function recordHostRegistrationError(area, err) {
     const code = qsFormatters.sanitizeUiErrorCode(err, 'ERR_HOST_REGISTRATION_FAILED', securityFacade);
+    if (hostRegistrationErrors.length >= MAX_HOST_REGISTRATION_ERRORS) {
+      hostRegistrationErrors.shift();
+    }
     hostRegistrationErrors.push(Object.freeze({ area, code }));
   }
 
@@ -316,7 +333,9 @@ function createQuickSettingsUi({
         if (typeof target.removeEventListener === 'function') {
           target.removeEventListener(type, fn, opts);
         }
-      } catch {}
+      } catch (err) {
+        recordHostRegistrationError(`removeEventListener.${type}`, err);
+      }
     });
   }
 
@@ -328,6 +347,7 @@ function createQuickSettingsUi({
     llmTestToken = {};
     deleteToken = {};
     keyStatusToken = {};
+    updateSeq += 1;
     lastUpdateInfo = null;
     fetchedModelsCache.clear();
     if (activeModelFetchAbort) {
@@ -342,7 +362,9 @@ function createQuickSettingsUi({
       const fn = sessionCleanups.pop();
       try {
         if (typeof fn === 'function') fn();
-      } catch {}
+      } catch (err) {
+        recordHostRegistrationError('sessionCleanup', err);
+      }
     }
     if (!sess) return;
     sess.closed = true;
@@ -420,6 +442,7 @@ function createQuickSettingsUi({
       copyingDiag: Boolean(sess.copyingDiag),
       hasFeedback: Boolean(sess.feedbackText),
       saveInProgress: Boolean(saveInProgress),
+      isModalSurface: activeSurface !== 'settings-page',
     };
 
     const tree = buildQuickSettingsSchema(vm);
@@ -553,7 +576,18 @@ function createQuickSettingsUi({
       return { saved: false, ok: false, reason: 'ERR_SECRETS_UNAVAILABLE' };
     }
     const secretKey = getCloudSecretKeyForPreset(targetPresetId);
-    const res = await secretsFacade.set(secretKey, rawKey);
+    let res;
+    try {
+      res = await secretsFacade.set(secretKey, rawKey);
+    } catch (err) {
+      const secCode = qsFormatters.sanitizeUiErrorCode(err, 'ERR_SECRETS_SAVE_FAILED', securityFacade);
+      return {
+        saved: false,
+        ok: false,
+        reason: secCode,
+        diagnostic: sanitizeDiagnosticObject(null, DIAGNOSTIC_CATEGORY.AUTH),
+      };
+    }
     if (!res || res.ok !== true) {
       const secCode = qsFormatters.sanitizeUiErrorCode(res, 'ERR_SECRETS_SAVE_FAILED', securityFacade);
       return {
@@ -582,53 +616,67 @@ function createQuickSettingsUi({
       activeModelFetchAbort.abort();
       activeModelFetchAbort = null;
     }
-    if (!secretsFacade.available) {
-      if (!silent) {
-        setCloudTest(sess, 'Extenra v6.1.0 이상 호스트의 시크릿 저장소가 필요합니다.', 'err');
-        pushSessionUpdate(sess);
-      }
-      return false;
-    }
-    if (!effectiveFetch) {
-      if (!silent) {
-        setCloudTest(sess, 'fetch API를 사용할 수 없습니다.', 'err');
-        pushSessionUpdate(sess);
-      }
-      return false;
-    }
-    const activePresetId = '' + sess.form.cloudPreset;
-    const presetObj = getCloudPreset(activePresetId);
-    const presetBaseUrl = '' + presetObj.baseUrl;
-    const activeBaseUrl = '' + (String(sess.form.cloudBaseUrl || '').trim() || presetBaseUrl);
-    const cacheKey = makeModelCacheKey(activePresetId, activeBaseUrl);
-    if (!silent) {
-      const secretSave = await persistPendingCloudSecretIfEntered(sess);
-      if (reqToken !== modelFetchToken || disposed || sess.closed) return false;
-      if (!secretSave.ok) {
-        setCloudTest(sess, qsFormatters.formatErrorMessage(secretSave, securityFacade), 'err');
-        pushSessionUpdate(sess);
+    let reqCtrl = null;
+    try {
+      if (!secretsFacade.available) {
+        if (!silent) {
+          setCloudTest(sess, 'Extenra v6.1.0 이상 호스트의 시크릿 저장소가 필요합니다.', 'err');
+        }
         return false;
       }
-    }
-    const hasKey = await secretsFacade.has(getCloudSecretKeyForPreset(activePresetId));
-    if (reqToken !== modelFetchToken || disposed || sess.closed) return false;
-    if (!hasKey) {
-      if (!silent) {
-        setCloudTest(sess, 'API 키를 입력한 뒤 [불러오기]를 눌러 주세요.', 'err');
-        pushSessionUpdate(sess);
+      if (!effectiveFetch) {
+        if (!silent) {
+          setCloudTest(sess, 'fetch API를 사용할 수 없습니다.', 'err');
+        }
+        return false;
       }
-      return false;
-    }
+      const activePresetId = '' + sess.form.cloudPreset;
+      const presetObj = getCloudPreset(activePresetId);
+      const presetBaseUrl = '' + presetObj.baseUrl;
+      const activeBaseUrl = '' + (String(sess.form.cloudBaseUrl || '').trim() || presetBaseUrl);
+      const normalizedActiveBaseUrl = stripTrailingSlashes(activeBaseUrl);
+      const cacheKey = makeModelCacheKey(activePresetId, activeBaseUrl);
+      if (!silent) {
+        const secretSave = await persistPendingCloudSecretIfEntered(sess);
+        if (reqToken !== modelFetchToken || disposed || sess.closed) return false;
+        if (!secretSave.ok) {
+          setCloudTest(sess, qsFormatters.formatErrorMessage(secretSave, securityFacade), 'err');
+          return false;
+        }
+      }
+      let hasKey = false;
+      try {
+        hasKey = Boolean(await secretsFacade.has(getCloudSecretKeyForPreset(activePresetId)));
+      } catch (err) {
+        if (reqToken !== modelFetchToken || disposed || sess.closed) return false;
+        if (!silent) {
+          setCloudTest(
+            sess,
+            qsFormatters.formatUiInputOrProbeError(err, securityFacade, {
+              fallbackCode: 'ERR_SECRETS_READ_FAILED',
+              prefix: 'API 키 확인 실패',
+            }),
+            'err'
+          );
+        }
+        return false;
+      }
+      if (reqToken !== modelFetchToken || disposed || sess.closed) return false;
+      if (!hasKey) {
+        if (!silent) {
+          setCloudTest(sess, 'API 키를 입력한 뒤 [불러오기]를 눌러 주세요.', 'err');
+        }
+        return false;
+      }
 
-    sess.cloudModelsLoading = true;
-    if (!silent) {
-      setCloudTest(sess, 'API 제공자에서 모델 목록을 불러오는 중...', 'info');
-    }
-    pushSessionUpdate(sess);
+      sess.cloudModelsLoading = true;
+      if (!silent) {
+        setCloudTest(sess, 'API 제공자에서 모델 목록을 불러오는 중...', 'info');
+      }
+      pushSessionUpdate(sess);
 
-    const reqCtrl = createLinkedAbortController(10000);
-    activeModelFetchAbort = reqCtrl;
-    try {
+      reqCtrl = createLinkedAbortController(10000);
+      activeModelFetchAbort = reqCtrl;
       const res = await fetchCloudApiModels({
         config: {
           preset: activePresetId,
@@ -639,7 +687,14 @@ function createQuickSettingsUi({
         fetchFn: effectiveFetch,
         signal: reqCtrl.signal,
       });
-      if (reqToken !== modelFetchToken || disposed || sess.closed || sess.form.cloudPreset !== activePresetId) {
+      const currentBaseUrl = stripTrailingSlashes(String(sess.form.cloudBaseUrl || '').trim() || presetBaseUrl);
+      if (
+        reqToken !== modelFetchToken ||
+        disposed ||
+        sess.closed ||
+        sess.form.cloudPreset !== activePresetId ||
+        currentBaseUrl !== normalizedActiveBaseUrl
+      ) {
         return false;
       }
       if (res.ok && Array.isArray(res.models) && res.models.length > 0) {
@@ -649,18 +704,30 @@ function createQuickSettingsUi({
         if (!silent) {
           setCloudTest(sess, `모델 목록 ${res.models.length}개를 불러왔습니다.`, 'ok');
         }
-        pushSessionUpdate(sess);
         return true;
       }
       if (!silent) {
         setCloudTest(sess, qsFormatters.formatCloudResultFailure('모델 목록 불러오기 실패', res, securityFacade), 'err');
-        pushSessionUpdate(sess);
+      }
+      return false;
+    } catch (err) {
+      if (reqToken === modelFetchToken && !disposed && !sess.closed && !silent) {
+        setCloudTest(
+          sess,
+          qsFormatters.formatUiInputOrProbeError(err, securityFacade, {
+            fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED',
+            prefix: '모델 목록 불러오기 실패',
+          }),
+          'err'
+        );
       }
       return false;
     } finally {
-      reqCtrl.cleanup();
-      if (activeModelFetchAbort === reqCtrl) {
-        activeModelFetchAbort = null;
+      if (reqCtrl) {
+        reqCtrl.cleanup();
+        if (activeModelFetchAbort === reqCtrl) {
+          activeModelFetchAbort = null;
+        }
       }
       if (reqToken === modelFetchToken && !disposed && !sess.closed) {
         sess.cloudModelsLoading = false;
@@ -675,7 +742,7 @@ function createQuickSettingsUi({
     if (!secretsFacade.available) {
       sess.cloudKeyExists = false;
       sess.cloudKeyStatusText = 'Extenra v6.1.0+ 필요';
-      sess.cloudKeyStatusVariant = 'warn';
+      sess.cloudKeyStatusVariant = 'warning';
       pushSessionUpdate(sess);
       return false;
     }
@@ -688,7 +755,10 @@ function createQuickSettingsUi({
       sess.cloudKeyExists = exists;
       if (exists) {
         sess.cloudKeyStatusText = `저장됨 · ${qsFormatters.formatPersistenceLabel(mode)}`;
-        sess.cloudKeyStatusVariant = mode === SECRETS_PERSISTENCE_MODE.SESSION_MEMORY ? 'warn' : 'ok';
+        sess.cloudKeyStatusVariant =
+          mode === SECRETS_PERSISTENCE_MODE.SESSION_MEMORY || mode === SECRETS_PERSISTENCE_MODE.MEMORY
+            ? 'warning'
+            : 'success';
         pushSessionUpdate(sess);
         const presetObj = getCloudPreset(activePresetId);
         const presetBaseUrl = '' + presetObj.baseUrl;
@@ -710,7 +780,7 @@ function createQuickSettingsUi({
         }
       } else {
         sess.cloudKeyStatusText = `미등록 · ${qsFormatters.formatPersistenceLabel(mode)}`;
-        sess.cloudKeyStatusVariant = 'muted';
+        sess.cloudKeyStatusVariant = 'default';
         pushSessionUpdate(sess);
       }
       return exists;
@@ -718,7 +788,7 @@ function createQuickSettingsUi({
       if (reqToken === keyStatusToken && !disposed && !sess.closed) {
         sess.cloudKeyExists = false;
         sess.cloudKeyStatusText = '확인 실패';
-        sess.cloudKeyStatusVariant = 'warn';
+        sess.cloudKeyStatusVariant = 'warning';
         pushSessionUpdate(sess);
       }
       return false;
@@ -745,8 +815,17 @@ function createQuickSettingsUi({
     }
   }
 
-  function applyUpdateStatus(sess, info) {
+  function composeUpdateHostHintText(sess, hostInfo) {
+    const parts = [];
+    const hostHint = qsFormatters.formatUpdateHostHint(hostInfo);
+    if (hostHint) parts.push(hostHint);
+    if (sess.updateSubscriptionHint) parts.push(sess.updateSubscriptionHint);
+    return parts.join(' ');
+  }
+
+  function applyUpdateStatus(sess, info, reqSeq = null) {
     if (disposed || sess.closed) return;
+    if (reqSeq !== null && reqSeq !== updateSeq) return;
     const infoCode = info ? qsFormatters.sanitizeUiErrorCode(info, 'ERR_UNKNOWN', securityFacade) : null;
     if (!info || info.supported === false || infoCode === 'ERR_UPDATE_DESKTOP_ONLY') {
       sess.showUpdatesBar = false;
@@ -759,8 +838,57 @@ function createQuickSettingsUi({
     setUpdateMsg(sess, view.text, view.kind);
     sess.showUpdateApply = Boolean(view.showApply);
     sess.activeReleaseUrl = qsFormatters.sanitizeOfficialReleaseUrl(info.releaseUrl);
-    sess.updateHostHintText = qsFormatters.formatUpdateHostHint(info.host || null);
+    sess.updateHostHintText = composeUpdateHostHintText(sess, info.host || null);
     pushSessionUpdate(sess);
+  }
+
+  function syncSessionFromConfigSnapshot(sess) {
+    if (!sess || sess.closed) return;
+    const cfg = translator.getConfigSnapshot();
+    const llmCfg = { ...DEFAULT_LLM_CONFIG, ...(cfg.llmConfig || {}) };
+    const cloudCfg = { ...DEFAULT_CLOUD_API_CONFIG, ...(cfg.cloudApiConfig || {}) };
+    const nextPreset = getCloudPreset(cloudCfg.preset);
+    const nextPresetId = '' + nextPreset.id;
+    const nextPresetBaseUrl = '' + nextPreset.baseUrl;
+    let nextBaseUrl = '' + String(cloudCfg.baseUrl || nextPresetBaseUrl);
+    try {
+      nextBaseUrl =
+        '' + validateCloudApiConfig({ preset: nextPresetId, baseUrl: nextBaseUrl }, { requireModel: false }).baseUrl;
+    } catch {
+      nextBaseUrl = nextPresetBaseUrl;
+    }
+    const savedPresetModel = String(cloudCfg.model || '').trim();
+    sess.baseCloudApiConfig = {
+      preset: '' + (cloudCfg.preset || 'openai'),
+      baseUrl: '' + nextBaseUrl,
+      model: '' + savedPresetModel,
+      timeoutMs: Number(cloudCfg.timeoutMs) || 20000,
+    };
+    sess.customProviders = Array.isArray(cfg.customProviders) ? cfg.customProviders.slice() : [];
+    sess.savedPresetId = '' + nextPreset.id;
+    sess.savedPresetModel = '' + savedPresetModel;
+    sess.hasErrorBanner = Boolean(cfg.failClosed);
+    sess.errorBannerText = cfg.settingsMissing
+      ? '설정 파일이 없어 안전 차단 상태입니다. 저장하면 기본 설정으로 복구됩니다.'
+      : `설정 오류(${qsFormatters.sanitizeUiErrorCode(cfg.lastError, 'SETTINGS_FILE_CORRUPTED', securityFacade)})로 안전 차단 상태입니다.`;
+    sess.form.provider = '' + (cfg.provider || DEFAULT_PROVIDER_ID);
+    sess.form.llmApiFormat =
+      llmCfg.apiFormat === LOCAL_LLM_FORMAT.OPENAI || llmCfg.apiFormat === LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT
+        ? 'openai'
+        : 'ollama';
+    sess.form.llmBaseUrl = '' + String(llmCfg.baseUrl || 'http://127.0.0.1:11434');
+    sess.form.llmModel = '' + String(llmCfg.model || 'gemma3:4b');
+    sess.form.llmTimeoutMs = '' + String(Number(llmCfg.timeoutMs) || 15000);
+    sess.form.llmAllowRemoteHttps = Boolean(llmCfg.allowRemoteHttps);
+    sess.form.cloudPreset = '' + nextPreset.id;
+    sess.form.cloudBaseUrl = '' + nextBaseUrl;
+    sess.form.cloudTimeoutMs = '' + String(Number(cloudCfg.timeoutMs) || 20000);
+    sess.form.cloudApiKeyDraft = '';
+    sess.form.translateStaticUi = cfg.failClosed ? true : Boolean(cfg.enabled && cfg.translateStaticUi);
+    sess.form.translateThinking = cfg.failClosed ? true : Boolean(cfg.enabled && cfg.translateThinking);
+    sess.form.showThinking = Boolean(cfg.showThinking);
+    const cachedList = getCachedModelsLru(makeModelCacheKey(nextPresetId, nextBaseUrl)) || [];
+    applyCloudModelOptions(sess, cachedList, savedPresetModel);
   }
 
   function createSession({ initialError = null } = {}) {
@@ -810,7 +938,7 @@ function createQuickSettingsUi({
       llmTestText: '로컬 LLM 서버 응답을 테스트할 수 있습니다.',
       cloudKeyExists: false,
       cloudKeyDeleting: false,
-      cloudKeyStatusVariant: secretsFacade.available ? 'muted' : 'warn',
+      cloudKeyStatusVariant: secretsFacade.available ? 'default' : 'warning',
       cloudKeyStatusText: secretsFacade.available ? '확인 중...' : 'Extenra v6.1.0+ 필요',
       cloudModelsLoading: false,
       cloudModelOptions: [],
@@ -822,6 +950,7 @@ function createQuickSettingsUi({
       showUpdatesBar: false,
       updateStatusKind: 'ok',
       updateStatusText: '최신 버전',
+      updateSubscriptionHint: '',
       updateHostHintText: '',
       activeReleaseUrl: null,
       updateReleaseOpening: false,
@@ -900,36 +1029,49 @@ function createQuickSettingsUi({
         try {
           const unsubUpdates = updatesFacade.onStatusChange((ev) => {
             if (disposed || sess.closed || !ev || typeof ev !== 'object') return;
+            const evSeq = ++updateSeq;
             if (ev.plugin && typeof ev.plugin === 'object') {
-              applyUpdateStatus(sess, {
-                ...(lastUpdateInfo || {}),
-                ...ev.plugin,
-                supported: ev.plugin.supported !== false,
-                host: ev.host || (lastUpdateInfo && lastUpdateInfo.host) || null,
-              });
+              applyUpdateStatus(
+                sess,
+                {
+                  ...(lastUpdateInfo || {}),
+                  ...ev.plugin,
+                  supported: ev.plugin.supported !== false,
+                  host: ev.host || (lastUpdateInfo && lastUpdateInfo.host) || null,
+                },
+                evSeq
+              );
             } else if (ev.host && typeof ev.host === 'object' && sess.showUpdatesBar) {
-              sess.updateHostHintText = qsFormatters.formatUpdateHostHint(ev.host);
+              sess.updateHostHintText = composeUpdateHostHintText(sess, ev.host);
               pushSessionUpdate(sess);
             }
           });
           if (typeof unsubUpdates === 'function') {
             sessionCleanups.push(unsubUpdates);
           }
-        } catch {
-          sess.updateHostHintText =
+        } catch (err) {
+          recordHostRegistrationError('updates.onStatusChange', err);
+          sess.updateSubscriptionHint =
             '실시간 업데이트 알림 구독에 실패했습니다. [업데이트 확인] 버튼으로 수동 확인해 주세요.';
+          sess.updateHostHintText = sess.updateSubscriptionHint;
         }
       }
-      Promise.resolve(updatesFacade.getStatus())
-        .then((initialStatus) => applyUpdateStatus(sess, initialStatus))
+      const initUpdateSeq = ++updateSeq;
+      Promise.resolve()
+        .then(() => updatesFacade.getStatus())
+        .then((initialStatus) => applyUpdateStatus(sess, initialStatus, initUpdateSeq))
         .catch((err) => {
-          if (disposed || sess.closed) return;
-          applyUpdateStatus(sess, {
-            ok: false,
-            supported: true,
-            updateAvailable: false,
-            reason: qsFormatters.sanitizeUiErrorCode(err, 'ERR_UPDATE_STATUS_FAILED', securityFacade),
-          });
+          if (disposed || sess.closed || initUpdateSeq !== updateSeq) return;
+          applyUpdateStatus(
+            sess,
+            {
+              ok: false,
+              supported: true,
+              updateAvailable: false,
+              reason: qsFormatters.sanitizeUiErrorCode(err, 'ERR_UPDATE_STATUS_FAILED', securityFacade),
+            },
+            initUpdateSeq
+          );
         });
     }
 
@@ -943,9 +1085,10 @@ function createQuickSettingsUi({
       closeModal();
       return;
     }
-    if (activeSurface === 'settings-page') {
-      teardownActiveSession();
-      activeSurface = null;
+    if (activeSurface === 'settings-page' && activeSession && !activeSession.closed) {
+      syncSessionFromConfigSnapshot(activeSession);
+      setSessionFeedback(activeSession, '변경 사항을 되돌렸습니다.', UI_FEEDBACK_KIND.INFO);
+      void refreshCloudKeyStatus(activeSession, { autoLoadModels: false });
     }
   }
 
@@ -992,10 +1135,9 @@ function createQuickSettingsUi({
           }
           setSessionFeedback(sess, 'API 키를 안전하게 저장하는 중...', UI_FEEDBACK_KIND.INFO);
           const secretRes = await persistPendingCloudSecretIfEntered(sess);
+          if (disposed || sess.closed) return;
           if (!secretRes.ok) {
-            if (!disposed && !sess.closed) {
-              setSessionFeedback(sess, qsFormatters.formatErrorMessage(secretRes, securityFacade), UI_FEEDBACK_KIND.ERR);
-            }
+            setSessionFeedback(sess, qsFormatters.formatErrorMessage(secretRes, securityFacade), UI_FEEDBACK_KIND.ERR);
             return;
           }
           secretSavedBeforeSettings = secretRes.saved === true;
@@ -1013,9 +1155,8 @@ function createQuickSettingsUi({
         };
       }
 
-      if (!disposed && !sess.closed) {
-        setSessionFeedback(sess, '설정을 저장하는 중...', UI_FEEDBACK_KIND.INFO);
-      }
+      if (disposed || sess.closed) return;
+      setSessionFeedback(sess, '설정을 저장하는 중...', UI_FEEDBACK_KIND.INFO);
       let res;
       try {
         res = await translator.saveSettings(patch);
@@ -1041,6 +1182,9 @@ function createQuickSettingsUi({
       }
       if (disposed || sess.closed) return;
       sess.hasErrorBanner = false;
+      if (activeSurface !== 'modal') {
+        syncSessionFromConfigSnapshot(sess);
+      }
       setSessionFeedback(sess, '저장 및 적용 완료', UI_FEEDBACK_KIND.OK);
       uiFeedback.showToast({
         message: resetToDefaults ? '설정을 안전한 기본값으로 복구했습니다.' : '한국어 번역 설정을 저장했습니다.',
@@ -1049,6 +1193,10 @@ function createQuickSettingsUi({
       });
       if (activeSurface === 'modal') {
         closeModal();
+      }
+    } catch (err) {
+      if (!disposed && !sess.closed) {
+        setSessionFeedback(sess, qsFormatters.formatErrorMessage(err, securityFacade), UI_FEEDBACK_KIND.ERR);
       }
     } finally {
       saveInProgress = false;
@@ -1099,12 +1247,23 @@ function createQuickSettingsUi({
         return;
       }
       let modelCount = null;
-      try {
-        const data = await res.json();
+      if (typeof res.json === 'function') {
+        let data;
+        try {
+          data = await res.json();
+        } catch {
+          if (reqToken !== llmTestToken || disposed || sess.closed) return;
+          setLlmTest(sess, '연결 실패 (ERR_LLM_INVALID_RESPONSE: JSON 응답이 아닙니다)', 'err');
+          return;
+        }
         if (reqToken !== llmTestToken || disposed || sess.closed) return;
-        if (data && Array.isArray(data.models)) modelCount = data.models.length;
-        else if (data && Array.isArray(data.data)) modelCount = data.data.length;
-      } catch {}
+        if (!data || typeof data !== 'object') {
+          setLlmTest(sess, '연결 실패 (ERR_LLM_INVALID_RESPONSE: 응답 형식이 올바르지 않습니다)', 'err');
+          return;
+        }
+        if (Array.isArray(data.models)) modelCount = data.models.length;
+        else if (Array.isArray(data.data)) modelCount = data.data.length;
+      }
       if (reqToken !== llmTestToken || disposed || sess.closed) return;
       setLlmTest(sess, modelCount !== null ? `연결 성공 · 모델 ${modelCount}개 확인` : '연결 성공', 'ok');
     } catch (err) {
@@ -1184,6 +1343,17 @@ function createQuickSettingsUi({
           activeCloudTestAbort = null;
         }
       }
+    } catch (err) {
+      if (reqToken === cloudTestToken && !disposed && !sess.closed) {
+        setCloudTest(
+          sess,
+          qsFormatters.formatUiInputOrProbeError(err, securityFacade, {
+            fallbackCode: 'ERR_CLOUD_API_REQUEST_FAILED',
+            prefix: '연결 실패',
+          }),
+          'err'
+        );
+      }
     } finally {
       if (reqToken === cloudTestToken && !disposed && !sess.closed) {
         sess.cloudTesting = false;
@@ -1197,7 +1367,8 @@ function createQuickSettingsUi({
     const reqToken = {};
     deleteToken = reqToken;
     const activePresetId = '' + sess.form.cloudPreset;
-    const activeCacheKey = makeModelCacheKey(activePresetId, String(sess.form.cloudBaseUrl || '').trim());
+    const presetBaseUrl = '' + getCloudPreset(activePresetId).baseUrl;
+    const activeCacheKey = makeModelCacheKey(activePresetId, String(sess.form.cloudBaseUrl || '').trim() || presetBaseUrl);
     const secretKey = getCloudSecretKeyForPreset(activePresetId);
     sess.cloudKeyDeleting = true;
     pushSessionUpdate(sess);
@@ -1215,6 +1386,11 @@ function createQuickSettingsUi({
       applyCloudModelOptions(sess, [], activePresetId === sess.savedPresetId ? sess.savedPresetModel : '');
       sess.form.cloudApiKeyDraft = '';
       setCloudTest(sess, '저장된 API 키를 삭제했습니다.', 'info');
+    } catch (err) {
+      if (reqToken === deleteToken && !disposed && !sess.closed && sess.form.cloudPreset === activePresetId) {
+        const delCode = qsFormatters.sanitizeUiErrorCode(err, 'ERR_SECRETS_DELETE_FAILED', securityFacade);
+        setCloudTest(sess, `API 키 삭제에 실패했습니다 (${delCode}).`, 'err');
+      }
     } finally {
       if (reqToken === deleteToken && !disposed && !sess.closed && sess.form.cloudPreset === activePresetId) {
         sess.cloudKeyDeleting = false;
@@ -1244,6 +1420,10 @@ function createQuickSettingsUi({
       }
       if (saveInProgress) return;
       await handleSave(sess, { resetToDefaults: true });
+    } catch (err) {
+      if (!disposed && !sess.closed) {
+        setSessionFeedback(sess, qsFormatters.formatErrorMessage(err, securityFacade), UI_FEEDBACK_KIND.ERR);
+      }
     } finally {
       sess.recovering = false;
       pushSessionUpdate(sess);
@@ -1272,6 +1452,13 @@ function createQuickSettingsUi({
       const okMsg = '설정을 JSON 파일로 내보냈습니다. (API 키 제외)';
       setSessionFeedback(sess, okMsg, UI_FEEDBACK_KIND.OK);
       uiFeedback.showToast({ message: okMsg, variant: UI_TOAST_VARIANT.SUCCESS, durationMs: 2600 });
+    } catch (err) {
+      if (!disposed && !sess.closed) {
+        const exportCode = qsFormatters.sanitizeUiErrorCode(err, 'ERR_FILE_EXPORT_FAILED', securityFacade);
+        const msg = `설정 내보내기 실패 (${exportCode})`;
+        setSessionFeedback(sess, msg, UI_FEEDBACK_KIND.ERR);
+        uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.ERROR });
+      }
     } finally {
       sess.exporting = false;
       pushSessionUpdate(sess);
@@ -1343,15 +1530,30 @@ function createQuickSettingsUi({
           return;
         }
         sess.hasErrorBanner = false;
+        if (activeSurface !== 'modal') {
+          syncSessionFromConfigSnapshot(sess);
+        }
         const okMsg = '가져온 설정을 적용했습니다.';
         setSessionFeedback(sess, okMsg, UI_FEEDBACK_KIND.OK);
         uiFeedback.showToast({ message: okMsg, variant: UI_TOAST_VARIANT.SUCCESS, durationMs: 2600 });
         if (activeSurface === 'modal') {
           closeModal();
         }
+      } catch (err) {
+        if (!disposed && !sess.closed) {
+          const msg = qsFormatters.formatErrorMessage(err, securityFacade);
+          setSessionFeedback(sess, msg, UI_FEEDBACK_KIND.ERR);
+          uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.ERROR });
+        }
       } finally {
         saveInProgress = false;
         pushSessionUpdate(sess);
+      }
+    } catch (err) {
+      if (!disposed && !sess.closed) {
+        const msg = qsFormatters.formatImportErrorMessage(err, securityFacade);
+        setSessionFeedback(sess, msg, UI_FEEDBACK_KIND.ERR);
+        uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.ERROR });
       }
     } finally {
       sess.importing = false;
@@ -1377,6 +1579,13 @@ function createQuickSettingsUi({
       const okMsg = '진단 정보를 클립보드에 복사했습니다.';
       setSessionFeedback(sess, okMsg, UI_FEEDBACK_KIND.OK);
       uiFeedback.showToast({ message: okMsg, variant: UI_TOAST_VARIANT.SUCCESS, durationMs: 2200 });
+    } catch (err) {
+      if (!disposed && !sess.closed) {
+        const clipCode = qsFormatters.sanitizeUiErrorCode(err, 'ERR_CLIPBOARD_WRITE_FAILED', securityFacade);
+        const msg = `진단 복사 실패 (${clipCode})`;
+        setSessionFeedback(sess, msg, UI_FEEDBACK_KIND.ERR);
+        uiFeedback.showToast({ message: msg, variant: UI_TOAST_VARIANT.ERROR });
+      }
     } finally {
       sess.copyingDiag = false;
       pushSessionUpdate(sess);
@@ -1421,6 +1630,11 @@ function createQuickSettingsUi({
           return;
         }
         runClearCacheNow(sess);
+      } catch (err) {
+        if (!disposed && !sess.closed) {
+          const errCode = qsFormatters.sanitizeUiErrorCode(err, 'ERR_UNKNOWN', securityFacade);
+          setSessionFeedback(sess, `캐시 초기화 중 오류가 발생했습니다 (${errCode}).`, UI_FEEDBACK_KIND.ERR);
+        }
       } finally {
         sess.clearingCache = false;
         pushSessionUpdate(sess);
@@ -1432,14 +1646,15 @@ function createQuickSettingsUi({
 
   async function handleCheckUpdate(sess) {
     if (sess.updateBusy || disposed || sess.closed || !updatesFacade.available) return;
+    const reqSeq = ++updateSeq;
     sess.updateBusy = true;
     setUpdateMsg(sess, '업데이트를 확인하는 중...', 'info');
     pushSessionUpdate(sess);
     try {
       const res = await updatesFacade.check();
-      applyUpdateStatus(sess, res);
+      applyUpdateStatus(sess, res, reqSeq);
     } catch (err) {
-      if (!disposed && !sess.closed) {
+      if (!disposed && !sess.closed && reqSeq === updateSeq) {
         const errCode = qsFormatters.sanitizeUiErrorCode(err, 'ERR_UPDATE_CHECK_FAILED', securityFacade);
         setUpdateMsg(
           sess,
@@ -1455,12 +1670,13 @@ function createQuickSettingsUi({
 
   async function handleApplyUpdate(sess) {
     if (sess.updateBusy || disposed || sess.closed || !updatesFacade.available) return;
+    const reqSeq = ++updateSeq;
     sess.updateBusy = true;
     setUpdateMsg(sess, '업데이트를 검증·적용하는 중...', 'info');
     pushSessionUpdate(sess);
     try {
       const res = await updatesFacade.requestUpdate();
-      if (disposed || sess.closed) return;
+      if (disposed || sess.closed || reqSeq !== updateSeq) return;
       const updateCode = res ? qsFormatters.sanitizeUiErrorCode(res, 'ERR_PLUGIN_UPDATE_FAILED', securityFacade) : null;
       if (!res || res.supported === false || updateCode === 'ERR_UPDATE_DESKTOP_ONLY') {
         sess.showUpdatesBar = false;
@@ -1488,7 +1704,7 @@ function createQuickSettingsUi({
         }
       }
     } catch (err) {
-      if (!disposed && !sess.closed) {
+      if (!disposed && !sess.closed && reqSeq === updateSeq) {
         const errCode = qsFormatters.sanitizeUiErrorCode(err, 'ERR_PLUGIN_UPDATE_FAILED', securityFacade);
         setUpdateMsg(
           sess,
@@ -1513,6 +1729,14 @@ function createQuickSettingsUi({
       if (disposed || sess.closed) return;
       if (!res || res.ok !== true) {
         const navCode = qsFormatters.sanitizeUiErrorCode(res, 'ERR_OPEN_EXTERNAL_FAILED', securityFacade);
+        uiFeedback.showToast({
+          message: `릴리즈 페이지를 열지 못했습니다 (${navCode})`,
+          variant: UI_TOAST_VARIANT.ERROR,
+        });
+      }
+    } catch (err) {
+      if (!disposed && !sess.closed) {
+        const navCode = qsFormatters.sanitizeUiErrorCode(err, 'ERR_OPEN_EXTERNAL_FAILED', securityFacade);
         uiFeedback.showToast({
           message: `릴리즈 페이지를 열지 못했습니다 (${navCode})`,
           variant: UI_TOAST_VARIANT.ERROR,
@@ -1572,6 +1796,7 @@ function createQuickSettingsUi({
         sess.form.cloudApiKeyDraft = '';
         sess.cloudModelsLoading = false;
         sess.cloudTesting = false;
+        sess.cloudKeyDeleting = false;
         sess.cloudTestKind = 'info';
         sess.cloudTestText = secretsFacade.available
           ? 'API 키는 호스트 암호화 금고에 저장되며 번역 요청 시 호스트가 헤더를 주입합니다.'
@@ -1714,7 +1939,9 @@ function createQuickSettingsUi({
     if (!portal) return false;
     try {
       if (typeof portal.close === 'function') portal.close();
-    } catch {}
+    } catch (err) {
+      recordHostRegistrationError('closeModal', err);
+    }
     return true;
   }
 
@@ -1722,8 +1949,8 @@ function createQuickSettingsUi({
     if (disposed) return false;
     closeModal();
     const sess = createSession({ initialError });
-    const { tree, state } = buildSessionSchemaAndState(sess);
     activeSurface = 'modal';
+    const { tree, state } = buildSessionSchemaAndState(sess);
 
     if (v3Ctx && v3Ctx.ui && typeof v3Ctx.ui.openModal === 'function') {
       try {
@@ -1742,9 +1969,17 @@ function createQuickSettingsUi({
           activePortal = handle;
           return true;
         }
+        recordHostRegistrationError('openModal', new Error('ERR_HOST_MODAL_INVALID_HANDLE'));
       } catch (err) {
         recordHostRegistrationError('openModal', err);
       }
+      activeSurface = null;
+      teardownActiveSession();
+      uiFeedback.showToast({
+        message: '설정 창을 열지 못했습니다. Extenra 설정 화면에서 한국어 번역 설정을 이용해 주세요.',
+        variant: UI_TOAST_VARIANT.ERROR,
+      });
+      return false;
     }
 
     // Headless fallback portal when invoked in unit tests without a host overlay service (zero raw DOM).
@@ -1851,6 +2086,7 @@ function createQuickSettingsUi({
         patch.translateStaticUi = true;
       }
       const res = await translator.saveSettings(patch);
+      if (disposed) return res;
       if (!res || res.ok !== true) {
         const errMsg = qsFormatters.formatErrorMessage(res, securityFacade);
         uiFeedback.showToast({ message: errMsg, variant: UI_TOAST_VARIANT.ERROR });
@@ -1866,6 +2102,16 @@ function createQuickSettingsUi({
         });
       }
       return res;
+    } catch (err) {
+      if (!disposed) {
+        const errMsg = qsFormatters.formatErrorMessage(err, securityFacade);
+        uiFeedback.showToast({ message: errMsg, variant: UI_TOAST_VARIANT.ERROR });
+        openModal({ initialError: errMsg });
+      }
+      return {
+        ok: false,
+        reason: qsFormatters.sanitizeUiErrorCode(err, 'ERR_SETTINGS_SAVE_FAILED', securityFacade),
+      };
     } finally {
       saveInProgress = false;
       if (activeSession) pushSessionUpdate(activeSession);
@@ -1920,7 +2166,9 @@ function createQuickSettingsUi({
               label: getToggleEngineCommandLabel(),
               getLabel: getToggleEngineCommandLabel,
             });
-          } catch {}
+          } catch (err) {
+            recordHostRegistrationError('toggleCommand.update', err);
+          }
         }
         if (activeSession) {
           pushSessionUpdate(activeSession);
@@ -1947,7 +2195,14 @@ function createQuickSettingsUi({
             return buildSessionSchemaAndState(sess).tree;
           },
           getState() {
-            const sess = activeSession || createSession();
+            let sess = activeSession;
+            if (!sess || sess.closed) {
+              if (activeSurface === 'modal') {
+                closeModal();
+              }
+              sess = createSession();
+              activeSurface = 'settings-page';
+            }
             return buildSessionSchemaAndState(sess).state;
           },
           onChange: (ev) => handleSchemaChange(ev),
@@ -2019,13 +2274,17 @@ function createQuickSettingsUi({
     if (typeof unsubStatus === 'function') {
       try {
         unsubStatus();
-      } catch {}
+      } catch (err) {
+        recordHostRegistrationError('dispose.unsubStatus', err);
+      }
       unsubStatus = null;
     }
     if (v3StatusItemHandle && typeof v3StatusItemHandle.dispose === 'function') {
       try {
         v3StatusItemHandle.dispose();
-      } catch {}
+      } catch (err) {
+        recordHostRegistrationError('dispose.statusItem', err);
+      }
       v3StatusItemHandle = null;
     }
     while (hostRegistrations.length > 0) {
@@ -2038,13 +2297,17 @@ function createQuickSettingsUi({
         } else if (reg && typeof reg.unregister === 'function') {
           reg.unregister();
         }
-      } catch {}
+      } catch (err) {
+        recordHostRegistrationError('dispose.hostRegistration', err);
+      }
     }
     while (cleanupListeners.length > 0) {
       const fn = cleanupListeners.pop();
       try {
         fn();
-      } catch {}
+      } catch (err) {
+        recordHostRegistrationError('dispose.listener', err);
+      }
     }
   }
 
@@ -2063,7 +2326,7 @@ function createQuickSettingsUi({
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   STATUSBAR_ADDON_ID,
   QUICK_SETTINGS_MODAL_SLOT_ID,
   QUICK_SETTINGS_TAB_ID,
@@ -2084,4 +2347,4 @@ module.exports = {
   summarizePluginUpdateInfo: qsFormatters.summarizePluginUpdateInfo,
   buildQuickSettingsSchema,
   createQuickSettingsUi,
-};
+});

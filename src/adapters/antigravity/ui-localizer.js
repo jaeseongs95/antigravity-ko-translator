@@ -3,7 +3,7 @@
 const { createFrozenMembershipSet } = require('../../core/enums');
 const { isAlreadyKoreanOrNonEnglish } = require('../../core/text-tokenizer');
 
-// D-0042 & Rev5-F7: 100% standard CSS selectors ONLY (ZERO non-standard attribute-name wildcards like [data-line-*]).
+// Use 100% standard CSS selectors only (avoid non-standard attribute-name wildcards).
 const BASE_EXCLUDED_SELECTOR =
   'style, script, code, pre, kbd, samp, var, svg, math, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"], ' +
   '.monaco-editor, .xterm, .cm-editor, .cm-content, .cm-line, .shiki, .code-block, .code-line, .line-content, .token, ' +
@@ -166,7 +166,8 @@ function createAntigravityUiLocalizer({
     try {
       return Boolean(isHostIgnoredElement(el));
     } catch {
-      return false;
+      // Fail-closed: if the host ignore guard throws, skip mutating the element.
+      return true;
     }
   }
 
@@ -232,7 +233,7 @@ function createAntigravityUiLocalizer({
       return true;
     }
 
-    // D-0011, D-0018 & Rev7-F5 #2: Preserve Lexical sibling <p> placeholder & queued-messages-card static labels
+    // Preserve Lexical sibling <p> placeholder & queued-messages-card static labels.
     let inActiveComposer = Boolean(el.closest('[data-testid="agent-input-box"]'));
     if (!inActiveComposer && composerAnchor && isElementWithinAnchor(el, composerAnchor)) {
       inActiveComposer = true;
@@ -493,7 +494,8 @@ function createAntigravityUiLocalizer({
           if (!node) return 2;
           if (node.nodeType === 1) {
             if (node !== rootNode) {
-              if (ALWAYS_PRUNED_TAG_NAMES.has(node.tagName)) {
+              const upperTagName = typeof node.tagName === 'string' ? node.tagName.toUpperCase() : '';
+              if (upperTagName && ALWAYS_PRUNED_TAG_NAMES.has(upperTagName)) {
                 return 2;
               }
               if (isIgnoredByHost(node) || node.isContentEditable === true) {
@@ -584,7 +586,7 @@ function createAntigravityUiLocalizer({
           (textNode.nextSibling.tagName === 'KBD' || textNode.nextSibling.tagName === 'CODE')
         ) {
           if (isParentExcludedFast(parentEl)) continue;
-          // D-0030: Contextual "Type <kbd>/<code>" -> "채팅창에" (never "유형")
+          // Contextual "Type <kbd>/<code>" -> "채팅창에" (never "유형").
           syncKo = '채팅창에';
         } else {
           const candidateKo = translateSync(trimmed);
@@ -597,7 +599,7 @@ function createAntigravityUiLocalizer({
           const leading = raw.slice(0, raw.length - raw.trimStart().length);
           const trailing = raw.slice(raw.trimEnd().length);
           const nextVal = leading + syncKo + trailing;
-          // NB5: Always update stored original when React replaced the text node in-place with new source text.
+          // Always update stored original when React replaced the text node in-place with new source text.
           const nextOrig = tnState && tnState.orig && tnState.applied === trimmed ? tnState.orig : raw;
           textNodeStateByNode.set(textNode, { orig: nextOrig, applied: syncKo });
           textNode.nodeValue = '' + nextVal;
@@ -673,7 +675,7 @@ function createAntigravityUiLocalizer({
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   BASE_EXCLUDED_SELECTOR,
   TEXT_EXCLUDED_SELECTOR,
   STATIC_UI_SUBTREE_PRUNE_SELECTOR,
@@ -681,4 +683,4 @@ module.exports = {
   hasExcludedCodeDataAttrPrefix,
   isExcludedByFontMonoInheritance,
   createAntigravityUiLocalizer,
-};
+});

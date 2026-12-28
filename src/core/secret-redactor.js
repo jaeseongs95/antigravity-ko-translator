@@ -6,10 +6,75 @@ const {
   ALLOWED_DIAGNOSTIC_CATEGORY_SET,
   AUTHORITY_STOP_KIND,
   AUTHORITY_DECODE_KIND,
-  deepFreeze,
   createFrozenMembershipSet,
   hasOwn,
 } = require('./enums');
+
+const _reflectApply = Reflect.apply;
+const _regexpTest = RegExp.prototype.test;
+const _regexpExec = RegExp.prototype.exec;
+const _objFreeze = Object.freeze;
+const _objGetOwnPropertyNames = Object.getOwnPropertyNames;
+const _objGetPrototypeOf = Object.getPrototypeOf;
+const _objToString = Object.prototype.toString;
+const _arrayIsArray = Array.isArray;
+const _weakMapGet = WeakMap.prototype.get;
+const _weakMapSet = WeakMap.prototype.set;
+const _mapGet = Map.prototype.get;
+const _mapSet = Map.prototype.set;
+
+function createPrimordialLookupMap(entries) {
+  const map = new Map();
+  for (const [k, v] of entries) {
+    _reflectApply(_mapSet, map, [k, v]);
+  }
+  return map;
+}
+
+function getLookupMapValue(map, key) {
+  return _reflectApply(_mapGet, map, [key]);
+}
+
+function testRegexSafe(re, str) {
+  return _reflectApply(_regexpTest, re, [str]);
+}
+
+function execRegexSafe(re, str) {
+  return _reflectApply(_regexpExec, re, [str]);
+}
+
+function readSafeOwnProp(obj, prop) {
+  if (!obj || typeof obj !== 'object' || !hasOwn(obj, prop)) return undefined;
+  try {
+    switch (prop) {
+      case 'diagnostic':
+        return obj.diagnostic;
+      case 'category':
+        return obj.category;
+      case 'retryable':
+        return obj.retryable;
+      case 'fallbackCode':
+        return obj.fallbackCode;
+      case 'maxSummaryLength':
+        return obj.maxSummaryLength;
+      case 'code':
+        return obj.code;
+      case 'reason':
+        return obj.reason;
+      case 'httpStatus':
+        return obj.httpStatus;
+      case 'status':
+        return obj.status;
+      case 'statusCode':
+        return obj.statusCode;
+      default:
+        return undefined;
+    }
+  } catch (_err) {
+    // Hostile/throwing property getter ignored fail-safe during diagnostic inspection.
+    return undefined;
+  }
+}
 
 /**
  * Shared canonical secret policy & linear-time secret redaction helpers
@@ -76,8 +141,10 @@ const JSON_ESCAPE_WHITESPACE_CODES = createFrozenMembershipSet([110, 114, 116, 1
 const REDACTED_MARKER = '[REDACTED]';
 const PEM_BEGIN_MARKER = '-----BEGIN ';
 const PEM_KEY_MARKER = 'PRIVATE KEY-----';
+const PGP_KEY_MARKER = 'PRIVATE KEY BLOCK-----';
 const PEM_END_MARKER = '-----END ';
-const JWT_LINEAR_RE = /(^|[^A-Za-z0-9_-]|\\[nrt])(eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,})\b/g;
+const JWT_LINEAR_RE =
+  /(^|[^A-Za-z0-9_-]|\\[nrt])(eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,})(?=$|[^A-Za-z0-9_-])/g;
 const KNOWN_TOKEN_PREFIX_LINEAR_RE =
   /(^|[^A-Za-z0-9_]|\\[nrt])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16})\b/g;
 
@@ -147,32 +214,33 @@ const MAX_SUMMARY_LENGTH = 240;
 
 const ALLOWED_DIAGNOSTIC_CODE_SET = createFrozenMembershipSet([...TABLES.allowedDiagnosticCodes]);
 
-const ENDPOINT_FIXED_MESSAGES = Object.freeze({ ...TABLES.endpointFixedMessages });
+const ENDPOINT_FIXED_MESSAGES = _objFreeze({ ...TABLES.endpointFixedMessages });
 
-const ENDPOINT_FIXED_MESSAGE_CODES = Object.freeze(
-  Object.fromEntries(Object.values(ENDPOINT_FIXED_MESSAGES).map((msg) => [msg, 'ERR_ENDPOINT_MALFORMED_URL']))
+const ENDPOINT_FIXED_MESSAGE_CODE_LOOKUP = createPrimordialLookupMap(
+  Object.values(ENDPOINT_FIXED_MESSAGES).map((msg) => [msg, 'ERR_ENDPOINT_MALFORMED_URL'])
 );
 
-const ENDPOINT_FIXED_MESSAGE_CODE_MAP = new Map(Object.entries(ENDPOINT_FIXED_MESSAGE_CODES));
+const SYS_ERR_CODE_LOOKUP = createPrimordialLookupMap(Object.entries(TABLES.sysErrCodeMap));
 
-const SYS_ERR_CODE_MAP = Object.freeze({ ...TABLES.sysErrCodeMap });
+const CATEGORY_DEFAULT_SUMMARY_MAP = createPrimordialLookupMap([
+  [DIAGNOSTIC_CATEGORY.AUTH, 'Authentication is required or credentials were rejected.'],
+  [DIAGNOSTIC_CATEGORY.NETWORK, 'Network request failed.'],
+  [DIAGNOSTIC_CATEGORY.TIMEOUT, 'The operation timed out or was aborted.'],
+  [DIAGNOSTIC_CATEGORY.VALIDATION, 'The request or input did not pass validation.'],
+  [DIAGNOSTIC_CATEGORY.PERMISSION, 'The operation is not permitted by policy.'],
+  [DIAGNOSTIC_CATEGORY.CONFLICT, 'A state or version conflict prevented completion.'],
+  [DIAGNOSTIC_CATEGORY.FILESYSTEM, 'A filesystem operation failed.'],
+  [DIAGNOSTIC_CATEGORY.UNAVAILABLE, 'The requested capability or service is unavailable.'],
+  [DIAGNOSTIC_CATEGORY.RATE_LIMIT, 'Rate limit exceeded. Retry later.'],
+  [DIAGNOSTIC_CATEGORY.INTERNAL, 'An unexpected error occurred.'],
+]);
 
-const SYS_ERR_CODE_LOOKUP = new Map(Object.entries(SYS_ERR_CODE_MAP));
-
-const CATEGORY_DEFAULT_SUMMARY = Object.freeze({
-  [DIAGNOSTIC_CATEGORY.AUTH]: 'Authentication is required or credentials were rejected.',
-  [DIAGNOSTIC_CATEGORY.NETWORK]: 'Network request failed.',
-  [DIAGNOSTIC_CATEGORY.TIMEOUT]: 'The operation timed out or was aborted.',
-  [DIAGNOSTIC_CATEGORY.VALIDATION]: 'The request or input did not pass validation.',
-  [DIAGNOSTIC_CATEGORY.PERMISSION]: 'The operation is not permitted by policy.',
-  [DIAGNOSTIC_CATEGORY.CONFLICT]: 'A state or version conflict prevented completion.',
-  [DIAGNOSTIC_CATEGORY.FILESYSTEM]: 'A filesystem operation failed.',
-  [DIAGNOSTIC_CATEGORY.UNAVAILABLE]: 'The requested capability or service is unavailable.',
-  [DIAGNOSTIC_CATEGORY.RATE_LIMIT]: 'Rate limit exceeded. Retry later.',
-  [DIAGNOSTIC_CATEGORY.INTERNAL]: 'An unexpected error occurred.',
-});
-
-const CATEGORY_DEFAULT_SUMMARY_MAP = new Map(Object.entries(CATEGORY_DEFAULT_SUMMARY));
+function getCategoryDefaultSummary(category) {
+  return (
+    getLookupMapValue(CATEGORY_DEFAULT_SUMMARY_MAP, category) ||
+    getLookupMapValue(CATEGORY_DEFAULT_SUMMARY_MAP, DIAGNOSTIC_CATEGORY.INTERNAL)
+  );
+}
 
 const DIAGNOSTIC_CATEGORY_SET = ALLOWED_DIAGNOSTIC_CATEGORY_SET;
 
@@ -196,12 +264,24 @@ const DIAGNOSTIC_CATEGORY_RULES = Object.freeze(
  * @param {((masked: string) => string) | null} [hostRedactFn=null]
  * @returns {string}
  */
+function safeToText(value) {
+  if (typeof value === 'string') return value;
+  if (value === null || value === undefined) return '';
+  try {
+    return String(value);
+  } catch (_err) {
+    // Null-prototype or hostile objects without primitive conversion cannot be coerced to string.
+    return '';
+  }
+}
+
 function redactSensitiveText(text, hostRedactFn = null) {
-  const raw = String(text == null ? '' : text);
+  const raw = safeToText(text);
   if (!raw) return '';
   const pemMasked = '' + redactPemBlocksLinear(raw);
   const userinfoMasked = '' + redactUrlUserinfoLinear(pemMasked);
-  const queryMasked = '' + redactSecretUrlParamsLinear(userinfoMasked);
+  const opaqueJdbcMasked = '' + redactOpaqueJdbcUserinfoLinear(userinfoMasked);
+  const queryMasked = '' + redactSecretUrlParamsLinear(opaqueJdbcMasked);
   const jsonMasked = '' + redactQuotedSecretFields(queryMasked);
   let base = '' + redactUnquotedSecretsLinear(jsonMasked);
   base = base.replace(JWT_LINEAR_RE, `$1${REDACTED_MARKER}`);
@@ -210,7 +290,8 @@ function redactSensitiveText(text, hostRedactFn = null) {
   try {
     const out = hostRedactFn(base);
     return typeof out === 'string' ? out : base;
-  } catch {
+  } catch (_err) {
+    // Host redactor callback failed; retain locally redacted output fail-safe.
     return base;
   }
 }
@@ -229,7 +310,7 @@ function sanitizeErrorLocal(err, opts) {
   let { code, httpStatus } = state;
 
   if (code && httpStatus === null) {
-    const httpMatch = HTTP_STATUS_IN_CODE_RE.exec(code);
+    const httpMatch = execRegexSafe(HTTP_STATUS_IN_CODE_RE, code);
     if (httpMatch) httpStatus = normalizeHttpStatus(Number(httpMatch[1]));
   }
   if (!code && httpStatus !== null && httpStatus >= 400) {
@@ -240,10 +321,10 @@ function sanitizeErrorLocal(err, opts) {
   const inferred = inferDiagnosticCategory(finalCode);
   const category = state.explicitCategory || inferred.category;
   const retryable = state.explicitRetryable !== null ? state.explicitRetryable : inferred.retryable;
-  const rawSummary = CATEGORY_DEFAULT_SUMMARY_MAP.get(category) || CATEGORY_DEFAULT_SUMMARY[DIAGNOSTIC_CATEGORY.INTERNAL];
+  const rawSummary = getCategoryDefaultSummary(category);
   const safeSummary = rawSummary.length > maxSummaryLength ? rawSummary.slice(0, maxSummaryLength) : rawSummary;
 
-  return Object.freeze({
+  return _objFreeze({
     code: finalCode,
     reason: finalCode,
     category,
@@ -254,20 +335,19 @@ function sanitizeErrorLocal(err, opts) {
 }
 
 function extractTargetDiagnosticState(err) {
-  const target =
-    err && typeof err === 'object' && hasOwn(err, 'diagnostic') && err.diagnostic && typeof err.diagnostic === 'object'
-      ? err.diagnostic
-      : err;
+  const diagProp = readSafeOwnProp(err, 'diagnostic');
+  const target = diagProp && typeof diagProp === 'object' ? diagProp : err;
   if (typeof target === 'string') {
     return { code: mapSysOrClosedCode(target), httpStatus: null, explicitCategory: null, explicitRetryable: null };
   }
   if (!target || typeof target !== 'object') {
     return { code: null, httpStatus: null, explicitCategory: null, explicitRetryable: null };
   }
+  const catVal = readSafeOwnProp(target, 'category');
   const explicitCategory =
-    hasOwn(target, 'category') && DIAGNOSTIC_CATEGORY_SET.has(target.category) ? target.category : null;
-  const explicitRetryable =
-    hasOwn(target, 'retryable') && typeof target.retryable === 'boolean' ? target.retryable : null;
+    typeof catVal === 'string' && DIAGNOSTIC_CATEGORY_SET.has(catVal) ? catVal : null;
+  const retryVal = readSafeOwnProp(target, 'retryable');
+  const explicitRetryable = typeof retryVal === 'boolean' ? retryVal : null;
   return {
     code: extractCodeFromObject(target),
     httpStatus: extractHttpStatusFromInput(target),
@@ -278,19 +358,22 @@ function extractTargetDiagnosticState(err) {
 
 function resolveSanitizeOptions(opts) {
   const validOpts = opts && typeof opts === 'object' ? opts : null;
-  const fallbackCode =
-    validOpts && isAllowedDiagnosticCode(validOpts.fallbackCode) ? validOpts.fallbackCode : DEFAULT_FALLBACK_CODE;
-  const maxSummaryLength =
-    validOpts && Number.isInteger(validOpts.maxSummaryLength)
-      ? Math.max(MIN_SUMMARY_LENGTH, Math.min(MAX_SUMMARY_LENGTH, validOpts.maxSummaryLength))
-      : DEFAULT_MAX_SUMMARY_LENGTH;
+  const rawFallback = validOpts ? readSafeOwnProp(validOpts, 'fallbackCode') : undefined;
+  const fallbackCode = isAllowedDiagnosticCode(rawFallback) ? rawFallback : DEFAULT_FALLBACK_CODE;
+  const rawMaxLen = validOpts ? readSafeOwnProp(validOpts, 'maxSummaryLength') : undefined;
+  const maxSummaryLength = Number.isInteger(rawMaxLen)
+    ? Math.max(MIN_SUMMARY_LENGTH, Math.min(MAX_SUMMARY_LENGTH, rawMaxLen))
+    : DEFAULT_MAX_SUMMARY_LENGTH;
   return { fallbackCode, maxSummaryLength };
 }
 
 function inferDiagnosticCategory(code) {
+  const codeStr = typeof code === 'string' ? code : String(code || '');
   for (const rule of DIAGNOSTIC_CATEGORY_RULES) {
-    if (rule.tokens.some((tok) => code.includes(tok))) {
-      return { category: rule.category, retryable: rule.retryable };
+    for (let i = 0; i < rule.tokens.length; i += 1) {
+      if (codeStr.indexOf(rule.tokens[i]) !== -1) {
+        return { category: rule.category, retryable: rule.retryable };
+      }
     }
   }
   return { category: DIAGNOSTIC_CATEGORY.INTERNAL, retryable: false };
@@ -310,7 +393,7 @@ function extractCodeFromObject(obj) {
   const direct = extractCodeFromNamedFields(obj);
   if (direct) return direct;
   const isErrorLike =
-    obj instanceof Error || Object.prototype.toString.call(obj) === '[object DOMException]';
+    obj instanceof Error || _reflectApply(_objToString, obj, []) === '[object DOMException]';
   const errName = readSafeErrorProperty(obj, 'name', isErrorLike);
   if (errName === 'AbortError') return 'ERR_NET_ABORTED';
   if (errName === 'TimeoutError') return 'ERR_NET_TIMEOUT';
@@ -321,16 +404,19 @@ function extractCodeFromObject(obj) {
 function readSafeErrorProperty(obj, prop, isErrorLike) {
   if (!isErrorLike && !hasOwn(obj, prop)) return null;
   try {
-    return typeof obj[prop] === 'string' ? obj[prop] : null;
-  } catch {
+    const val = prop === 'name' ? obj.name : obj.message;
+    return typeof val === 'string' ? val : null;
+  } catch (_err) {
+    // Hostile/throwing Error property getter ignored fail-safe.
     return null;
   }
 }
 
 function extractCodeFromNamedFields(obj) {
   for (const field of ['code', 'reason']) {
-    if (hasOwn(obj, field) && typeof obj[field] === 'string') {
-      const mapped = mapSysOrClosedCode(obj[field]);
+    const val = readSafeOwnProp(obj, field);
+    if (typeof val === 'string') {
+      const mapped = mapSysOrClosedCode(val);
       if (mapped) return mapped;
     }
   }
@@ -338,16 +424,12 @@ function extractCodeFromNamedFields(obj) {
 }
 
 function extractHttpStatusFromInput(obj) {
-  if (hasOwn(obj, 'httpStatus')) {
-    const s = normalizeHttpStatus(obj.httpStatus);
-    if (s !== null) return s;
-  }
-  if (hasOwn(obj, 'status')) {
-    const s = normalizeHttpStatus(obj.status);
-    if (s !== null) return s;
-  }
-  if (hasOwn(obj, 'statusCode')) {
-    return normalizeHttpStatus(obj.statusCode);
+  for (const field of ['httpStatus', 'status', 'statusCode']) {
+    const val = readSafeOwnProp(obj, field);
+    if (val !== undefined) {
+      const s = normalizeHttpStatus(val);
+      if (s !== null) return s;
+    }
   }
   return null;
 }
@@ -356,12 +438,12 @@ function mapSysOrClosedCode(rawStr) {
   if (typeof rawStr !== 'string') return null;
   const trimmed = rawStr.trim();
   if (!trimmed) return null;
-  const fixedMapped = ENDPOINT_FIXED_MESSAGE_CODE_MAP.get(trimmed);
+  const fixedMapped = getLookupMapValue(ENDPOINT_FIXED_MESSAGE_CODE_LOOKUP, trimmed);
   if (fixedMapped) {
     return fixedMapped;
   }
   const upper = trimmed.toUpperCase();
-  const sysMapped = SYS_ERR_CODE_LOOKUP.get(upper);
+  const sysMapped = getLookupMapValue(SYS_ERR_CODE_LOOKUP, upper);
   if (sysMapped) {
     return sysMapped;
   }
@@ -375,7 +457,7 @@ function isAllowedDiagnosticCode(code) {
 
 function isAllowedMessageCode(code) {
   if (!code) return false;
-  return ALLOWED_DIAGNOSTIC_CODE_SET.has(code) || CLOUD_API_HTTP_CODE_RE.test(code);
+  return ALLOWED_DIAGNOSTIC_CODE_SET.has(code) || testRegexSafe(CLOUD_API_HTTP_CODE_RE, code);
 }
 
 function normalizeHttpStatus(raw) {
@@ -390,59 +472,62 @@ function extractBaseReasonCode(raw) {
   if (!trimmed) return null;
   const colonIdx = trimmed.indexOf(':');
   const candidate = colonIdx > 0 ? trimmed.slice(0, colonIdx).trim() : trimmed;
-  return STRICT_DIAGNOSTIC_CODE_RE.test(candidate) ? candidate : null;
+  return testRegexSafe(STRICT_DIAGNOSTIC_CODE_RE, candidate) ? candidate : null;
 }
 
 function isStrictDiagnosticCode(code) {
-  return typeof code === 'string' && STRICT_DIAGNOSTIC_CODE_RE.test(code);
+  return typeof code === 'string' && testRegexSafe(STRICT_DIAGNOSTIC_CODE_RE, code);
 }
 
-/**
- * Validates and rebuilds a diagnostic object under strict Zero-Raw-Echo rules:
- * code must be in the closed allowlist, category in the closed category enum,
- * httpStatus a valid 100..599 integer or null, and safeSummary derived strictly
- * from the static category template (never echoing untrusted caller text).
- *
- * @param {unknown} rawDiagnostic
- * @param {string} [defaultCategory=DIAGNOSTIC_CATEGORY.INTERNAL]
- * @returns {{ code: string, reason: string, category: string, httpStatus: number | null, retryable: boolean, safeSummary: string } | null}
- */
 function sanitizeDiagnosticObject(rawDiagnostic, defaultCategory = DIAGNOSTIC_CATEGORY.INTERNAL) {
-  if (!rawDiagnostic || typeof rawDiagnostic !== 'object' || !isAllowedDiagnosticCode(rawDiagnostic.code)) {
+  if (!rawDiagnostic || typeof rawDiagnostic !== 'object') {
     return null;
   }
-  const code = rawDiagnostic.code;
+  const code = readSafeOwnProp(rawDiagnostic, 'code');
+  if (!isAllowedDiagnosticCode(code)) {
+    return null;
+  }
   const fallbackCategory = DIAGNOSTIC_CATEGORY_SET.has(defaultCategory)
     ? defaultCategory
     : DIAGNOSTIC_CATEGORY.INTERNAL;
+  const rawCategory = readSafeOwnProp(rawDiagnostic, 'category');
   const category =
-    typeof rawDiagnostic.category === 'string' && DIAGNOSTIC_CATEGORY_SET.has(rawDiagnostic.category)
-      ? rawDiagnostic.category
+    typeof rawCategory === 'string' && DIAGNOSTIC_CATEGORY_SET.has(rawCategory)
+      ? rawCategory
       : fallbackCategory;
-  const httpStatus = normalizeHttpStatus(rawDiagnostic.httpStatus);
-  return Object.freeze({
+  const httpStatus = normalizeHttpStatus(readSafeOwnProp(rawDiagnostic, 'httpStatus'));
+  const retryable = Boolean(readSafeOwnProp(rawDiagnostic, 'retryable'));
+  return _objFreeze({
     code,
     reason: code,
     category,
     httpStatus,
-    retryable: Boolean(rawDiagnostic.retryable),
-    safeSummary: CATEGORY_DEFAULT_SUMMARY_MAP.get(category) || CATEGORY_DEFAULT_SUMMARY[DIAGNOSTIC_CATEGORY.INTERNAL],
+    retryable,
+    safeSummary: getCategoryDefaultSummary(category),
   });
 }
 
+function normalizeTraversalStartDepth(initialDepth) {
+  if (initialDepth === undefined) return 0;
+  if (typeof initialDepth !== 'number' || !Number.isFinite(initialDepth)) return 33;
+  return initialDepth < 0 ? 0 : Math.trunc(initialDepth);
+}
+
+function isHeadersInstance(value) {
+  return typeof Headers === 'function' && value instanceof Headers;
+}
+
 /**
- * Iteratively searches an object/array graph for forbidden plaintext secret key names (Fail-Closed on depth > 32).
- *
- * @param {unknown} rootValue
- * @param {number} [initialDepth=0]
- * @param {WeakMap<object, number>} [seen]
- * @returns {string | null}
+ * Detects forbidden secret field names recursively across objects, arrays, Map, and Headers.
+ * Fail-Closed on depth > 32 to prevent deep-nesting bypasses and stack exhaustion.
  */
 function findForbiddenSecretKeyDeep(rootValue, initialDepth = 0, seen = new WeakMap()) {
   if (!rootValue || typeof rootValue !== 'object') return null;
+  const startDepth = normalizeTraversalStartDepth(initialDepth);
+  if (startDepth > 32) return '__MAX_DEPTH_EXCEEDED__';
   let depthExceeded = false;
   const nodes = [rootValue];
-  const depths = [initialDepth];
+  const depths = [startDepth];
   const keys = [null];
   while (nodes.length > 0) {
     const value = nodes.pop();
@@ -454,32 +539,57 @@ function findForbiddenSecretKeyDeep(rootValue, initialDepth = 0, seen = new Weak
       depthExceeded = true;
       continue;
     }
-    const prevDepth = seen.get(value);
+    const prevDepth = _reflectApply(_weakMapGet, seen, [value]);
     if (prevDepth !== undefined && prevDepth <= depth) continue;
-    seen.set(value, depth);
+    _reflectApply(_weakMapSet, seen, [value, depth]);
     const nextDepth = depth + 1;
-    if (Array.isArray(value)) {
-      for (const item of value.slice().reverse()) {
-        if (item && typeof item === 'object') {
-          nodes.push(item);
+    if (isHeadersInstance(value)) {
+      let headerHit = null;
+      value.forEach((_v, k) => {
+        if (headerHit === null && isForbiddenSecretHeaderName(k)) {
+          headerHit = k;
+        }
+      });
+      if (headerHit !== null) return headerHit;
+      continue;
+    }
+    if (value instanceof Map) {
+      const mapEntries = [];
+      value.forEach((v, k) => {
+        mapEntries.push([k, v]);
+      });
+      for (let i = mapEntries.length - 1; i >= 0; i -= 1) {
+        const [k, v] = mapEntries[i];
+        const keyStr = typeof k === 'string' ? k : null;
+        if (keyStr !== null && isForbiddenSecretFieldName(keyStr)) return keyStr;
+        if (v && typeof v === 'object') {
+          nodes.push(v);
           depths.push(nextDepth);
-          keys.push(null);
+          keys.push(keyStr);
         }
       }
       continue;
     }
-    for (const pair of Object.entries(value).reverse()) {
-      nodes.push(pair[1]);
-      depths.push(nextDepth);
-      keys.push(pair[0]);
+    const propNames = _objGetOwnPropertyNames(value);
+    for (let i = propNames.length - 1; i >= 0; i -= 1) {
+      const k = propNames[i];
+      if (_arrayIsArray(value) && k === 'length') continue;
+      if (isForbiddenSecretFieldName(k)) return k;
+    }
+    for (const [k, child] of Object.entries(value)) {
+      if (child && typeof child === 'object') {
+        nodes.push(child);
+        depths.push(nextDepth);
+        keys.push(k);
+      }
     }
   }
   return depthExceeded ? '__MAX_DEPTH_EXCEEDED__' : null;
 }
 
 function findForbiddenSecretKey(obj) {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
-  for (const k of Object.keys(obj)) {
+  if (!obj || typeof obj !== 'object' || _arrayIsArray(obj)) return null;
+  for (const k of _objGetOwnPropertyNames(obj)) {
     if (isForbiddenSecretFieldName(k)) {
       return k;
     }
@@ -487,40 +597,45 @@ function findForbiddenSecretKey(obj) {
   return null;
 }
 
-/**
- * Iteratively detects forbidden prototype-pollution property names (`__proto__`, `constructor`, `prototype`)
- * across own enumerable and non-enumerable properties (Fail-Closed on depth > 32).
- *
- * @param {unknown} rootValue
- * @param {number} [initialDepth=0]
- * @param {WeakMap<object, number>} [seen]
- * @returns {boolean}
- */
 function hasDangerousProtoKey(rootValue, initialDepth = 0, seen = new WeakMap()) {
   if (!rootValue || typeof rootValue !== 'object') return false;
+  const startDepth = normalizeTraversalStartDepth(initialDepth);
+  if (startDepth > 32) return true;
   const nodes = [rootValue];
-  const depths = [initialDepth];
+  const depths = [startDepth];
   while (nodes.length > 0) {
     const value = nodes.pop();
     const depth = depths.pop();
     if (!value || typeof value !== 'object') continue;
     if (depth > 32) return true;
-    const prevDepth = seen.get(value);
+    const prevDepth = _reflectApply(_weakMapGet, seen, [value]);
     if (prevDepth !== undefined && prevDepth <= depth) continue;
-    seen.set(value, depth);
+    _reflectApply(_weakMapSet, seen, [value, depth]);
     const nextDepth = depth + 1;
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        if (item && typeof item === 'object') {
-          nodes.push(item);
+    if (value instanceof Map) {
+      value.forEach((v, k) => {
+        if (typeof k === 'string' && DANGEROUS_PROTO_KEYS.has(k)) {
+          nodes.push(null);
+          depths.push(999);
+        } else if (v && typeof v === 'object') {
+          nodes.push(v);
           depths.push(nextDepth);
         }
-      }
+      });
+      if (depths.length > 0 && depths[depths.length - 1] === 999) return true;
       continue;
     }
-    for (const k of Object.getOwnPropertyNames(value)) {
+    const propNames = _objGetOwnPropertyNames(value);
+    for (let i = 0; i < propNames.length; i += 1) {
+      const k = propNames[i];
       if (DANGEROUS_PROTO_KEYS.has(k)) return true;
-      const child = value[k];
+      if (_arrayIsArray(value) && k === 'length') continue;
+      let child;
+      try {
+        child = value[k];
+      } catch (_err) {
+        child = undefined;
+      }
       if (child && typeof child === 'object') {
         nodes.push(child);
         depths.push(nextDepth);
@@ -620,11 +735,48 @@ function matchUnquotedWordCandidates(str, wordEnd, candidates, tracker) {
   return null;
 }
 
+const CURL_CMD_WORD_RE = /(?:^|[\s"'`;&|(\\/])curl(?:\.exe)?(?=[\s"'`]|$)/i;
+const HTTP_URL_IN_LINE_RE = /\bhttps?:\/\//i;
+const CERT_FILE_EXT_RE = /\.(?:pem|p12|pfx|crt|cer|key|der)$/i;
+const NON_CURL_ATTACHED_FLAG_STOPWORDS = createFrozenMembershipSet([
+  'bundle', 'branch', 'build', 'base', 'bin', 'batch', 'background', 'backup', 'bind', 'border',
+  'usage', 'url', 'urls', 'unit', 'units', 'update', 'updates', 'upgrade', 'upload', 'utf8', 'utc', 'uuid',
+  'error', 'errors', 'env', 'exec', 'exit', 'export', 'ext', 'extra', 'exclude', 'enable', 'encoding', 'endpoint', 'entry', 'event',
+]);
+
+function isCurlCommandContext(str, flagPos, wordLower) {
+  const minPos = Math.max(0, flagPos - 512);
+  let lineStart = flagPos;
+  while (lineStart > minPos) {
+    const c = str.charCodeAt(lineStart - 1);
+    if (c === 10 || c === 13) break;
+    lineStart -= 1;
+  }
+  const beforeStr = str.slice(lineStart, flagPos);
+  if (testRegexSafe(CURL_CMD_WORD_RE, beforeStr)) {
+    return true;
+  }
+  if (wordLower && NON_CURL_ATTACHED_FLAG_STOPWORDS.has(wordLower)) {
+    return false;
+  }
+  const maxPos = Math.min(str.length, flagPos + 512);
+  let lineEnd = flagPos;
+  while (lineEnd < maxPos) {
+    const c = str.charCodeAt(lineEnd);
+    if (c === 10 || c === 13) break;
+    lineEnd += 1;
+  }
+  return testRegexSafe(HTTP_URL_IN_LINE_RE, str.slice(lineStart, lineEnd));
+}
+
 function matchCliCookieFlag(str, candStart, wordEnd, wordLower, leadHyphens, tracker) {
   if (leadHyphens !== 1 || str.charCodeAt(candStart) !== 98) return null;
   if (wordLower.length > 1) {
     if (str.charCodeAt(candStart + 1) === 61) {
       return matchCliCookieValueAt(str, candStart + 2, tracker);
+    }
+    if (!isCurlCommandContext(str, candStart, wordLower)) {
+      return null;
     }
     const argEnd = scanCliCookieArg(str, candStart + 1, tracker);
     return argEnd > candStart + 2 ? extractCliCookieValueRange(str, candStart + 1, argEnd, argEnd) : null;
@@ -672,6 +824,9 @@ function extractCliCookieValueRange(str, start, end, nextPos) {
 function matchCliCertPassFlag(str, candStart, wordEnd, wordLower, leadHyphens, tracker) {
   const opts = { skipWindowsDrive: true };
   if (leadHyphens === 1 && wordLower.length > 1 && str.charCodeAt(candStart) === 69) {
+    if (!isCurlCommandContext(str, candStart, wordLower) && !testRegexSafe(CERT_FILE_EXT_RE, wordLower.slice(1))) {
+      return null;
+    }
     return scanCliColonSecretArg(str, candStart + 1, tracker, opts);
   }
   if (!isCliCertFlag(leadHyphens, wordLower, str.charCodeAt(candStart))) return null;
@@ -682,6 +837,9 @@ function matchCliCertPassFlag(str, candStart, wordEnd, wordLower, leadHyphens, t
 function matchCliBasicUserFlag(str, candStart, wordEnd, wordLower, leadHyphens, tracker) {
   const firstCh = str.charCodeAt(candStart);
   if (leadHyphens === 1 && wordLower.length > 1 && (firstCh === 117 || firstCh === 85)) {
+    if (!isCurlCommandContext(str, candStart, wordLower)) {
+      return null;
+    }
     return scanCliColonSecretArg(str, candStart + 1, tracker);
   }
   if (!isCliBasicUserFlag(leadHyphens, wordLower, firstCh)) return null;
@@ -863,7 +1021,7 @@ function matchStandaloneBearerOrBasic(str, wordEnd, wordLower, tracker) {
   if (wordLower.length !== 6 && wordLower.length !== 5) return null;
   if (wordLower !== 'bearer' && wordLower !== 'basic') return null;
   const afterSpaces = skipEscapedOrHorizontalSpaces(str, wordEnd);
-  if (afterSpaces === wordEnd || str.startsWith('[REDACTED]', afterSpaces)) return null;
+  if (afterSpaces === wordEnd || str.startsWith(REDACTED_MARKER, afterSpaces)) return null;
   const quoted = scanQuotedAt(str, afterSpaces, tracker);
   if (quoted) {
     if (quoted.contentEnd <= quoted.contentStart || str.charCodeAt(quoted.contentStart) <= 32) return null;
@@ -1020,7 +1178,7 @@ function readQuotedSecretKey(str, quotePos, openBs) {
   ) {
     return { nextPos: keyEnd };
   }
-  const sepPos = skipHorizontalSpaces(str, keyCloseQuotePos + 1);
+  const sepPos = skipCliArgSpaces(str, keyCloseQuotePos + 1);
   if (sepPos >= n || (str.charCodeAt(sepPos) !== 58 && str.charCodeAt(sepPos) !== 61)) {
     return { nextPos: keyEnd };
   }
@@ -1029,8 +1187,8 @@ function readQuotedSecretKey(str, quotePos, openBs) {
     quoteCode,
     keyCloseBs,
     keyCloseQuotePos,
-    valStart: skipHorizontalSpaces(str, sepPos + 1),
-    valStartAfterNewline: skipJsonSpaces(str, sepPos + 1),
+    valStart: skipEscapedOrHorizontalSpaces(str, sepPos + 1),
+    valStartAfterNewline: skipCliArgSpaces(str, sepPos + 1),
   };
 }
 
@@ -1058,14 +1216,14 @@ function scanUnquotedHeaderOrAuthValue(
   valStart,
   { isCookieHeader = false, isAuthHeader = false, singleCliToken = false, tracker = null } = {}
 ) {
-  if (valStart >= str.length || str.startsWith('[REDACTED]', valStart)) return null;
+  if (valStart >= str.length || str.startsWith(REDACTED_MARKER, valStart)) return null;
   const quotedEnd = scanDirectQuotedHeaderValue(str, valStart, isCookieHeader, singleCliToken, tracker);
   if (quotedEnd !== 0) return quotedEnd > 0 ? quotedEnd : null;
   if (isCookieHeader) {
     return scanCookieHeaderOrCliValue(str, valStart, singleCliToken, tracker);
   }
   const schemeEnd = scanAuthSchemeValue(str, valStart, {
-    isAuthHeader: isAuthHeader && !singleCliToken,
+    isAuthHeader,
     tracker,
   });
   if (schemeEnd === -1) return null;
@@ -1159,7 +1317,7 @@ function isCookieOrQuotedCookiePairAt(str, pos, tracker) {
 
 function isCookiePairStartAt(str, pos) {
   const n = str.length;
-  if (pos >= n || str.startsWith('[REDACTED]', pos)) return false;
+  if (pos >= n || str.startsWith(REDACTED_MARKER, pos)) return false;
   const first = str.charCodeAt(pos);
   if (first === 45 || !isAsciiWordOrHyphenChar(first)) return false;
   let p = pos + 1;
@@ -1201,7 +1359,7 @@ function scanAuthSchemeValue(str, valStart, { isAuthHeader = false, tracker = nu
 }
 
 function scanSingleTokenAuthCredential(str, afterSpaces, tracker) {
-  if (str.startsWith('[REDACTED]', afterSpaces)) return -1;
+  if (str.startsWith(REDACTED_MARKER, afterSpaces)) return -1;
   const schemeQuoted = scanQuotedAt(str, afterSpaces, tracker);
   if (schemeQuoted) {
     if (schemeQuoted.contentEnd <= schemeQuoted.contentStart) return null;
@@ -1215,7 +1373,7 @@ function scanSingleTokenAuthCredential(str, afterSpaces, tracker) {
 }
 
 function scanCustomAuthCredentials(str, afterSpaces, tracker) {
-  if (str.startsWith('[REDACTED]', afterSpaces)) return null;
+  if (str.startsWith(REDACTED_MARKER, afterSpaces)) return -1;
   let p = afterSpaces;
   let lastEnd = -1;
 
@@ -1269,16 +1427,15 @@ function scanNextCustomAuthPart(str, p, tracker) {
 }
 
 function isNextFieldBoundaryToken(rawTok) {
-  return (
-    CLI_OPTION_TOKEN_RE.test(rawTok) ||
-    rawTok.endsWith(':') ||
-    rawTok.indexOf('://') !== -1 ||
-    CUSTOM_AUTH_PROSE_STOP_WORDS.has(rawTok.toLowerCase())
-  );
+  const token = String(rawTok || '');
+  if (!token) return false;
+  if (testRegexSafe(CLI_OPTION_TOKEN_RE, token)) return true;
+  if (testRegexSafe(/:$|:\/\//, token)) return true;
+  return CUSTOM_AUTH_PROSE_STOP_WORDS.has(token.toLowerCase());
 }
 
 function isCustomAuthStopBoundary(str, p) {
-  if (p >= str.length || str.startsWith('[REDACTED]', p)) return true;
+  if (p >= str.length || str.startsWith(REDACTED_MARKER, p)) return true;
   const ch = str.charCodeAt(p);
   if (ch === 10 || ch === 13 || ch === 125 || ch === 59) return true;
   if (ch === 124 && p > 0 && str.charCodeAt(p - 1) === 32) return true;
@@ -1317,9 +1474,26 @@ function scanParamListAuthValue(str, startPos, tracker = null) {
   let p = startPos;
   while (p < n) {
     const ch = str.charCodeAt(p);
-    if (isParamListStopChar(ch) || isParamListSpaceBoundary(str, p, startPos, ch)) break;
-    if (ch === 124 && p > startPos && str.charCodeAt(p - 1) === 32) {
-      return p - 1;
+    if (isParamListStopChar(ch)) break;
+    if (ch === 32 || ch === 9) {
+      const afterWs = skipHorizontalSpaces(str, p + 1);
+      if (afterWs >= n) {
+        p = afterWs;
+        break;
+      }
+      if (p > startPos) {
+        if (str.charCodeAt(afterWs) === 124) {
+          return p;
+        }
+        const tokEnd = scanTokenRun(str, afterWs);
+        if (tokEnd > afterWs && isNextFieldBoundaryToken(str.slice(afterWs, tokEnd))) {
+          break;
+        }
+        p = tokEnd > afterWs ? tokEnd : afterWs;
+        continue;
+      }
+      p = afterWs;
+      continue;
     }
     const next = stepParamListQuote(str, p, startPos, tracker);
     if (next < 0) break;
@@ -1337,19 +1511,8 @@ function trimTrailingHorizontalSpaces(str, startPos, endPos) {
   return p;
 }
 
-function isParamListSpaceBoundary(str, p, startPos, ch) {
-  return (ch === 32 || ch === 9) && p > startPos && isParamListBoundaryAfterSpace(str, p);
-}
-
 function isParamListStopChar(ch) {
   return ch === 10 || ch === 13 || ch === 125;
-}
-
-function isParamListBoundaryAfterSpace(str, wsPos) {
-  const afterWs = skipHorizontalSpaces(str, wsPos + 1);
-  if (afterWs >= str.length) return false;
-  const tokEnd = scanTokenRun(str, afterWs);
-  return tokEnd > afterWs && isNextFieldBoundaryToken(str.slice(afterWs, tokEnd));
 }
 
 function stepParamListQuote(str, p, startPos, tracker) {
@@ -2005,7 +2168,7 @@ function redactUrlUserinfoLinear(str) {
       const escHit = matchUrlUserinfoAt(str, i, ch, tracker.depths.get(0) || 0);
       if (escHit) {
         if (escHit.lastAt > escHit.authStart && !isSentinelRedactedValue(str.slice(escHit.authStart, escHit.lastAt))) {
-          out += str.slice(lastCopied, escHit.authStart) + '[REDACTED]';
+          out += str.slice(lastCopied, escHit.authStart) + REDACTED_MARKER;
           lastCopied = escHit.lastAt;
         }
         const syncFrom = escHit.lastAt > escHit.authStart ? escHit.lastAt : i + 1;
@@ -2024,7 +2187,7 @@ function redactUrlUserinfoLinear(str) {
       continue;
     }
     if (hit.lastAt > hit.authStart && !isSentinelRedactedValue(str.slice(hit.authStart, hit.lastAt))) {
-      out += str.slice(lastCopied, hit.authStart) + '[REDACTED]';
+      out += str.slice(lastCopied, hit.authStart) + REDACTED_MARKER;
       lastCopied = hit.lastAt;
     }
     const syncFrom = hit.lastAt > hit.authStart ? hit.lastAt : i + 1;
@@ -2173,7 +2336,7 @@ function decodePlainAuthorityPercent(str, p, ctx) {
   if (unit.byte <= 32) {
     return { kind: AUTHORITY_DECODE_KIND.STOP, step: 0, code: 0 };
   }
-  if (isUrlPathStopCode(unit.byte) && (ctx.lastAt >= 0 || ctx.firstColonPos < 0)) {
+  if (isUrlPathStopCode(unit.byte) && ctx.lastAt >= 0) {
     return { kind: AUTHORITY_DECODE_KIND.TOKEN, step: unit.step, code: unit.byte };
   }
   return { kind: AUTHORITY_DECODE_KIND.OPAQUE, step: unit.step, code: 0 };
@@ -2218,13 +2381,19 @@ function decodeOneEncodedOrLiteralHexNibble(str, pos) {
 function shouldAcceptAuthorityUserinfo(str, authStart, ctx) {
   if (ctx.lastAt <= authStart) return false;
   if (ctx.firstSubdelimPos < 0) return true;
-  if (ctx.firstColonPos < 0 || ctx.firstColonPos > ctx.lastAt) return false;
   const hasUrlHostContext = ctx.stopKind === AUTHORITY_STOP_KIND.PATH || ctx.hasPortAfterAt;
+  if (ctx.firstColonPos < 0 || ctx.firstColonPos > ctx.lastAt) {
+    return !isDomainOrLocalhostPrefix(str, authStart, ctx.firstSubdelimPos);
+  }
   if (ctx.firstSubdelimPos < ctx.firstColonPos) {
-    if (ctx.firstSubdelimCode === 41 || ctx.hasEqualsBeforeColon) return false;
-    return hasUrlHostContext || !isDomainOrLocalhostPrefix(str, authStart, ctx.firstSubdelimPos);
+    const looksLikeDomain = isDomainOrLocalhostPrefix(str, authStart, ctx.firstSubdelimPos);
+    if (looksLikeDomain && (ctx.firstSubdelimCode === 41 || ctx.hasEqualsBeforeColon || !hasUrlHostContext)) {
+      return false;
+    }
+    return true;
   }
   if (!isValidPortRange(str, ctx.firstColonEnd, ctx.firstSubdelimPos)) return true;
+  if (!isDomainOrLocalhostPrefix(str, authStart, ctx.firstColonPos)) return true;
   if (ctx.firstSubdelimCode === 38 && ctx.hasEqualsBetweenSubdelimAndAt) return false;
   return hasUrlHostContext;
 }
@@ -2454,6 +2623,9 @@ function hasValidUrlSchemeBefore(str, colonPos) {
   }
   if (start > 0 && isSchemeChar(str.charCodeAt(start - 1))) return false;
   start = trimLeadingPercentDelimiter(str, start, colonPos);
+  while (start < colonPos && !isAsciiLetter(str.charCodeAt(start))) {
+    start += 1;
+  }
   const len = colonPos - start;
   if (len < 2 || len > 64 || !isAsciiLetter(str.charCodeAt(start))) return false;
   if (start > 0 && str.charCodeAt(start - 1) === 92 && len >= 3 && JSON_ESCAPE_WHITESPACE_CODES.has(str.charCodeAt(start))) {
@@ -2467,7 +2639,46 @@ function trimLeadingPercentDelimiter(str, start, colonPos) {
   const hexPos = getEncodedHexOffset(str, start - 1, MAX_PERCENT_ENCODE_DEPTH);
   if (hexPos + 2 > colonPos || !isValidHexPairAt(str, hexPos)) return start;
   const byte = hexDigitValue(str.charCodeAt(hexPos)) * 16 + hexDigitValue(str.charCodeAt(hexPos + 1));
-  return isSchemeChar(byte) && byte !== 43 ? start : hexPos + 2;
+  const isAlphaNum = isAsciiLetter(byte) || (byte >= 48 && byte <= 57);
+  return isAlphaNum ? start : hexPos + 2;
+}
+
+const JDBC_ORACLE_THIN_PREFIX = 'jdbc:oracle:thin:';
+
+function redactOpaqueJdbcUserinfoLinear(str) {
+  if (str.length < JDBC_ORACLE_THIN_PREFIX.length + 3 || str.indexOf('@') === -1) return str;
+  const lower = str.toLowerCase();
+  let pos = lower.indexOf(JDBC_ORACLE_THIN_PREFIX);
+  if (pos === -1) return str;
+  let out = '';
+  let lastCopied = 0;
+  const n = str.length;
+  while (pos !== -1) {
+    const authStart = pos + JDBC_ORACLE_THIN_PREFIX.length;
+    if (authStart < n && str.charCodeAt(authStart) !== 47 && str.charCodeAt(authStart) !== 64) {
+      let p = authStart;
+      let atPos = -1;
+      while (p < n) {
+        const ch = str.charCodeAt(p);
+        if (ch === 64) {
+          atPos = p;
+          break;
+        }
+        if (ch <= 32 || ch === 34 || ch === 39 || ch === 59 || ch === 60 || ch === 62 || ch === 63 || ch === 35 || ch === 40 || ch === 41 || ch === 91 || ch === 93 || ch === 123 || ch === 125) {
+          break;
+        }
+        p += 1;
+      }
+      if (atPos > authStart && !isSentinelRedactedValue(str.slice(authStart, atPos))) {
+        out += str.slice(lastCopied, authStart) + REDACTED_MARKER;
+        lastCopied = atPos;
+      }
+      pos = lower.indexOf(JDBC_ORACLE_THIN_PREFIX, Math.max(authStart, p));
+    } else {
+      pos = lower.indexOf(JDBC_ORACLE_THIN_PREFIX, authStart);
+    }
+  }
+  return lastCopied === 0 ? str : out + str.slice(lastCopied);
 }
 
 function getUrlParamEqualsLength(str, pos) {
@@ -2530,10 +2741,31 @@ function isSecretJsonFieldKey(rawKey) {
 }
 
 function findForbiddenSecretHeaderKey(headersObj) {
+  if (!headersObj || typeof headersObj !== 'object') {
+    return null;
+  }
+  if (isHeadersInstance(headersObj)) {
+    let hit = null;
+    headersObj.forEach((_v, k) => {
+      if (hit === null && isForbiddenSecretHeaderName(k)) {
+        hit = k;
+      }
+    });
+    return hit;
+  }
+  if (headersObj instanceof Map) {
+    let hit = null;
+    headersObj.forEach((_v, k) => {
+      if (hit === null && typeof k === 'string' && isForbiddenSecretHeaderName(k)) {
+        hit = k;
+      }
+    });
+    return hit;
+  }
   if (!isPlainRecordObject(headersObj)) {
     return null;
   }
-  for (const k of Object.keys(headersObj)) {
+  for (const k of _objGetOwnPropertyNames(headersObj)) {
     if (isForbiddenSecretHeaderName(k)) {
       return k;
     }
@@ -2728,7 +2960,9 @@ function buildSortedAlternation(names) {
 }
 
 function isPlainRecordObject(value) {
-  return Boolean(value) && typeof value === 'object' && Object.prototype.toString.call(value) === '[object Object]';
+  if (!value || typeof value !== 'object' || _arrayIsArray(value)) return false;
+  const proto = _objGetPrototypeOf(value);
+  return proto === null || proto === Object.prototype;
 }
 
 function redactPemBlocksLinear(text) {
@@ -2736,13 +2970,32 @@ function redactPemBlocksLinear(text) {
   if (pos === -1) return text;
   let out = '';
   let cursor = 0;
+  let nextPem = -2;
+  let nextPgp = -2;
   while (pos !== -1) {
-    const headerEnd = text.indexOf(PEM_KEY_MARKER, pos);
-    if (headerEnd === -1 || headerEnd - pos > 64) {
+    if (nextPem !== -1 && nextPem < pos) {
+      nextPem = text.indexOf(PEM_KEY_MARKER, pos);
+    }
+    if (nextPgp !== -1 && nextPgp < pos) {
+      nextPgp = text.indexOf(PGP_KEY_MARKER, pos);
+    }
+    if (nextPem === -1 && nextPgp === -1) {
+      break;
+    }
+    let headerEnd = -1;
+    let markerLen = 0;
+    if (nextPem !== -1 && (nextPgp === -1 || nextPem <= nextPgp)) {
+      headerEnd = nextPem;
+      markerLen = PEM_KEY_MARKER.length;
+    } else {
+      headerEnd = nextPgp;
+      markerLen = PGP_KEY_MARKER.length;
+    }
+    if (headerEnd - pos > 64) {
       pos = text.indexOf(PEM_BEGIN_MARKER, pos + PEM_BEGIN_MARKER.length);
       continue;
     }
-    const endMarkerPos = text.indexOf(PEM_END_MARKER, headerEnd + PEM_KEY_MARKER.length);
+    const endMarkerPos = text.indexOf(PEM_END_MARKER, headerEnd + markerLen);
     const endClose = endMarkerPos !== -1 ? text.indexOf('-----', endMarkerPos + PEM_END_MARKER.length) : -1;
     out += text.slice(cursor, pos) + REDACTED_MARKER;
     if (endClose === -1) {

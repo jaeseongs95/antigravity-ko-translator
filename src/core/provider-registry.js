@@ -1,8 +1,10 @@
 'use strict';
 
-const { DANGEROUS_PROTO_KEYS } = require('./enums');
+const { DANGEROUS_PROTO_KEYS, PROVIDER_REGISTRY_EVENT } = require('./enums');
 
-const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
+const _reflectApply = Reflect.apply;
+const _regexpTest = RegExp.prototype.test;
+const _PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
 const FORBIDDEN_KEYS = DANGEROUS_PROTO_KEYS;
 
 /**
@@ -19,7 +21,7 @@ function normalizeProviderId(rawId, aliasMap = null) {
   const aliasHit =
     aliasMap && typeof aliasMap === 'object' ? Object.entries(aliasMap).find(([k]) => k === trimmed) : null;
   const mapped = aliasHit ? String(aliasHit[1]).trim().toLowerCase() : trimmed;
-  if (!mapped || FORBIDDEN_KEYS.has(mapped) || !PROVIDER_ID_PATTERN.test(mapped)) {
+  if (!mapped || FORBIDDEN_KEYS.has(mapped) || !_reflectApply(_regexpTest, _PROVIDER_ID_PATTERN, [mapped])) {
     return null;
   }
   return mapped;
@@ -123,7 +125,7 @@ function createProviderRegistry({ aliasMap = null } = {}) {
 
     const frozenRecord = Object.freeze(record);
     providers.set(normId, frozenRecord);
-    notify({ type: 'register', id: normId, provider: frozenRecord });
+    notify({ type: PROVIDER_REGISTRY_EVENT.REGISTER, id: normId, provider: frozenRecord });
     return frozenRecord;
   }
 
@@ -133,7 +135,7 @@ function createProviderRegistry({ aliasMap = null } = {}) {
       return false;
     }
     providers.delete(normId);
-    notify({ type: 'unregister', id: normId });
+    notify({ type: PROVIDER_REGISTRY_EVENT.UNREGISTER, id: normId });
     return true;
   }
 
@@ -178,8 +180,10 @@ function createProviderRegistry({ aliasMap = null } = {}) {
   };
 }
 
-module.exports = {
-  PROVIDER_ID_PATTERN,
+module.exports = Object.freeze({
+  get PROVIDER_ID_PATTERN() {
+    return new RegExp(_PROVIDER_ID_PATTERN.source, _PROVIDER_ID_PATTERN.flags);
+  },
   normalizeProviderId,
   createProviderRegistry,
-};
+});

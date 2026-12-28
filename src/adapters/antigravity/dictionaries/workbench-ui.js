@@ -721,6 +721,9 @@ function matchSuffixOrCompositePattern(t, norm, lower, translateStaticUiSync) {
   return translateToolClause(t);
 }
 
+const MAX_PATTERN_RECURSION_DEPTH = 4;
+const MAX_PATTERN_INPUT_LENGTH = 2048;
+
 /**
  * Creates a dynamic workbench UI pattern matcher delegating sub-clause lookups to `translateStaticUiSync`.
  *
@@ -728,7 +731,28 @@ function matchSuffixOrCompositePattern(t, norm, lower, translateStaticUiSync) {
  * @returns {(text: string) => string | null}
  */
 function createWorkbenchPatternMatcher(translateStaticUiSync) {
+  let recursionDepth = 0;
+
+  function safeTranslateSubClause(subText) {
+    if (
+      typeof translateStaticUiSync !== 'function' ||
+      typeof subText !== 'string' ||
+      subText.length === 0 ||
+      subText.length > MAX_PATTERN_INPUT_LENGTH ||
+      recursionDepth >= MAX_PATTERN_RECURSION_DEPTH
+    ) {
+      return null;
+    }
+    return translateStaticUiSync(subText);
+  }
+
   return function matchStaticUiPatternUncached(t) {
+    if (typeof t !== 'string' || t.length === 0 || t.length > MAX_PATTERN_INPUT_LENGTH) {
+      return null;
+    }
+    if (recursionDepth >= MAX_PATTERN_RECURSION_DEPTH) {
+      return null;
+    }
     // Fast-reject pure Korean/numeric/symbol strings that cannot match any English pattern.
     if (!ASCII_LETTER_RE.test(t) && !t.startsWith('(권장)')) {
       return null;
@@ -737,24 +761,31 @@ function createWorkbenchPatternMatcher(translateStaticUiSync) {
       return '터미널 명령어 실행 전 사용자 승인 필요 여부를 제어합니다.\n\n참고: 이 설정 변경은 새로 보내는 메시지부터 적용되며, 진행 중인 응답에는 이전 설정값이 사용됩니다.';
     }
 
-    const norm = normalizeHorizontalSpaces(t);
-    const lower = norm.toLowerCase();
-    const firstCode = lower.charCodeAt(0);
-    if (firstCode >= 48 && firstCode <= 57) {
-      const digitHit = matchDigitLeadingPattern(t);
-      if (digitHit !== null) return digitHit;
-    } else {
-      const prefixHit = matchByFirstChar(lower[0], t, norm, lower, translateStaticUiSync);
-      if (prefixHit !== null) return prefixHit;
-    }
+    recursionDepth += 1;
+    try {
+      const norm = normalizeHorizontalSpaces(t);
+      const lower = norm.toLowerCase();
+      const firstCode = lower.charCodeAt(0);
+      if (firstCode >= 48 && firstCode <= 57) {
+        const digitHit = matchDigitLeadingPattern(t);
+        if (digitHit !== null) return digitHit;
+      } else {
+        const prefixHit = matchByFirstChar(lower[0], t, norm, lower, safeTranslateSubClause);
+        if (prefixHit !== null) return prefixHit;
+      }
 
-    return matchSuffixOrCompositePattern(t, norm, lower, translateStaticUiSync);
+      return matchSuffixOrCompositePattern(t, norm, lower, safeTranslateSubClause);
+    } finally {
+      recursionDepth -= 1;
+    }
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   WORKBENCH_UI_ENTRIES,
+  MAX_PATTERN_RECURSION_DEPTH,
+  MAX_PATTERN_INPUT_LENGTH,
   formatDurationKo,
   translateToolClause,
   createWorkbenchPatternMatcher,
-};
+});
