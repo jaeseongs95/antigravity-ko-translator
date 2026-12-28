@@ -4,14 +4,15 @@
 
 ## 지원 버전
 
-최신 메이저·마이너 릴리즈 라인(`6.0.x`)에 대해서만 보안 업데이트를 제공합니다. 이전 버전을 사용 중인 경우 [GitHub Releases](https://github.com/jaeseongs95/antigravity-ko-translator/releases)의 최신 버전으로 업그레이드하시기 바랍니다.
+최신 메이저·마이너 릴리즈 라인(`6.1.x`)에 대해서만 보안 업데이트를 제공합니다. 이전 버전을 사용 중인 경우 [GitHub Releases](https://github.com/jaeseongs95/antigravity-ko-translator/releases)의 최신 버전으로 업그레이드하시기 바랍니다.
 
 | 버전 | 보안 지원 여부 | 비고 |
 | --- | :---: | --- |
-| `6.0.x` | 지원 | 활성 `AddonManifest.v4` 전용 릴리즈 라인 (`Extenra >= 6.0.0`, `Node.js >= 24.0.0`, 런타임 의존성 0개) |
-| `5.x` | 미지원 | 최신 `6.0.x` 릴리즈로 업그레이드 권장 |
-| `4.x` | 미지원 | 최신 `6.0.x` 릴리즈로 업그레이드 권장 |
-| `3.x` | 미지원 | 최신 `6.0.x` 릴리즈로 업그레이드 권장 |
+| `6.1.x` | 지원 | 활성 `AddonManifest.v4` · `AnalyzerPolicyV1` · Tier-2 선언형 UI 릴리즈 라인 (`Extenra >= 6.1.0`, `Node.js >= 24.0.0`, 런타임 의존성 0개) |
+| `6.0.x` | 미지원 | 최신 `6.1.x` 릴리즈로 업그레이드 권장 |
+| `5.x` | 미지원 | 최신 `6.1.x` 릴리즈로 업그레이드 권장 |
+| `4.x` | 미지원 | 최신 `6.1.x` 릴리즈로 업그레이드 권장 |
+| `3.x` | 미지원 | 최신 `6.1.x` 릴리즈로 업그레이드 권장 |
 | `< 3.0.0` | 미지원 | 지원 종료(EOL); 구형 매니페스트 라인 미지원 |
 
 ## 취약점 제보 방법
@@ -41,7 +42,7 @@
 
 - **적용 대상**: 지원 버전의 `antigravity-ko-translator` 네이티브 모듈 소스(`src/`), 호스트 CLI 및 빌드·패키징 스크립트(`host/`, `scripts/`), `addon-manifest.v4.json`(머클 `integrity.rendererBundleSha256` 포함), 공식 릴리즈 아카이브(`.tar.gz` / `SHA256SUMS.txt`) 및 SRI 고정 Userscript 산출물(`ko-thought-translator.user.js` / `.meta.js`).
 - **범위 외**:
-  - 지원 종료 버전(`< 6.0.0`) 또는 사용자가 임의로 수정한 빌드
+  - 지원 종료 버전(`< 6.1.0`) 또는 사용자가 임의로 수정한 빌드
   - Extenra 호스트 런타임 자체의 결함([jaeseongs95/extenra](https://github.com/jaeseongs95/extenra/security/advisories/new)로 직접 제보)
   - 본 저장소 통제 범위 밖의 서드파티 번역 API 서비스, 로컬 LLM 서버 또는 브라우저 Userscript 매니저
 

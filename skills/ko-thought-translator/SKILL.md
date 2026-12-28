@@ -1,13 +1,13 @@
 ---
 name: ko-thought-translator
-description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v6.0.0+, AddonManifest.v4) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
+description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenra v6.1.0+, AddonManifest.v4) 한국어 Thinking 번역 및 영문 고정 UI 한글화 플러그인 관리·진단 스킬입니다.
 ---
 
-# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v6.0.0 · AddonManifest.v4)
+# Antigravity 2.0 한국어 번역기 (Desktop & Remote Web · v6.1.0 · AddonManifest.v4)
 
 ## 역할 및 안전 경계
 
-- **단일 책임**: Antigravity 데스크톱 네이티브 앱(`antigravity-desktop`) 및 원격 웹(`antigravity-remote-web`, Extenra `>= 6.0.0`, Node.js `>= 24.0.0`)의 영문 `Thinking` 블록과 고정 UI 텍스트를 순수 읽기 전용 DOM 오버레이로 한국어 표시합니다.
+- **단일 책임**: Antigravity 데스크톱 네이티브 앱(`antigravity-desktop`) 및 원격 웹(`antigravity-remote-web`, Extenra `>= 6.1.0`, Node.js `>= 24.0.0`)의 영문 `Thinking` 블록과 고정 UI 텍스트를 순수 읽기 전용 DOM 오버레이로 한국어 표시합니다.
 - **네이티브 모듈 번들 · 호스트 불간섭**: `esbuild`와 단일 `dist/renderer.js` 없이 `src/` 네이티브 다중 파일 CJS 번들(`entry.rendererBundle`, `setup(ctx)`)과 런타임 의존성 0개 구조로 동작합니다. `mainHook`과 `app.asar` 직접 패치, Sidecar `AUX_PANE`, `hooks.json`이 전혀 없는 순수 렌더러 전용(`capabilities: ["renderer"]`) 플러그인이며, `lsClient`, Protobuf, `React Fiber`, `Angular`, `Worker`, `AudioWorklet`, `iframe`에 개입하지 않고 호스트 `app_storage.json`이나 `config.json`을 수정하지 않습니다.
 - **신뢰 경계 및 `ctx.secrets` / `settingsBridge`**:
   - Extenra `AddonContextV3`의 `settingsBridge` / `ctx.storage`를 통해 데스크톱은 `~/.gemini/antigravity/ko_translator_settings.json`, 원격 웹은 호스트 브리지/스토리지에 설정을 저장·구독합니다.
@@ -23,14 +23,14 @@ description: Antigravity 2.0 데스크톱 네이티브 앱 및 원격 웹(Extenr
   - **외부 API (`cloud-api`)**: OpenAI, Anthropic(Claude), Google Gemini, OpenAI 호환 HTTPS 엔드포인트 지원. 하드코딩 프리셋 없이 각 벤더 `/models` API에서 현재 서비스 중인 텍스트 모델만 라이브 조회하며, OpenAI 추론 모델(`max_completion_tokens`, `temperature: 0` 생략)과 비밀 토큰 마스킹 오류 진단을 제공합니다.
 - **진입점 및 조작**:
   - 하단 상태바 버튼(`번역:구글` / `번역:LLM` / `번역:API` / `번역:꺼짐`), Extenra 통합 설정 페이지(`ko-translator.quick-settings`), 호스트 커맨드(`open-quick-settings`, `toggle-engine`) 제공.
-  - **일반 클릭**: 4개 `role="switch"` 슬라이드 토글이 적용된 정중앙 Shadow DOM 빠른 설정 모달(`ko-translator.quick-settings-modal`, `innerHTML` 0건) 열기.
+  - **일반 클릭**: Extenra Closed Shadow DOM에서 렌더링되는 Tier-2 선언형 4-토글 빠른 설정 모달(`ko-translator.quick-settings-modal`, 원시 DOM·CSS 0건, API 키 `inputType: 'password'` 마스킹) 열기.
   - **`Shift+클릭`**: 구글 번역 ↔ 로컬 LLM 즉시 전환.
 
 ## 설치 및 명시적 CLI 명령
 
 - 실제 파일 설치 경로(심볼릭 링크 금지): `~/.gemini/config/plugins/ko-thought-translator/`
-- 호스트·런타임 요구 버전: **Node.js `>= 24.0.0`**, **Extenra `>= 6.0.0`** (`AddonManifest.v4` / `AddonContextV3` 전용, `integrity.rendererBundleSha256` 머클 무결성 검증, `trust-policy.json` v2 승인, `settingsBridge.rejectSecrets` 기본 거부 정렬, 구조화 오류 진단 `ctx.security.sanitizeError`, 신뢰 업데이트 `manifest.update` + `ctx.updates` 연동)
-- Extenra 매니페스트 등록 및 머클 SHA-256 신뢰 승인(최초 설치·수동 업데이트 후 1회, 데스크톱 `v6.0.0+`에서는 빠른 설정 모달에서 최신 버전 확인 후 Extenra 설정 화면에서 직접 업데이트 승인·적용):
+- 호스트·런타임 요구 버전: **Node.js `>= 24.0.0`**, **Extenra `>= 6.1.0`** (`AddonManifest.v4` / `AddonContextV3` / `AnalyzerPolicyV1` 전용, `integrity.rendererBundleSha256` 머클 무결성 검증, `trust-policy.json` v2 승인, `settingsBridge.rejectSecrets` 기본 거부 정렬, 구조화 오류 진단 `ctx.security.sanitizeError`, 신뢰 업데이트 `manifest.update` + `ctx.updates` 연동)
+- Extenra 매니페스트 등록 및 머클 SHA-256 신뢰 승인(최초 설치·수동 업데이트 후 1회, 데스크톱 `v6.1.0+`에서는 빠른 설정 모달에서 최신 버전 확인 후 Extenra 설정 화면에서 직접 업데이트 승인·적용):
   - `addon-host --register ~/.gemini/config/plugins/ko-thought-translator/addon-manifest.v4.json`
   - `addon-host trust approve ko-thought-translator`
 - 플러그인 CLI 명령:

@@ -7,7 +7,7 @@
 ## 사전 요구사항
 - Antigravity 2.0 데스크톱 앱 설치 완료
 - Node.js `>= 24.0.0`
-- [Extenra](https://github.com/jaeseongs95/extenra) `>= 6.0.0` (권장: `v6.0.1` 이상) 설치 및 활성화 완료
+- [Extenra](https://github.com/jaeseongs95/extenra) `>= 6.1.0` 설치 및 활성화 완료
 
 ## 1단계: 저장소 복제 및 모듈 번들 무결성 동기화
 
