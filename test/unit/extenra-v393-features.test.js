@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -222,7 +224,7 @@ function createV3MockContext({
   };
 }
 
-test('host-capability-adapter facades for theme, files, uiFeedback, and security handle valid, missing, and throwing hosts', async () => {
+test('host-capability-adapter facades for theme, files, uiFeedback, and security handle valid, missing, and throwing hosts', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0040', async () => {
   // Missing / unavailable fallbacks
   const noTheme = createThemeFacade(null);
   assert.equal(noTheme.available, false);
@@ -304,9 +306,9 @@ test('host-capability-adapter facades for theme, files, uiFeedback, and security
     null,
     'v5.0.0 must reject legacy V2 wrapper handles fail-closed'
   );
-});
+}));
 
-test('settings-backup validates exported payloads and fails closed on prototype pollution, secrets, SSRF, and malformed imports', () => {
+test('settings-backup validates exported payloads and fails closed on prototype pollution, secrets, SSRF, and malformed imports', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0041', () => {
   const exported = buildExportableSettingsPayload({
     enabled: true,
     translateThinking: true,
@@ -504,9 +506,9 @@ test('settings-backup validates exported payloads and fails closed on prototype 
   assert.match(formatImportErrorMessage('INVALID_PROVIDER_ID:bad'), /프로바이더/);
   assert.match(formatImportErrorMessage('ERR_OTHER_IMPORT'), /ERR_SETTINGS_IMPORT_FAILED/);
   assert.match(formatImportErrorMessage('OTHER_ERR'), /ERR_SETTINGS_IMPORT_FAILED/);
-});
+}));
 
-test('ctx.theme real-time synchronization updates Thinking overlay CSS and Quick Settings modal theme without leaks', () => {
+test('ctx.theme real-time synchronization updates Thinking overlay CSS and Quick Settings modal theme without leaks', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0042', () => {
   assert.equal(MODAL_CSS, '', 'v6.1.0 Tier-2 Closed Shadow DOM owns overlay styling');
   assert.match(buildMinimalOverlayCss('light'), /color-scheme:\s*light/);
   assert.match(buildMinimalOverlayCss('dark'), /color-scheme:\s*dark/);
@@ -557,9 +559,9 @@ test('ctx.theme real-time synchronization updates Thinking overlay CSS and Quick
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));
 
-test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.security.redactText work end-to-end in Quick Settings', async () => {
+test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.security.redactText work end-to-end in Quick Settings', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0043', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   globalThis.__testDoc = doc;
@@ -736,9 +738,9 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));
 
-test('corrupted settings recovery respects ctx.ui.confirm approval and cancellation', async () => {
+test('corrupted settings recovery respects ctx.ui.confirm approval and cancellation', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0044', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   globalThis.__testDoc = doc;
@@ -782,12 +784,12 @@ test('corrupted settings recovery respects ctx.ui.confirm approval and cancellat
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));
 
 test(
   'Real Extenra v3.9.3 SDK createTestHost verifies theme, files, toast/confirm, and security.redactText parity',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0045', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra repository is required to run real Extenra SDK parity tests in CI');
@@ -842,9 +844,9 @@ test(
   assert.ok(safeStyle && typeof safeStyle === 'object');
 
   assert.equal(host.disposePlugin('ko-thought-translator'), true);
-});
+}));
 
-test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementSafe facades & Quick Settings UI integration', async () => {
+test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementSafe facades & Quick Settings UI integration', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0046', async () => {
   // 1. Missing / throwing / invalid URL boundary checks on facades
   const noBridge = createRemoteBridgeFacade(null);
   assert.equal(noBridge.available, false);
@@ -1039,4 +1041,4 @@ test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementS
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));

@@ -15,6 +15,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -64,7 +66,7 @@ function resolveExtenraRoot() {
 // ============================================================================
 // TC-V610-01: Version 6.1.0 metadata, CI pinning, and Tier-2 declarative UI contract
 // ============================================================================
-test('TC-V610-01: version 6.1.0 alignment, CI Extenra v6.1.0 SHA pin, and Tier-2 declarative UI contract', async () => {
+test('TC-V610-01: version 6.1.0 alignment, CI Extenra v6.1.0 SHA pin, and Tier-2 declarative UI contract', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0076', async () => {
   assert.equal(PLUGIN_VERSION, '6.1.0');
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   const pluginJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));
@@ -143,12 +145,12 @@ test('TC-V610-01: version 6.1.0 alignment, CI Extenra v6.1.0 SHA pin, and Tier-2
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
 // ============================================================================
 // TC-V610-02: v6.1.0 Path, Control-Char, CLOCK$, Leading-Space & Untrimmed Hardening
 // ============================================================================
-test('TC-V610-02: fs-safety and addon-registry enforce v6.1.0 CLOCK$, C1/Bidi/zero-width, leading-space, untrimmed, and ..foo path rules', () => {
+test('TC-V610-02: fs-safety and addon-registry enforce v6.1.0 CLOCK$, C1/Bidi/zero-width, leading-space, untrimmed, and ..foo path rules', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0077', () => {
   // hasControlChar catches ASCII C0/DEL, C1 (0x80-0x9f), zero-width (200b-200f, feff), and Bidi overrides (202a-202e, 2066-2069)
   for (const ch of ['\u0000', '\u001f', '\u007f', '\u0080', '\u009f', '\u200b', '\u200f', '\u202a', '\u202e', '\u2066', '\u2069', '\ufeff']) {
     assert.equal(hasControlChar(`safe${ch}name`), true, `Expected control/invisible char U+${ch.codePointAt(0).toString(16)} to be flagged`);
@@ -190,7 +192,7 @@ test('TC-V610-02: fs-safety and addon-registry enforce v6.1.0 CLOCK$, C1/Bidi/ze
     );
     assert.equal(res.ok, false, `Expected manifest rejection for rootDir=${JSON.stringify(badRoot)}`);
   }
-});
+}));
 
 // ============================================================================
 // TC-V610-03: Real Extenra v6.1.0 SDK E2E (AnalyzerPolicyV1 + TestHarnessV1 + SRI Userscript)
@@ -198,7 +200,7 @@ test('TC-V610-02: fs-safety and addon-registry enforce v6.1.0 CLOCK$, C1/Bidi/ze
 test(
   'TC-V610-03: Real Extenra v6.1.0 SDK E2E verifies AnalyzerPolicyV1 (0 diagnostics), TestHarnessV1 Desktop+Remote Web Closed Shadow DOM, password masking, zero-leak disposal, and SRI Userscript',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra v6.1.0 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0078', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra v6.1.0 repository is required in CI');
@@ -344,5 +346,5 @@ test(
     } finally {
       fs.rmSync(tmpOut, { recursive: true, force: true });
     }
-  }
+  })
 );

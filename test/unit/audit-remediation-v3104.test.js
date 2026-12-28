@@ -19,6 +19,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -74,7 +76,7 @@ function resolveExtenraRoot() {
   );
 }
 
-test('createSafeStyleElement fails closed when host createStyleElementSafe rejects malicious CSS (unit + real Extenra v3.9.5)', async () => {
+test('createSafeStyleElement fails closed when host createStyleElementSafe rejects malicious CSS (unit + real Extenra v3.9.5)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0024', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
 
@@ -200,9 +202,9 @@ test('createSafeStyleElement fails closed when host createStyleElementSafe rejec
       host.disposePlugin('ko-thought-translator');
     }
   }
-});
+}));
 
-test('abortAllPending(customReason) never leaks cancellations to lastError or post-dispose onStatus, and aborts active inflightMap fetches', async () => {
+test('abortAllPending(customReason) never leaks cancellations to lastError or post-dispose onStatus, and aborts active inflightMap fetches', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0025', async () => {
   // 1. Direct TranslationService test: signal-less single & batch inflight requests abort immediately on abortAllPending/dispose
   {
     const registry = createProviderRegistry();
@@ -360,9 +362,9 @@ test('abortAllPending(customReason) never leaks cancellations to lastError or po
       win.happyDOM.close();
     }
   }
-});
+}));
 
-test('quick-settings-ui shares a single instance-level saveInProgress lock across toggleEngineQuick and modal card saves', async () => {
+test('quick-settings-ui shares a single instance-level saveInProgress lock across toggleEngineQuick and modal card saves', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0026', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
 
@@ -452,9 +454,9 @@ test('quick-settings-ui shares a single instance-level saveInProgress lock acros
     ui.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('host/config-store strict mode and settings-backup reject plaintext secrets (including customProviders & bodyTemplate), control chars, non-strings, and unknown presets', () => {
+test('host/config-store strict mode and settings-backup reject plaintext secrets (including customProviders & bodyTemplate), control chars, non-strings, and unknown presets', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0027', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-cfg-strict-'));
   const paths = {
     SETTINGS_PATH: path.join(tmpDir, 'ko_translator_settings.json'),
@@ -561,9 +563,9 @@ test('host/config-store strict mode and settings-backup reject plaintext secrets
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
-test('secret-redactor masks JSON-quoted header keys and URL fragment secret parameters', () => {
+test('secret-redactor masks JSON-quoted header keys and URL fragment secret parameters', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0028', () => {
   const jsonHeaders = '{"x-api-key": "my_custom_key_12345678", "x-goog-api-key": "goog_secret_987654", \'authorization\': \'raw_tok_abcdef\'}';
   const redactedHeaders = redactSensitiveText(jsonHeaders);
   assert.equal(redactedHeaders.includes('my_custom_key_12345678'), false);
@@ -575,9 +577,9 @@ test('secret-redactor masks JSON-quoted header keys and URL fragment secret para
   assert.equal(redactedFrag.includes('frag_secret_987654'), false);
   assert.equal(redactedFrag.includes('frag_key_222'), false);
   assert.match(redactedFrag, /#access_token=\[REDACTED\]&api_key=\[REDACTED\]&ok=1/);
-});
+}));
 
-test('endpoint-validator rejects empty raw authority userinfo (https://@host and https://:@host)', () => {
+test('endpoint-validator rejects empty raw authority userinfo (https://@host and https://:@host)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0029', () => {
   for (const bad of [
     'https://@api.openai.com/v1',
     'https://:@api.openai.com/v1',
@@ -590,9 +592,9 @@ test('endpoint-validator rejects empty raw authority userinfo (https://@host and
     () => validateCloudApiConfig({ preset: 'openai', baseUrl: 'https://@api.openai.com/v1', model: 'gpt-4o-mini' }),
     RangeError
   );
-});
+}));
 
-test('build-userscript blocks loopback/private/single-label updateBaseUrl and normalizes uppercase hostnames across build & verify', () => {
+test('build-userscript blocks loopback/private/single-label updateBaseUrl and normalizes uppercase hostnames across build & verify', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0030', () => {
   for (const badUrl of [
     'https://127.0.0.1/releases',
     'https://10.0.0.1/releases',
@@ -630,9 +632,9 @@ test('build-userscript blocks loopback/private/single-label updateBaseUrl and no
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
-test('storage-port accounts for JSON double-escaping and preserves >= SETTINGS_RESERVE_BYTES on real Extenra v3.9.5 64KB bucket', async () => {
+test('storage-port accounts for JSON double-escaping and preserves >= SETTINGS_RESERVE_BYTES on real Extenra v3.9.5 64KB bucket', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0031', async () => {
   // 1. Direct doubleEncoded budget invariant with heavy quotes & backslashes
   const heavyEntries = [];
   for (let i = 0; i < 600; i += 1) {
@@ -690,4 +692,4 @@ test('storage-port accounts for JSON double-escaping and preserves >= SETTINGS_R
       port.dispose();
     }
   }
-});
+}));

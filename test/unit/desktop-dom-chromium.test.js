@@ -15,6 +15,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('E2E');
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
@@ -86,7 +88,7 @@ const CHROME_SKIP_REASON = CHROME_BIN
 test(
   'Defect-1+F2 (Real Chromium Blink CSS + V8): modular src/ bundle translates Thinking + UI while preserving ALL 11 D-0042 selectors',
   { skip: CHROME_SKIP_REASON },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-E2E-0001', async () => {
     assert.ok(
       CHROME_BIN,
       'Chrome/Chromium binary is required in CI (fail-closed: set CHROME_PATH or install chromium)'
@@ -177,12 +179,12 @@ test(
       if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
       server.close();
     }
-  });
+  }));
 
   test(
     'Defect-1+F2 (Real Chromium): Modular src/ bundle setup(ctx) statusbar button, Tier-2 Declarative Closed Shadow DOM quick modal saveSettings, and Shift+click instant toggle',
     { skip: CHROME_SKIP_REASON },
-    async () => {
+    veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-E2E-0002', async () => {
     assert.ok(
       CHROME_BIN,
       'Chrome/Chromium binary is required in CI (fail-closed: set CHROME_PATH or install chromium)'
@@ -458,4 +460,4 @@ test(
       if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
       server.close();
     }
-  });
+  }));

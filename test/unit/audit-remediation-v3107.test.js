@@ -21,6 +21,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -238,7 +240,7 @@ function withIsolatedCleanGitRepo(fn) {
   }
 }
 
-test('I-0127: customProviders[].headers rejects all 9 canonical secret keys and hyphen/underscore variants Fail-Closed (0-write) across every validator', async () => {
+test('I-0127: customProviders[].headers rejects all 9 canonical secret keys and hyphen/underscore variants Fail-Closed (0-write) across every validator', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0047', async () => {
   const forbiddenHeaderNames = [
     ...CANONICAL_SECRET_KEY_NAMES,
     'APIKEY',
@@ -322,13 +324,13 @@ test('I-0127: customProviders[].headers rejects all 9 canonical secret keys and 
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // 2. I-0128 / I-0110 / I-0117: Native settingsBridge read/onChange + local-llm + backup export
 // ============================================================================
 
-test('I-0128: native V3 settingsBridge get/onChange Fail-Closed on corrupted snapshots, local-llm rejects dirty runtime config, and backup export leaks 0 secrets/control chars', async () => {
+test('I-0128: native V3 settingsBridge get/onChange Fail-Closed on corrupted snapshots, local-llm rejects dirty runtime config, and backup export leaks 0 secrets/control chars', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0048', async () => {
   const dirtySnapshots = [
     {
       label: 'secret-query + control-char-model + secret-custom-provider',
@@ -514,13 +516,13 @@ test('I-0128: native V3 settingsBridge get/onChange Fail-Closed on corrupted sna
   } finally {
     env.cleanup();
   }
-});
+}));
 
 // ============================================================================
 // 3. I-0129 / I-0119: Encoded, semicolon, and bracket/array/dot URL secret params across all 6 validators
 // ============================================================================
 
-test('I-0129 & I-0119: all 6 settings persistence validators reject percent-encoded, semicolon, and bracket/array URL secret params in O(N) time', async () => {
+test('I-0129 & I-0119: all 6 settings persistence validators reject percent-encoded, semicolon, and bracket/array URL secret params in O(N) time', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0049', async () => {
   const bypassSuffixes = [
     '?%70assword=PLAIN_SEC',
     '?api%5Fkey=PLAIN_SEC',
@@ -649,13 +651,13 @@ test('I-0129 & I-0119: all 6 settings persistence validators reject percent-enco
   assert.throws(() => validateCustomProviderSpec(makeBaseCustomProvider({ endpointUrl: hugeQuery })), /FORBIDDEN_SECRET_QUERY/);
   const elapsed = performance.now() - t0;
   assert.ok(elapsed < 2000, `URL secret validator exceeded O(N) time budget (${elapsed.toFixed(2)}ms)`);
-});
+}));
 
 // ============================================================================
 // 4. I-0130 / I-0131 / I-0132 / I-0113 / I-0120: secret-redactor comprehensive linear tests
 // ============================================================================
 
-test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote resync, masks extended auth schemes/pipe tokens/inner-escaped quotes/unquoted headers, and masks encoded/semicolon/bracket keys in O(N) time', () => {
+test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote resync, masks extended auth schemes/pipe tokens/inner-escaped quotes/unquoted headers, and masks encoded/semicolon/bracket keys in O(N) time', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0050', () => {
   // I-0130: Multi-field JSON error strings are Fail-Closed Zero-Raw-Echo via sanitizeErrorLocal and standard fields redacted
   const multiFieldCases = [
     {
@@ -763,7 +765,7 @@ test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote r
     const elapsed = performance.now() - t0;
     assert.ok(elapsed < 2000, `secret-redactor exceeded O(N) 64KB budget (${elapsed.toFixed(2)}ms)`);
   }
-});
+}));
 
 // ============================================================================
 // 5. I-0133 / I-0118: host/addon-registry resolveConfinedScript ancestor NTFS junction & mixed-slash UNC
@@ -781,7 +783,7 @@ function symlinkDirPortable(target, linkPath) {
   }
 }
 
-test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junction/symlink above PLUGINS_ROOT_DIR and mixed-slash UNC paths', () => {
+test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junction/symlink above PLUGINS_ROOT_DIR and mixed-slash UNC paths', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0051', () => {
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-i0133-'));
   const realConfig = path.join(tmpBase, 'real-config');
   const junctionConfig = path.join(tmpBase, 'junction-config');
@@ -859,13 +861,13 @@ test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junc
     } catch (_err) {}
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // 6. I-0134 / I-0123: prepareStrictV3SettingsWrite rejects empty/whitespace provider
 // ============================================================================
 
-test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider across native and fallback V3 bridges (legacy V2 rejected fail-closed)', async () => {
+test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider across native and fallback V3 bridges (legacy V2 rejected fail-closed)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0052', async () => {
   const nativeMock = createNativeV3Mock();
   const nativeAdapter = createHostCapabilityAdapter(nativeMock.v3Ctx);
   const fallbackMock = createFallbackV3Mock();
@@ -887,13 +889,13 @@ test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider ac
   }
   assert.equal(nativeMock.nativeSaveCalls.length, 0);
   assert.equal(fallbackMock.getWriteCount(), 0);
-});
+}));
 
 // ============================================================================
 // 7. I-0135: scripts/build.js zero existsSync + Fail-Closed NTFS junction & dangling link protection
 // ============================================================================
 
-test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/build.js blocks dist NTFS junction & dangling link escapes', () => {
+test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/build.js blocks dist NTFS junction & dangling link escapes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0053', () => {
   // 1) Repository-wide production existsSync static scan = 0
   function collectProdJs(dir, out = []) {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -971,13 +973,13 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
     }
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // 8. I-0136 / I-0137 / I-0126: CI workflow hygiene triggers + dynamic all-module detection + public docs scan
 // ============================================================================
 
-test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates and check-public-text-hygiene catches all production JS modules, unprefixed file:line, and public docs', (t) => {
+test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates and check-public-text-hygiene catches all production JS modules, unprefixed file:line, and public docs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0054', (t) => {
   const ciYml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ciYml, /pull_request:\s*\r?\n\s*types:\s*\[opened,\s*synchronize,\s*reopened,\s*edited\]/);
   assert.match(ciYml, /github\.event_name == 'push'/);
@@ -1041,13 +1043,13 @@ test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates 
     assert.equal(pushZeroRes.violations.length, 0);
   });
   if (!ranGit) t.skip('git binary not available in PATH');
-});
+}));
 
 // ============================================================================
 // 9. I-0138: docs/guides/translation-engines.md fix + ALL public docs error codes emitted by source
 // ============================================================================
 
-test('I-0138: docs/guides/translation-engines.md uses ERR_CLOUD_API_PRESET_HOST_MISMATCH and all error codes in README/docs exist as emitted codes in source', () => {
+test('I-0138: docs/guides/translation-engines.md uses ERR_CLOUD_API_PRESET_HOST_MISMATCH and all error codes in README/docs exist as emitted codes in source', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0055', () => {
   const guideDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'guides', 'translation-engines.md'), 'utf8');
   assert.equal(guideDoc.includes('ERR_CLOUD_API_HOST_MISMATCH'), false);
   assert.equal(guideDoc.includes('ERR_CLOUD_API_PRESET_HOST_MISMATCH'), true);
@@ -1129,13 +1131,13 @@ test('I-0138: docs/guides/translation-engines.md uses ERR_CLOUD_API_PRESET_HOST_
     }
   }
   assert.deepEqual(bogusDocCodes, [], `Documented error codes not emitted by source: ${bogusDocCodes.join(', ')}`);
-});
+}));
 
 // ============================================================================
 // 10. I-0139: docs/reference/cli.md 1:1 parity with package.json scripts & hygiene CLI flags
 // ============================================================================
 
-test('I-0139: docs/reference/cli.md documents every npm script in package.json and every CLI flag of check-public-text-hygiene.js', () => {
+test('I-0139: docs/reference/cli.md documents every npm script in package.json and every CLI flag of check-public-text-hygiene.js', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0056', () => {
   const cliDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'reference', 'cli.md'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
 
@@ -1163,13 +1165,13 @@ test('I-0139: docs/reference/cli.md documents every npm script in package.json a
     }
   }
   assert.deepEqual(missingFlags, [], `check-public-text-hygiene.js CLI flags missing in docs/reference/cli.md: ${missingFlags.join(', ')}`);
-});
+}));
 
 // ============================================================================
 // 11. I-0141: host/config-store.js in-memory proto-key rejection (0-write)
 // ============================================================================
 
-test('I-0141: host/config-store.js saveTranslatorSettings and sanitizeCustomProviders(strict:true) reject __proto__/constructor/prototype keys with ERR_UNSAFE_JSON_PROTO_KEY (0-write)', () => {
+test('I-0141: host/config-store.js saveTranslatorSettings and sanitizeCustomProviders(strict:true) reject __proto__/constructor/prototype keys with ERR_UNSAFE_JSON_PROTO_KEY (0-write)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0057', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-i0141-'));
   const settingsPath = path.join(tmpDir, 'ko_translator_settings.json');
   const lockPath = path.join(tmpDir, 'ko_translator_settings.lock');
@@ -1224,7 +1226,7 @@ test('I-0141: host/config-store.js saveTranslatorSettings and sanitizeCustomProv
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // 12. Adversarial Review Hardening (B-1..B-9 & NB-1..NB-7): matrix ;/%3B, %3D,
@@ -1232,7 +1234,7 @@ test('I-0141: host/config-store.js saveTranslatorSettings and sanitizeCustomProv
 //     strict boolean, hyphenated bodyTemplate secrets, cycle/DAG DoS, force-push & CLI args
 // ============================================================================
 
-test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes, Cookie/Digest/x-apikey/token chars, V2 read guard, strict allowRemoteHttps, hyphenated secrets, DAG/cycle safety, and hygiene CLI', async (t) => {
+test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes, Cookie/Digest/x-apikey/token chars, V2 read guard, strict allowRemoteHttps, hyphenated secrets, DAG/cycle safety, and hygiene CLI', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0058', async (t) => {
   // B-1 & B-2: Matrix semicolon / %3B before ? or without ?, plus %3D and %26 symmetry
   const matrixAndPctUrls = [
     'https://openrouter.ai/api/v1;api_key=SEMI_PATH_SEC',
@@ -1497,4 +1499,4 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
     assert.equal(sanitized.safeSummary.includes('ESC_DIGEST_SEC_999'), false);
     assert.equal(sanitized.safeSummary.includes('BS_DIGEST_SEC_777'), false);
   }
-});
+}));

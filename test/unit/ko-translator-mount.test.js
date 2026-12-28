@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -40,7 +42,7 @@ function createHappyDomEnv() {
   };
 }
 
-test('F1+F2+F4: createKoTranslator translates static UI + reacts to real happy-dom MutationObserver mutations', async () => {
+test('F1+F2+F4: createKoTranslator translates static UI + reacts to real happy-dom MutationObserver mutations', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0079', async () => {
   const { win, doc, trackedListeners, cleanup } = createHappyDomEnv();
 
   const convView = doc.createElement('div');
@@ -91,9 +93,9 @@ test('F1+F2+F4: createKoTranslator translates static UI + reacts to real happy-d
     assert.ok(statusEvents.length >= 2);
     cleanup();
   }
-});
+}));
 
-test('F3: start() with enabled:false activates observer & listeners cleanly when updateSettings({ enabled: true }) is called later', async () => {
+test('F3: start() with enabled:false activates observer & listeners cleanly when updateSettings({ enabled: true }) is called later', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0080', async () => {
   const { win, doc, trackedListeners, cleanup } = createHappyDomEnv();
   const label = doc.createElement('span');
   label.textContent = 'Settings';
@@ -128,9 +130,9 @@ test('F3: start() with enabled:false activates observer & listeners cleanly when
     translator.dispose();
     cleanup();
   }
-});
+}));
 
-test('F4 (D-0042): real built dist/renderer.js bundle localizes UI while strictly excluding diff/code-viewer lines in happy-dom VM', () => {
+test('F4 (D-0042): real built dist/renderer.js bundle localizes UI while strictly excluding diff/code-viewer lines in happy-dom VM', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0081', () => {
   const { win, doc, cleanup } = createHappyDomEnv();
   const uiBtn = doc.createElement('button');
   uiBtn.textContent = 'Settings';
@@ -161,9 +163,9 @@ test('F4 (D-0042): real built dist/renderer.js bundle localizes UI while strictl
     bundleHandle.cleanup();
     cleanup();
   }
-});
+}));
 
-test('Vendor Independence: createTranslatorRuntime runs cleanly with a custom non-Antigravity HostUiAdapter and ProviderBundle', () => {
+test('Vendor Independence: createTranslatorRuntime runs cleanly with a custom non-Antigravity HostUiAdapter and ProviderBundle', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0082', () => {
   const { win, doc, cleanup } = createHappyDomEnv();
   const titleEl = doc.createElement('h1');
   titleEl.textContent = 'Hello Custom Host';
@@ -261,9 +263,9 @@ test('Vendor Independence: createTranslatorRuntime runs cleanly with a custom no
     assert.equal(doc.getElementById('custom-host-overlay-style'), null);
     cleanup();
   }
-});
+}));
 
-test('R6 F1+F2+F3+F4: colon providerId, corrupted settings fail-closed, imperative custom provider fingerprint, and 120s timeoutMs', () => {
+test('R6 F1+F2+F3+F4: colon providerId, corrupted settings fail-closed, imperative custom provider fingerprint, and 120s timeoutMs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0083', () => {
   const { win, doc, cleanup } = createHappyDomEnv();
   const { normalizeProviderId } = require('../../host/config-store');
   const { validateCustomProviderSpec } = require('../../src/adapters/translators/custom-provider');
@@ -325,9 +327,9 @@ test('R6 F1+F2+F3+F4: colon providerId, corrupted settings fail-closed, imperati
     runtimeTranslator.dispose();
     cleanup();
   }
-});
+}));
 
-test('R7 F1+F3+F5+NB1+NB5: config-store strict validation, legacy file-lock defense, cache-variant invalidation, and React in-place __agyOrigValue', async () => {
+test('R7 F1+F3+F5+NB1+NB5: config-store strict validation, legacy file-lock defense, cache-variant invalidation, and React in-place __agyOrigValue', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0084', async () => {
   const os = require('node:os');
   const {
     normalizeProviderId,
@@ -441,9 +443,9 @@ test('R7 F1+F3+F5+NB1+NB5: config-store strict validation, legacy file-lock defe
     tr.dispose();
     cleanup();
   }
-});
+}));
 
-test('R8 F1+F3: Thinking <pre><code> blocks never leak to translator & preserve DOM; config-store preserves enabled and rejects secret queries / >16 providers', async () => {
+test('R8 F1+F3: Thinking <pre><code> blocks never leak to translator & preserve DOM; config-store preserves enabled and rejects secret queries / >16 providers', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0085', async () => {
   const os = require('node:os');
   const { win, doc, cleanup } = createHappyDomEnv();
   const { readTranslatorSettings, saveTranslatorSettings, sanitizeLlmConfig } = require('../../host/config-store');
@@ -522,9 +524,9 @@ test('R8 F1+F3: Thinking <pre><code> blocks never leak to translator & preserve 
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
-test('AddonManifest.v3 capability handle: settingsBridge push, fail-closed missing/error, localStorage poisoning immunity, zero window globals, port rotation persistence, and isElementInsideIgnored()', async () => {
+test('AddonManifest.v3 capability handle: settingsBridge push, fail-closed missing/error, localStorage poisoning immunity, zero window globals, port rotation persistence, and isElementInsideIgnored()', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0086', async () => {
   const { win, doc, cleanup } = createHappyDomEnv();
 
   // Poison localStorage with attacker-controlled provider & remote custom endpoint BEFORE mount (V2 test)
@@ -830,9 +832,9 @@ test('AddonManifest.v3 capability handle: settingsBridge push, fail-closed missi
   } finally {
     port2.cleanup();
   }
-});
+}));
 
-test('Extenra v5.0.0 Remote Web compatibility: first boot with null settings boots enabled on antigravity-remote-web, excludes [data-addon-host-ignore], while corrupted snapshots and Desktop missing still fail closed', () => {
+test('Extenra v5.0.0 Remote Web compatibility: first boot with null settings boots enabled on antigravity-remote-web, excludes [data-addon-host-ignore], while corrupted snapshots and Desktop missing still fail closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0087', () => {
   const env = createHappyDomEnv();
   const makeProfileV3Host = (surface, getSettings) => ({
     apiVersion: 3,
@@ -924,9 +926,9 @@ test('Extenra v5.0.0 Remote Web compatibility: first boot with null settings boo
   } finally {
     env.cleanup();
   }
-});
+}));
 
-test('Remote Web iframe subframe mount: mountIfBrowser permits surface=remote-web inside subframes while keeping Desktop and standalone blocked', () => {
+test('Remote Web iframe subframe mount: mountIfBrowser permits surface=remote-web inside subframes while keeping Desktop and standalone blocked', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0088', () => {
   const env = createHappyDomEnv();
   const makeSubframeV3Host = (surface, getSettings) => ({
     apiVersion: 3,
@@ -994,9 +996,9 @@ test('Remote Web iframe subframe mount: mountIfBrowser permits surface=remote-we
   } finally {
     env.cleanup();
   }
-});
+}));
 
-test('IME & editable hardening: contenteditable="", contenteditable="plaintext-only", isContentEditable, and activeElement are never mutated', () => {
+test('IME & editable hardening: contenteditable="", contenteditable="plaintext-only", isContentEditable, and activeElement are never mutated', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0089', () => {
   const env = createHappyDomEnv();
   try {
     const convView = env.doc.createElement('div');
@@ -1059,9 +1061,9 @@ test('IME & editable hardening: contenteditable="", contenteditable="plaintext-o
   } finally {
     env.cleanup();
   }
-});
+}));
 
-test('IME composition deferral: scheduler skips periodic scanAll during active IME composition, ignores editable mutations, flushes after compositionend, and detaches listeners on dispose', async () => {
+test('IME composition deferral: scheduler skips periodic scanAll during active IME composition, ignores editable mutations, flushes after compositionend, and detaches listeners on dispose', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0090', async () => {
   const env = createHappyDomEnv();
   try {
     const lexicalBox = env.doc.createElement('div');
@@ -1126,4 +1128,4 @@ test('IME composition deferral: scheduler skips periodic scanAll during active I
   } finally {
     env.cleanup();
   }
-});
+}));

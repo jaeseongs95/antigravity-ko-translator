@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -39,7 +41,7 @@ const FORBIDDEN_DISCLOSURE_PATTERNS = [
 const HANGUL_RE = /[가-힣]/;
 const LANGUAGE_SWITCH_LINK_RE = /\[(?:English|한국어)\]\([^)]+\)/;
 
-test('Release notes & template comply with Korean-only policy, Keep a Changelog 1.1.0 format, and strict security non-disclosure hygiene', () => {
+test('Release notes & template comply with Korean-only policy, Keep a Changelog 1.1.0 format, and strict security non-disclosure hygiene', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0119', () => {
   const templatePath = path.join(REPO_ROOT, 'docs', 'templates', 'RELEASE_NOTES_TEMPLATE.md');
   const templateContent = fs.readFileSync(templatePath, 'utf8');
   assert.equal(/^## English$/m.test(templateContent), false, 'RELEASE_NOTES_TEMPLATE.md must be Korean-only (no "## English" section)');
@@ -109,7 +111,7 @@ test('Release notes & template comply with Korean-only policy, Keep a Changelog 
   for (const re of FORBIDDEN_DISCLOSURE_PATTERNS) {
     assert.equal(re.test(readmeContent), false, `Forbidden security-disclosure pattern ${re} found in README.md`);
   }
-});
+}));
 
 function walkMarkdownFiles(dirPath, out = []) {
   for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
@@ -143,7 +145,7 @@ const PUBLIC_DOCS_EXTRA_HYGIENE_PATTERNS = [
   /sonar\.jaeseong\.dev/i,
 ];
 
-test('README, SECURITY, and docs/ suite satisfy Korean-only policy, Diataxis hub reachability, relative link integrity, and public hygiene', () => {
+test('README, SECURITY, and docs/ suite satisfy Korean-only policy, Diataxis hub reachability, relative link integrity, and public hygiene', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0120', () => {
   // Forbidden bilingual duplicate files for Korean translation project
   for (const forbiddenRel of ['README.ko.md', 'README.en.md', 'SECURITY.ko.md', 'SECURITY.en.md']) {
     assert.equal(
@@ -260,4 +262,4 @@ test('README, SECURITY, and docs/ suite satisfy Korean-only policy, Diataxis hub
     const rel = path.relative(REPO_ROOT, docPath).replaceAll('\\', '/');
     assert.equal(visited.has(docPath), true, `Orphan doc not reachable from docs/guide.md: ${rel}`);
   }
-});
+}));

@@ -9,6 +9,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -191,7 +193,7 @@ function createMockV3Context(doc, win, { surface = 'desktop', hasStatusbarServic
   return { ctx, storageMap, statusItems, settingsPages, commands, injectedStyles, openedModals, disposers };
 }
 
-test('AddonContextV3 full lifecycle (Desktop & Remote Web): Tier-1 statusItem/settingsPage/commands, Tier-2/3 embedded modal, dual-key net.fetch, storage persistence, and zero leaks on dispose', async () => {
+test('AddonContextV3 full lifecycle (Desktop & Remote Web): Tier-1 statusItem/settingsPage/commands, Tier-2/3 embedded modal, dual-key net.fetch, storage persistence, and zero leaks on dispose', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0091', async () => {
   for (const surface of ['desktop', 'remote-web']) {
     const win = new Window({ url: surface === 'desktop' ? 'http://127.0.0.1:4242/' : 'https://antigravity.google.com/r/s1' });
     const doc = win.document;
@@ -290,12 +292,12 @@ test('AddonContextV3 full lifecycle (Desktop & Remote Web): Tier-1 statusItem/se
       win.happyDOM.close();
     }
   }
-});
+}));
 
 test(
   'Real Extenra validator + @extenra/sdk createTestHost Desktop & Remote Web parity',
   { skip: HAS_SIBLING_HOST || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0092', async () => {
     const { validateAddonManifest } = require(HOST_VALIDATOR_PATH);
     const { createTestHost } = require(SDK_TEST_HOST_PATH);
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_V3_PATH, 'utf8'));
@@ -435,13 +437,13 @@ test(
       assert.equal(failClosedHost.disposePlugin('ko-thought-translator'), true);
       assert.equal(failClosedHost.getStatusItems().length, 0);
     }
-  }
+  })
 );
 
 test(
   'Userscript build contract (F2): scripts/build-userscript.js emits @grant GM_xmlhttpRequest, all 10 manifest @connect hosts, and @updateURL/@downloadURL with 0 AST violations',
   { skip: HAS_SIBLING_HOST || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
-  () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0093', () => {
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_V3_PATH, 'utf8'));
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-userscript-parity-'));
     try {
@@ -477,5 +479,5 @@ test(
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  }
+  })
 );

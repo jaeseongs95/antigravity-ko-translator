@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UI');
 const assert = require('node:assert/strict');
 const { Window } = require('happy-dom');
 
@@ -17,7 +19,7 @@ const {
 } = require('../../src/adapters/antigravity/ui-localizer');
 const { createAntigravityTriggerController } = require('../../src/adapters/antigravity/trigger-controller');
 
-test('Workbench static UI dictionary translates exact and patterned phrases without companion-ui coupling', () => {
+test('Workbench static UI dictionary translates exact and patterned phrases without companion-ui coupling', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0001', () => {
   const catalog = createAntigravityDictionaryCatalog();
   assert.equal(catalog.translateSync('Settings'), '설정');
   assert.equal(translateStaticUiSync('Thinking'), '생각하는 중');
@@ -144,14 +146,14 @@ test('Workbench static UI dictionary translates exact and patterned phrases with
   assert.equal(translateStaticUiSync('Reply to Alice...'), 'Alice에게 답장...');
   assert.equal(translateStaticUiSync('Open conversation abc'), '대화 abc 열기');
   assert.equal(translateStaticUiSync('Open the Translator plugin'), 'Translator 플러그인 열기');
-});
+}));
 
-test('BASE_EXCLUDED_SELECTOR uses only 100% standard CSS selectors (no [data-line-*] wildcards)', () => {
+test('BASE_EXCLUDED_SELECTOR uses only 100% standard CSS selectors (no [data-line-*] wildcards)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0002', () => {
   assert.equal(BASE_EXCLUDED_SELECTOR.includes('[data-line-*]'), false);
   assert.equal(BASE_EXCLUDED_SELECTOR.includes('[data-quotable*]'), false);
-});
+}));
 
-test('hasExcludedCodeDataAttrPrefix excludes arbitrary data-line-*, data-diff-*, data-file-uri code elements', () => {
+test('hasExcludedCodeDataAttrPrefix excludes arbitrary data-line-*, data-diff-*, data-file-uri code elements', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0003', () => {
   const codeLineEl = {
     nodeType: 1,
     attributes: [{ name: 'data-diff-type' }, { name: 'data-line-start' }],
@@ -170,9 +172,9 @@ test('hasExcludedCodeDataAttrPrefix excludes arbitrary data-line-*, data-diff-*,
     parentElement: null,
   };
   assert.equal(hasExcludedCodeDataAttrPrefix(normalUiEl), false);
-});
+}));
 
-test('isExcludedByFontMonoInheritance excludes .font-mono unless overridden by inner .font-sans', () => {
+test('isExcludedByFontMonoInheritance excludes .font-mono unless overridden by inner .font-sans', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0004', () => {
   const monoParent = {
     contains: (x) => x === sansChild,
   };
@@ -185,9 +187,9 @@ test('isExcludedByFontMonoInheritance excludes .font-mono unless overridden by i
   };
   assert.equal(isExcludedByFontMonoInheritance(monoEl), true);
   assert.equal(isExcludedByFontMonoInheritance(sansInsideMono), false);
-});
+}));
 
-test('createAntigravityUiLocalizer skips code-viewer/diff elements and localizes standard UI labels', () => {
+test('createAntigravityUiLocalizer skips code-viewer/diff elements and localizes standard UI labels', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0005', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -219,9 +221,9 @@ test('createAntigravityUiLocalizer skips code-viewer/diff elements and localizes
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('F3 (D-0016/D-0023): trigger-controller does NOT force-expand previous completed turn Thinking when latest turn is text-only', () => {
+test('F3 (D-0016/D-0023): trigger-controller does NOT force-expand previous completed turn Thinking when latest turn is text-only', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0006', () => {
   let prevBtnClicked = false;
   const latestUserBubble = {
     compareDocumentPosition: () => 0,
@@ -267,9 +269,9 @@ test('F3 (D-0016/D-0023): trigger-controller does NOT force-expand previous comp
 
   ctrl.scanTriggerButtonsSync(false);
   assert.equal(prevBtnClicked, false, 'Previous turn Thinking button must NOT be force-expanded');
-});
+}));
 
-test('F3 (D-0023): within [data-turn-content="latest"], ONLY the last Thinking segment expands (earlier completed segments stay collapsed)', () => {
+test('F3 (D-0023): within [data-turn-content="latest"], ONLY the last Thinking segment expands (earlier completed segments stay collapsed)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0007', () => {
   const clicked = [];
   const makeBtn = (name) => ({
     name,
@@ -310,9 +312,9 @@ test('F3 (D-0023): within [data-turn-content="latest"], ONLY the last Thinking s
 
   ctrl.scanTriggerButtonsSync(false);
   assert.deepEqual(clicked, ['seg-2-active'], 'D-0023: only the active last Thinking segment may expand');
-});
+}));
 
-test('F1 (D-0042): ALL Antigravity 2.0 code/diff/syntax/monospace selectors are excluded from static UI localization', () => {
+test('F1 (D-0042): ALL Antigravity 2.0 code/diff/syntax/monospace selectors are excluded from static UI localization', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0008', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -376,9 +378,9 @@ test('F1 (D-0042): ALL Antigravity 2.0 code/diff/syntax/monospace selectors are 
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('Native-app-only opt-out: [translate="no"] and [data-agy-no-translate="true"] are always excluded without cross-plugin selector coupling', () => {
+test('Native-app-only opt-out: [translate="no"] and [data-agy-no-translate="true"] are always excluded without cross-plugin selector coupling', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0009', () => {
   assert.equal(BASE_EXCLUDED_SELECTOR.includes('[translate="no"]'), true);
   assert.equal(BASE_EXCLUDED_SELECTOR.includes('[data-agy-no-translate="true"]'), true);
   assert.equal(BASE_EXCLUDED_SELECTOR.includes('agy-ctx-'), false);
@@ -425,9 +427,9 @@ test('Native-app-only opt-out: [translate="no"] and [data-agy-no-translate="true
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('Optimization invariants (v3.2.9): observer attributeFilter omits style/aria-hidden, skipTriggerScan avoids duplicate trigger scans, and pattern matcher fast-reject & LRU hold', () => {
+test('Optimization invariants (v3.2.9): observer attributeFilter omits style/aria-hidden, skipTriggerScan avoids duplicate trigger scans, and pattern matcher fast-reject & LRU hold', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0010', () => {
   const { createObserverScheduler } = require('../../src/runtime/observer-scheduler');
   const { createAntigravityThinkingTranslator } = require('../../src/adapters/antigravity/thinking-translator');
 
@@ -494,4 +496,4 @@ test('Optimization invariants (v3.2.9): observer attributeFilter omits style/ari
   } finally {
     win.happyDOM.close();
   }
-});
+}));

@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UNIT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -16,7 +18,7 @@ const {
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const SOURCE_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 
-test('addon-manifest.v4.json satisfies AddonManifest.v4 native modular CJS bundle + permissions + settingsBridge contract invariants', () => {
+test('addon-manifest.v4.json satisfies AddonManifest.v4 native modular CJS bundle + permissions + settingsBridge contract invariants', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0001', () => {
   const manifest = loadSourceAddonManifest(SOURCE_MANIFEST_PATH);
   assert.equal(manifest.schemaVersion, 4);
   assert.equal(manifest.apiVersion, 3);
@@ -104,9 +106,9 @@ test('addon-manifest.v4.json satisfies AddonManifest.v4 native modular CJS bundl
   });
   assert.equal(checkUnlistedProfile.ok, false);
   assert.equal(checkUnlistedProfile.reason, 'ERR_INCOMPATIBLE_HOST_PROFILE');
-});
+}));
 
-test('addon-registry enforces v4 bundle confinement, rejects v3 schema, mainHook, restricted settingsBridge, reserved files, and invalid document-transform', () => {
+test('addon-registry enforces v4 bundle confinement, rejects v3 schema, mainHook, restricted settingsBridge, reserved files, and invalid document-transform', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0002', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-addon-reg-v4-'));
   try {
     const pluginsRoot = path.join(dir, 'plugins');
@@ -284,9 +286,9 @@ test('addon-registry enforces v4 bundle confinement, rejects v3 schema, mainHook
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.json, addon-manifest.v4.json, runtime, host-capability-adapter, CLI, and modular bundle match', () => {
+test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.json, addon-manifest.v4.json, runtime, host-capability-adapter, CLI, and modular bundle match', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0003', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   const pkgLock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8'));
   const pluginJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'plugin.json'), 'utf8'));
@@ -375,4 +377,4 @@ test('Version metadata parity (I-0043): package.json, package-lock.json, plugin.
   const bundleCheck = buildBundle({ checkOnly: true });
   assert.equal(bundleCheck.ok, true);
   assert.equal(bundleCheck.rendererBundleSha256, manifestV4.integrity.rendererBundleSha256);
-});
+}));

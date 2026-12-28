@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -50,7 +52,7 @@ const { mountIfBrowser } = require('../../src/index');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
-test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official hostnames and resets URL on preset switch', async () => {
+test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official hostnames and resets URL on preset switch', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0121', async () => {
   // 1. Preset-to-hostname binding in validateCloudApiConfig
   assert.throws(
     () => validateCloudApiConfig({ preset: 'openai', baseUrl: 'https://api.deepseek.com/v1' }),
@@ -303,9 +305,9 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
     inst.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('SEC-02 (MEDIUM): restoreAllMutatedNodes ignores untrusted DOM data-agy-orig-attr JSON and restores only WeakMap-owned whitelisted attributes', () => {
+test('SEC-02 (MEDIUM): restoreAllMutatedNodes ignores untrusted DOM data-agy-orig-attr JSON and restores only WeakMap-owned whitelisted attributes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0122', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   try {
@@ -358,9 +360,9 @@ test('SEC-02 (MEDIUM): restoreAllMutatedNodes ignores untrusted DOM data-agy-ori
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('SEC-03 (MEDIUM): host-managed mode fails closed without fallbackFetch bypass and custom-provider blocks Content-Type override', async () => {
+test('SEC-03 (MEDIUM): host-managed mode fails closed without fallbackFetch bypass and custom-provider blocks Content-Type override', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0123', async () => {
   let fallbackCalls = 0;
   const fallbackFetch = async () => {
     fallbackCalls += 1;
@@ -445,9 +447,9 @@ test('SEC-03 (MEDIUM): host-managed mode fails closed without fallbackFetch bypa
   assert.equal(await adapter.translate('hello'), '번역됨');
   assert.equal(seenHeaders['Content-Type'], 'application/json');
   assert.equal(seenHeaders['X-Custom'], 'ok');
-});
+}));
 
-test('SEC-04 (MEDIUM): gm-fetch forwards redirect:"error" and rejects 3xx or redirected finalUrl responses', async () => {
+test('SEC-04 (MEDIUM): gm-fetch forwards redirect:"error" and rejects 3xx or redirected finalUrl responses', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0124', async () => {
   const seenDetails = [];
   const redirect302Fetch = createUserscriptFetch({
     gmXhr(details) {
@@ -498,9 +500,9 @@ test('SEC-04 (MEDIUM): gm-fetch forwards redirect:"error" and rejects 3xx or red
   const okRes = await sameUrlFetch('https://api.example.com/translate?q=hi', { redirect: 'error' });
   assert.equal(okRes.ok, true);
   assert.deepEqual(await okRes.json(), { ok: true });
-});
+}));
 
-test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow permissions/SHAs, and RFC 8215 NAT64 / localhost.localdomain blocking', () => {
+test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow permissions/SHAs, and RFC 8215 NAT64 / localhost.localdomain blocking', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0125', () => {
   // SEC-05: cloud-api cannot be shadowed by custom provider
   assert.throws(
     () =>
@@ -539,9 +541,9 @@ test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow pe
     );
     assert.equal(isHttpsNonLoopbackEndpoint(blockedUrl), false);
   }
-});
+}));
 
-test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases from shadowing or deleting built-in providers across validator, config-store, and bootstrap runtime', async () => {
+test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases from shadowing or deleting built-in providers across validator, config-store, and bootstrap runtime', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0126', async () => {
   const allReservedIds = [
     ...BUILTIN_PROVIDER_IDS,
     ...Object.keys(PROVIDER_ALIAS_MAP),
@@ -727,9 +729,9 @@ test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases 
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('W6-02 (LOW): Desktop or non-remote-web surface with hasLocalLoopback:false fails closed on port 11434 without fallbackFetch bypass', async () => {
+test('W6-02 (LOW): Desktop or non-remote-web surface with hasLocalLoopback:false fails closed on port 11434 without fallbackFetch bypass', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0127', async () => {
   let fallbackCalls = 0;
   let netCalls = 0;
   const fallbackFetch = async () => {
@@ -773,9 +775,9 @@ test('W6-02 (LOW): Desktop or non-remote-web surface with hasLocalLoopback:false
   const okRes = await remoteWebFetch('http://127.0.0.1:11434/api/tags');
   assert.equal(okRes.ok, true);
   assert.equal(fallbackCalls, 1);
-});
+}));
 
-test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.storage pre-validates customProviders before persisting', async () => {
+test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.storage pre-validates customProviders before persisting', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0128', async () => {
   let netCalls = 0;
   let fallbackCalls = 0;
   const v3Ctx = {
@@ -943,9 +945,9 @@ test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.sto
     },
   });
   assert.deepEqual(adapted.getSettings().data.customProviders, []);
-});
+}));
 
-test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototype rejection and single-pass immutable snapshot against getter TOCTOU (source + built modular bundle)', async () => {
+test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototype rejection and single-pass immutable snapshot against getter TOCTOU (source + built modular bundle)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0129', async () => {
   const { loadModularBundleTemp } = require('../helpers/run-modular-bundle');
   const capturedCalls = [];
   const v3Ctx = {
@@ -1061,9 +1063,9 @@ test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototy
   } finally {
     bundleHandle.cleanup();
   }
-});
+}));
 
-test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrite/removal and Quick Settings excludes built-in aliases from custom engines', async () => {
+test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrite/removal and Quick Settings excludes built-in aliases from custom engines', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0130', async () => {
   const { createProviderRegistry } = require('../../src/core/provider-registry');
   const { PROVIDER_ALIAS_MAP } = require('../../src/adapters/translators/provider-constants');
   const { createQuickSettingsUi } = require('../../src/adapters/antigravity/quick-settings-ui');
@@ -1148,4 +1150,4 @@ test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrit
   } finally {
     win.happyDOM.close();
   }
-});
+}));

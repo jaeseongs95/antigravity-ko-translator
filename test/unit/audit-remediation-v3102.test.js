@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -46,7 +48,7 @@ function makeDeferred() {
   return { promise, resolve, reject };
 }
 
-test('Cloud API exception formatting and host redactor wiring redact secrets across HTTP and thrown error paths', async () => {
+test('Cloud API exception formatting and host redactor wiring redact secrets across HTTP and thrown error paths', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0009', async () => {
   const hostCalls = [];
   const hostRedactFn = (text) => {
     hostCalls.push(text);
@@ -120,9 +122,9 @@ test('Cloud API exception formatting and host redactor wiring redact secrets acr
       return true;
     }
   );
-});
+}));
 
-test('Secret redactor masks quoted headers, Basic auth, and URL secret queries, and bootstrap always applies built-in redaction fallback', async () => {
+test('Secret redactor masks quoted headers, Basic auth, and URL secret queries, and bootstrap always applies built-in redaction fallback', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0010', async () => {
   const quoted = redactSensitiveText('x-api-key="custom_key_abc+def/123=" and x-goog-api-key=\'goog_sec+123/=\'');
   assert.equal(quoted.includes('custom_key_abc+def/123='), false);
   assert.equal(quoted.includes('goog_sec+123/='), false);
@@ -200,9 +202,9 @@ test('Secret redactor masks quoted headers, Basic auth, and URL secret queries, 
     runtime.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('Quick Settings shares single mutual-exclusion save lock across handleSave, handleImportSettings, and handleRecoverWithConfirm', async () => {
+test('Quick Settings shares single mutual-exclusion save lock across handleSave, handleImportSettings, and handleRecoverWithConfirm', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0011', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
 
@@ -308,9 +310,9 @@ test('Quick Settings shares single mutual-exclusion save lock across handleSave,
     ui.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('createExternalNavFacade and wireUpdatesBar block userinfo spoofing, control chars, private IPs, and non-official release URLs', async () => {
+test('createExternalNavFacade and wireUpdatesBar block userinfo spoofing, control chars, private IPs, and non-official release URLs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0012', async () => {
   const opened = [];
   const nav = createExternalNavFacade({
     env: {
@@ -461,9 +463,9 @@ test('createExternalNavFacade and wireUpdatesBar block userinfo spoofing, contro
     ui.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('build-userscript assertSafeUpdateBaseUrl rejects empty userinfo (@) and returns normalized origin+pathname', () => {
+test('build-userscript assertSafeUpdateBaseUrl rejects empty userinfo (@) and returns normalized origin+pathname', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0013', () => {
   for (const badUrl of [
     'https://@github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download',
     'https://user:pass@github.com/repo',
@@ -485,16 +487,16 @@ test('build-userscript assertSafeUpdateBaseUrl rejects empty userinfo (@) and re
   }
   const normalized = assertSafeUpdateBaseUrl('https://GITHUB.COM/jaeseongs95/antigravity-ko-translator/releases/latest/download///');
   assert.equal(normalized, 'https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download');
-});
+}));
 
-test('fs-safety assertSafeOutputFilePath rejects ASCII control chars (0x00-0x1f, 0x7f) and trailing dots/spaces', () => {
+test('fs-safety assertSafeOutputFilePath rejects ASCII control chars (0x00-0x1f, 0x7f) and trailing dots/spaces', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0014', () => {
   const base = os.tmpdir();
   for (const badName of ['bad\nname.txt', 'bad\rname.txt', 'bad\x01name.txt', 'bad\x1fname.txt', 'bad\x7fname.txt', 'bad.txt.', 'bad.txt ']) {
     assert.throws(() => assertSafeOutputFilePath(base, badName), /ERR_RELEASE_UNSAFE_PATH/);
   }
-});
+}));
 
-test('settings-backup rejects top-level and llmConfig secrets, non-string fields, unknown cloud presets, and control chars in model', () => {
+test('settings-backup rejects top-level and llmConfig secrets, non-string fields, unknown cloud presets, and control chars in model', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0015', () => {
   const base = buildExportableSettingsPayload({
     enabled: true,
     translateThinking: true,
@@ -542,9 +544,9 @@ test('settings-backup rejects top-level and llmConfig secrets, non-string fields
       /ERR_SETTINGS_IMPORT_INVALID_CLOUD_CONFIG/
     );
   }
-});
+}));
 
-test('CustomProviderAdapter rejects dropped ⟦T#⟧ placeholder tokens and overly amplified outputs without caching', async () => {
+test('CustomProviderAdapter rejects dropped ⟦T#⟧ placeholder tokens and overly amplified outputs without caching', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0016', async () => {
   let mockResponse = '토큰을 누락한 잘못된 번역';
   const adapter = createCustomProviderAdapter(
     {
@@ -590,9 +592,9 @@ test('CustomProviderAdapter rejects dropped ⟦T#⟧ placeholder tokens and over
   } finally {
     service.dispose();
   }
-});
+}));
 
-test('Quick Settings Tier-2 declarative modal injects zero raw <style> elements and delegates theme rendering to Extenra Closed Shadow DOM', () => {
+test('Quick Settings Tier-2 declarative modal injects zero raw <style> elements and delegates theme rendering to Extenra Closed Shadow DOM', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0017', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   let styleSafeCalls = 0;
@@ -639,9 +641,9 @@ test('Quick Settings Tier-2 declarative modal injects zero raw <style> elements 
     ui.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('Quick Settings recover and clear-cache buttons guard against rapid double-click spawning duplicate confirm dialogs', async () => {
+test('Quick Settings recover and clear-cache buttons guard against rapid double-click spawning duplicate confirm dialogs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0018', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
 
@@ -701,9 +703,9 @@ test('Quick Settings recover and clear-cache buttons guard against rapid double-
     ui.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('TranslationService non-batch single translateText does not leak AbortError into onTranslationError', async () => {
+test('TranslationService non-batch single translateText does not leak AbortError into onTranslationError', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0019', async () => {
   const errors = [];
   const registry = createProviderRegistry();
   registry.registerProvider({
@@ -748,9 +750,9 @@ test('TranslationService non-batch single translateText does not leak AbortError
   } finally {
     service.dispose();
   }
-});
+}));
 
-test('ui-localizer calls queryAnchor("active-composer") at most once per scan pass across 50 outer buttons', () => {
+test('ui-localizer calls queryAnchor("active-composer") at most once per scan pass across 50 outer buttons', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0020', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
 
@@ -781,9 +783,9 @@ test('ui-localizer calls queryAnchor("active-composer") at most once per scan pa
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('observer-scheduler skips DOM ancestor traversal for unrelated class attribute mutations', async () => {
+test('observer-scheduler skips DOM ancestor traversal for unrelated class attribute mutations', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0021', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
 
@@ -835,9 +837,9 @@ test('observer-scheduler skips DOM ancestor traversal for unrelated class attrib
     scheduler.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('storage-port avoids double stringify->parse and stops early once durable cache budget is saturated', async () => {
+test('storage-port avoids double stringify->parse and stops early once durable cache budget is saturated', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0022', async () => {
   const entries = [];
   for (let i = 0; i < 3000; i += 1) {
     entries.push([`k-${String(i).padStart(4, '0')}`, `번역 결과 문자열 ${i} `.repeat(4)]);
@@ -949,9 +951,9 @@ test('storage-port avoids double stringify->parse and stops early once durable c
     localPort.dispose();
     localWin.happyDOM.close();
   }
-});
+}));
 
-test('CI-only SDK parity guard and reference error codes match implementation 1:1', () => {
+test('CI-only SDK parity guard and reference error codes match implementation 1:1', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0023', () => {
   const v393TestSrc = fs.readFileSync(path.join(REPO_ROOT, 'test', 'unit', 'extenra-v393-features.test.js'), 'utf8');
   assert.match(
     v393TestSrc,
@@ -966,4 +968,4 @@ test('CI-only SDK parity guard and reference error codes match implementation 1:
   const cliDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'reference', 'cli.md'), 'utf8');
   assert.equal(cliDoc.includes('`ERR_INVALID_CONNECT_HOST`'), true);
   assert.equal(cliDoc.includes('`ERR_INVALID_UPDATE_BASE_URL`'), true);
-});
+}));

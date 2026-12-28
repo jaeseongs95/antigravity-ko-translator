@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UNIT');
 const assert = require('node:assert/strict');
 const { Window } = require('happy-dom');
 const {
@@ -237,7 +239,7 @@ function createPureV3Context(overrides = {}) {
 // 1. src/index.js
 // =============================================================================
 
-test('src/index.js: mountIfBrowser handles missing window/doc, auto-mount opt-out, non-top frames, and throwing win.top', () => {
+test('src/index.js: mountIfBrowser handles missing window/doc, auto-mount opt-out, non-top frames, and throwing win.top', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0037', () => {
   assert.equal(mountIfBrowser(null), null);
   assert.equal(mountIfBrowser({}), null);
 
@@ -281,9 +283,9 @@ test('src/index.js: mountIfBrowser handles missing window/doc, auto-mount opt-ou
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
-test('src/index.js: mountIfBrowser standalone hot-reload dispose, initial settings, open/closeQuickSettings, and throwing onDispose', () => {
+test('src/index.js: mountIfBrowser standalone hot-reload dispose, initial settings, open/closeQuickSettings, and throwing onDispose', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0038', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     let prevDisposed = 0;
@@ -328,9 +330,9 @@ test('src/index.js: mountIfBrowser standalone hot-reload dispose, initial settin
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
-test('src/index.js: module load has zero top-level side effects and exports setup(ctx) / activate(ctx) for Extenra v6.0.0', () => {
+test('src/index.js: module load has zero top-level side effects and exports setup(ctx) / activate(ctx) for Extenra v6.0.0', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0039', () => {
   const indexPath = require.resolve('../../src/index');
   const origCacheEntry = require.cache[indexPath];
   const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window');
@@ -387,13 +389,13 @@ test('src/index.js: module load has zero top-level side effects and exports setu
     closeWindowSafe(win1);
     closeWindowSafe(win2);
   }
-});
+}));
 
 // =============================================================================
 // 2. src/adapters/antigravity/host-capability-adapter.js
 // =============================================================================
 
-test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwareFetch abort, fallback, and error paths', async () => {
+test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwareFetch abort, fallback, and error paths', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0040', async () => {
   const v3NoEnv = { apiVersion: 3, ui: {}, lifecycle: {}, net: { fetch: async () => ({ ok: true }) } };
   assert.equal(shouldUseV3NetFetch('https://api.openai.com/v1/models', null), false);
   assert.equal(shouldUseV3NetFetch('https://api.openai.com/v1/models', v3NoEnv), false);
@@ -499,9 +501,9 @@ test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwar
   assert.equal(errRes.ok, false);
   assert.equal(errRes.status, 500);
   assert.equal(await errRes.text(), 'err');
-});
+}));
 
-test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/edge paths, secrets facade, and nativeSettingsBridge', async () => {
+test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/edge paths, secrets facade, and nativeSettingsBridge', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0041', async () => {
   // 1. Pure V3 with storage bridge, invalid initial stored value, throwing onDidChange/onDispose, and saveSettings edge cases
   let setShouldFail = false;
   let setErrorObj = null;
@@ -774,13 +776,13 @@ test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/e
   const adaptedKeys = createHostCapabilityAdapter(v3SecretsKeys.ctx);
   assert.equal(adaptedKeys.secrets.getPersistenceMode(), 'os-encrypted');
   assert.deepEqual(await adaptedKeys.secrets.keys(), ['cloud_api_key_openai']);
-});
+}));
 
 // =============================================================================
 // 3. src/runtime/observer-scheduler.js
 // =============================================================================
 
-test('observer-scheduler: session switch freeze timer, fallback views, fastPass/scanAll defaults, error reporting, and MutationObserver branches', async () => {
+test('observer-scheduler: session switch freeze timer, fallback views, fastPass/scanAll defaults, error reporting, and MutationObserver branches', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0042', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const timers = createFakeTimers();
   let capturedObserverCb = null;
@@ -1183,13 +1185,13 @@ test('observer-scheduler: session switch freeze timer, fallback views, fastPass/
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
 // =============================================================================
 // 4. src/runtime/bootstrap.js
 // =============================================================================
 
-test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, customProviders sync, cloudApiConfig subscribers, and saveSettings paths', async () => {
+test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, customProviders sync, cloudApiConfig subscribers, and saveSettings paths', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0043', async () => {
   // canonicalizeProviderId edge cases
   assert.equal(canonicalizeProviderId(123), null);
   assert.equal(canonicalizeProviderId('__proto__'), null);
@@ -1544,13 +1546,13 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
 // =============================================================================
 // 5. src/adapters/antigravity/quick-settings-ui.js
 // =============================================================================
 
-test('quick-settings-ui: pure helpers, validation error, statusbar fallback/errors, and fallback portal lifecycle', async () => {
+test('quick-settings-ui: pure helpers, validation error, statusbar fallback/errors, and fallback portal lifecycle', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0044', async () => {
   // Helper functions
   assert.equal(isTranslationActiveStatus({ enabled: true, translateStaticUi: false, translateThinking: false }), false);
   assert.deepEqual(deriveToggleSaveState({ translateStaticUi: false, translateThinking: false, showThinking: false }), {
@@ -1668,9 +1670,9 @@ test('quick-settings-ui: pure helpers, validation error, statusbar fallback/erro
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
-test('quick-settings-ui: Pure V3 statusbar transitions, registerSettingsPage render/close, zero polling timer, and function disposers', () => {
+test('quick-settings-ui: Pure V3 statusbar transitions, registerSettingsPage render/close, zero polling timer, and function disposers', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0045', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const timers = createFakeTimers();
   win.setInterval = timers.setInterval;
@@ -1760,9 +1762,9 @@ test('quick-settings-ui: Pure V3 statusbar transitions, registerSettingsPage ren
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
-test('quick-settings-ui: LLM & Cloud API validation errors, connection test failures, live model refresh, persistence modes, and Enter submit', async () => {
+test('quick-settings-ui: LLM & Cloud API validation errors, connection test failures, live model refresh, persistence modes, and Enter submit', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0046', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const timers = createFakeTimers();
   win.setTimeout = timers.setTimeout;
@@ -2077,4 +2079,4 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
   } finally {
     closeWindowSafe(win);
   }
-});
+}));

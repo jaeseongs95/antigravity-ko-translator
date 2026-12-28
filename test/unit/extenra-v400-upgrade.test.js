@@ -6,6 +6,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -75,7 +77,7 @@ function walkJsFiles(dirPath, out = []) {
 // ============================================================================
 // TC-V400-01: Node.js >= 24.0.0 runtime guard & fail-fast CLI/scripts enforcement
 // ============================================================================
-test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail fast on Node.js < 24', async () => {
+test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail fast on Node.js < 24', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0052', async () => {
   assert.equal(MIN_NODE_MAJOR, 24);
   assert.equal(MIN_NODE_RANGE, '>=24.0.0');
 
@@ -173,12 +175,12 @@ test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail 
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // TC-V400-02: Extenra v4.0.0 manifest contract parity (reserved files & entry syntax)
 // ============================================================================
-test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved settingsBridge files and entry syntax guards', () => {
+test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved settingsBridge files and entry syntax guards', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0053', () => {
   const baseManifest = loadSourceAddonManifest(MANIFEST_PATH);
 
   // 1. Live manifest requires Extenra >= 6.1.0
@@ -220,12 +222,12 @@ test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved se
     assert.equal(res.ok, false, `Expected entry "${badEntry}" to be rejected`);
     assert.equal(res.reason, 'ERR_ENTRY_ESCAPES_PLUGIN_DIR');
   }
-});
+}));
 
 // ============================================================================
 // TC-V400-03: Node 24 native APIs (AbortSignal.any, URL.parse, crypto.hash, toSorted)
 // ============================================================================
-test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed, and deterministic hashing semantics', async () => {
+test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed, and deterministic hashing semantics', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0054', async () => {
   // 1. createLinkedAbort: native AbortSignal.any() external abort + timer expiry + duck-typed mock signal cleanup
   const nativeCtrl = new AbortController();
   const linkedNative = createLinkedAbort(nativeCtrl.signal, 10000);
@@ -524,12 +526,12 @@ test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed,
     ]),
     '1111  a.txt\n2222  b.txt\n'
   );
-});
+}));
 
 // ============================================================================
 // TC-V400-04: Node >=24.0.0 metadata, CI, docs, node: imports, and 100% JSDoc
 // ============================================================================
-test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and 100% production JSDoc stay aligned', () => {
+test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and 100% production JSDoc stay aligned', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0055', () => {
   // 1. package.json & package-lock.json engines.node
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   const pkgLock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8'));
@@ -594,7 +596,7 @@ test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and
     const src = fs.readFileSync(filePath, 'utf8');
     assert.match(src, /@(?:param|returns|typedef|type)\b/, `${rel} must include JSDoc type annotations`);
   }
-});
+}));
 
 // ============================================================================
 // TC-V400-05: Real Extenra v4.0.0 SDK E2E (Acorn + zero-dep fallback AST + TestHost)
@@ -602,7 +604,7 @@ test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and
 test(
   'TC-V400-05: Real Extenra v4.0.0 SDK E2E verifies manifest, Acorn + fallback AST scanners (0 violations), and Desktop/Remote Web parity',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra v4.0.0 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0056', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra v4.0.0 repository is required to run SDK parity tests in CI');
@@ -696,5 +698,5 @@ test(
         host.disposePlugin('ko-thought-translator');
       }
     }
-  }
+  })
 );

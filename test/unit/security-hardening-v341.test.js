@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -27,7 +29,7 @@ function makeLiveJunctionOrSymlink(targetDir, linkPath) {
   assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true);
 }
 
-test('createHostAwareFetch passes single-pass validated targetUrl string on fallback-loopback (blocks mutating URL TOCTOU on source + dist)', async () => {
+test('createHostAwareFetch passes single-pass validated targetUrl string on fallback-loopback (blocks mutating URL TOCTOU on source + dist)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0131', async () => {
   const makeMutatingUrl = () => {
     let reads = 0;
     return {
@@ -92,9 +94,9 @@ test('createHostAwareFetch passes single-pass validated targetUrl string on fall
   } finally {
     bundleHandle.cleanup();
   }
-});
+}));
 
-test('createHostAwareFetch rejects CRLF, whitespace, NUL, and non-object headers and strips prototype-pollution keys on both v3 net.fetch and fallback-loopback', async () => {
+test('createHostAwareFetch rejects CRLF, whitespace, NUL, and non-object headers and strips prototype-pollution keys on both v3 net.fetch and fallback-loopback', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0132', async () => {
   const capturedV3Calls = [];
   const v3Ctx = {
     apiVersion: 3,
@@ -170,9 +172,9 @@ test('createHostAwareFetch rejects CRLF, whitespace, NUL, and non-object headers
   for (const forbidden of ['prototype', 'Prototype', 'constructor', '__proto__']) {
     assert.equal(Object.prototype.hasOwnProperty.call(capturedFbCalls[0].init.headers, forbidden), false);
   }
-});
+}));
 
-test('host/config-store acquireExclusiveLock fails closed on dangling symlink/junction sentinel and symlink lockPath', () => {
+test('host/config-store acquireExclusiveLock fails closed on dangling symlink/junction sentinel and symlink lockPath', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0133', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-lock-symlink-'));
   try {
     // 1. Dangling junction at `${lockPath}.target` MUST be rejected without creating target
@@ -204,9 +206,9 @@ test('host/config-store acquireExclusiveLock fails closed on dangling symlink/ju
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('scripts/pack-release.js fails closed on top-level symlink/junction, missing, or non-directory package dirs', () => {
+test('scripts/pack-release.js fails closed on top-level symlink/junction, missing, or non-directory package dirs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0134', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-pack-junction-'));
   try {
     const fakeRepo = path.join(dir, 'repo');
@@ -272,9 +274,9 @@ test('scripts/pack-release.js fails closed on top-level symlink/junction, missin
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('CI workflow sets persist-credentials: false on all checkout steps and docs/v3.4.0 notes align with Extenra >= 3.7.0', () => {
+test('CI workflow sets persist-credentials: false on all checkout steps and docs/v3.4.0 notes align with Extenra >= 3.7.0', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0135', () => {
   const ciYml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   const checkoutMatches = ciYml.match(/uses:\s*actions\/checkout@[a-f0-9]{40}/g) || [];
   const persistFalseMatches = ciYml.match(/persist-credentials:\s*false/g) || [];
@@ -333,4 +335,4 @@ test('CI workflow sets persist-credentials: false on all checkout steps and docs
     `SECURITY.md must reference Extenra >= ${manifest.compatibility.minHostVersion}`
   );
   assert.ok(secMd.includes(`\`< ${currentMinorFloor}\``), `SECURITY.md out-of-scope must match < ${currentMinorFloor}`);
-});
+}));

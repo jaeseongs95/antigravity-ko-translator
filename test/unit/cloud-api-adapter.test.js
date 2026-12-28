@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -45,7 +47,7 @@ const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const EXTENRA_SDK_PATH = path.resolve(REPO_ROOT, '..', 'extenra', 'packages', 'sdk', 'src', 'test-host.js');
 const HAS_EXTENRA_SDK = fs.existsSync(EXTENRA_SDK_PATH);
 
-test('cloud-api validates HTTPS-only non-loopback endpoints and rejects SSRF / secret query / bad model', () => {
+test('cloud-api validates HTTPS-only non-loopback endpoints and rejects SSRF / secret query / bad model', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0008', () => {
   const ok = validateCloudApiConfig({
     preset: 'anthropic',
     baseUrl: 'https://api.anthropic.com/',
@@ -66,9 +68,9 @@ test('cloud-api validates HTTPS-only non-loopback endpoints and rejects SSRF / s
   assert.throws(() =>
     validateCloudApiConfig({ preset: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com', model: '../evil' })
   );
-});
+}));
 
-test('cloud-api builds protocol-accurate requests and parses responses for OpenAI, Anthropic, Gemini, and OpenAI-compat', async () => {
+test('cloud-api builds protocol-accurate requests and parses responses for OpenAI, Anthropic, Gemini, and OpenAI-compat', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0009', async () => {
   const seen = [];
   const makeFetch = (bodyFactory) => async (url, init) => {
     seen.push({ url, init });
@@ -161,9 +163,9 @@ test('cloud-api builds protocol-accurate requests and parses responses for OpenA
     extractCloudApiResponseText('openai', { choices: [{ message: { content: [{ type: 'text', text: '안녕' }] } }] }),
     '안녕'
   );
-});
+}));
 
-test('config-store rejects plaintext apiKey/secret fields in cloudApiConfig and persists safe metadata only', () => {
+test('config-store rejects plaintext apiKey/secret fields in cloudApiConfig and persists safe metadata only', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0010', () => {
   assert.throws(
     () => sanitizeCloudApiConfig({ preset: 'openai', apiKey: 'sk-plain-leak' }, DEFAULT_CLOUD_API_CONFIG, { strict: true }),
     /FORBIDDEN_SECRET_FIELD_IN_CLOUD_API_CONFIG/
@@ -197,9 +199,9 @@ test('config-store rejects plaintext apiKey/secret fields in cloudApiConfig and 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('hostAwareFetch fails closed when secretHeaders is requested without v3 net.fetch bridge', async () => {
+test('hostAwareFetch fails closed when secretHeaders is requested without v3 net.fetch bridge', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0011', async () => {
   let fallbackCalled = false;
   const f = createHostAwareFetch({
     hostCapability: null,
@@ -218,9 +220,9 @@ test('hostAwareFetch fails closed when secretHeaders is requested without v3 net
     /ERR_SECRETS_NET_BRIDGE_REQUIRED/
   );
   assert.equal(fallbackCalled, false);
-});
+}));
 
-test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secrets without persisting key in settings, deletes key, and preserves 4-switch invariant', async () => {
+test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secrets without persisting key in settings, deletes key, and preserves 4-switch invariant', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0012', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const secretsMap = new Map();
   const savedPatches = [];
@@ -351,12 +353,12 @@ test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secret
     inst.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
 test(
   'Real Extenra v3.3.0 SDK createTestHost end-to-end Desktop & Remote Web ctx.secrets + secretHeaders parity',
   { skip: HAS_EXTENRA_SDK || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0013', async () => {
     const { createTestHost } = require(EXTENRA_SDK_PATH);
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_V3_PATH, 'utf8'));
 
@@ -430,10 +432,10 @@ test(
 
       assert.equal(host.disposePlugin('ko-thought-translator'), true);
     }
-  }
+  })
 );
 
-test('cloud-api uses max_completion_tokens and omits temperature:0 for modern OpenAI reasoning models (gpt-6-luna / gpt-5 / o3), and surfaces sanitized HTTP 400 error details', async () => {
+test('cloud-api uses max_completion_tokens and omits temperature:0 for modern OpenAI reasoning models (gpt-6-luna / gpt-5 / o3), and surfaces sanitized HTTP 400 error details', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0014', async () => {
   const modernReq = buildCloudApiRequest(
     validateCloudApiConfig({ preset: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-6-luna' }),
     'Hello',
@@ -489,9 +491,9 @@ test('cloud-api uses max_completion_tokens and omits temperature:0 for modern Op
   assert.match(probeErr.reason, /외부 API 요청 형식 오류 \(HTTP 400\)/);
   assert.equal(probeErr.reason.includes('sk-secret1234567890'), false);
   assert.equal(probeErr.reason.includes('Invalid model parameter'), false);
-});
+}));
 
-test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini, and OpenAI-compat and Quick Settings UI populates model select box with custom fallback', async () => {
+test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini, and OpenAI-compat and Quick Settings UI populates model select box with custom fallback', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0015', async () => {
   // 1. OpenAI: filters out voice/live, healthcare, pro, dated snapshots, non-chat, and deprecated models; sorts newest first
   const openaiRes = await fetchCloudApiModels({
     config: { preset: 'openai', baseUrl: 'https://api.openai.com/v1', model: '' },
@@ -684,9 +686,9 @@ test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini
     inst.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('cloud-api omits deprecated temperature for Anthropic Claude 5+ (and compat Claude), provides thinking token headroom, filters Gemini thoughts, and auto-retries HTTP 400 temperature rejections', async () => {
+test('cloud-api omits deprecated temperature for Anthropic Claude 5+ (and compat Claude), provides thinking token headroom, filters Gemini thoughts, and auto-retries HTTP 400 temperature rejections', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0016', async () => {
   // 1. Anthropic direct request must NEVER include `temperature` (Claude Opus 4.7+/5.x returns HTTP 400)
   for (const model of ['claude-sonnet-5-5', 'claude-opus-4-7', 'claude-haiku-4-5-20251001']) {
     const req = buildCloudApiRequest(
@@ -824,4 +826,4 @@ test('cloud-api omits deprecated temperature for Anthropic Claude 5+ (and compat
   assert.equal(await fallbackAdapter.translate('Checking files.'), '파일을 점검합니다.');
   assert.equal(await fallbackAdapter.translate('Checking files again.'), '파일을 점검합니다.');
   assert.deepEqual(translateCalls, [true, false, false], 'Second translate call must remember omitTemperature without extra 400');
-});
+}));

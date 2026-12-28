@@ -6,6 +6,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -97,7 +99,7 @@ function assertDeeplyFrozen(value, label, seen = new Set()) {
 // ============================================================================
 // TC-V600-01: AddonManifest.v4 contract, Merkle integrity, forbidden IDs, zero deps
 // ============================================================================
-test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity, forbidden host IDs, data/ isolation, and zero runtime deps', () => {
+test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity, forbidden host IDs, data/ isolation, and zero runtime deps', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0070', () => {
   assert.equal(PLUGIN_VERSION, '6.1.0');
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.version, '6.1.0');
@@ -250,12 +252,12 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // TC-V600-02: Zero-dep pure ES2020 IPv4/IPv6 SSRF parser (endpoint-validator.js)
 // ============================================================================
-test('TC-V600-02: zero-dep IPv4/IPv6 SSRF validator blocks all RFC reserved/transition/non-canonical ranges and allows public IPs', () => {
+test('TC-V600-02: zero-dep IPv4/IPv6 SSRF validator blocks all RFC reserved/transition/non-canonical ranges and allows public IPs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0071', () => {
   const forbiddenIps = [
     // IPv4 reserved / private / loopback / link-local / CGNAT / TEST-NET / 6to4 / multicast / broadcast
     '0.0.0.0',
@@ -354,12 +356,12 @@ test('TC-V600-02: zero-dep IPv4/IPv6 SSRF validator blocks all RFC reserved/tran
     () => validateTranslationEndpointUrl('https://[3fff::1]/v1', { allowRemoteHttps: true }),
     /ERR_ENDPOINT_PRIVATE_IP_FORBIDDEN/
   );
-});
+}));
 
 // ============================================================================
 // TC-V600-03: Comprehensive secret-redactor red-team vectors & non-FP guards
 // ============================================================================
-test('TC-V600-03: secret-redactor masks percent/double-encoded userinfo, multi-quoted cookies, newline CLI flags, and extended CLI secret flags without false positives', () => {
+test('TC-V600-03: secret-redactor masks percent/double-encoded userinfo, multi-quoted cookies, newline CLI flags, and extended CLI secret flags without false positives', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0072', () => {
   const redTeamCases = [
     // Group A: Percent-encoded & double-encoded URL userinfo
     ['https://user%3AsecretPassA1@api.example.com/v1', 'secretPassA1'],
@@ -413,12 +415,12 @@ test('TC-V600-03: secret-redactor masks percent/double-encoded userinfo, multi-q
   for (const safe of safeInputs) {
     assert.equal(redactSensitiveText(safe), safe, `Unexpected false-positive redaction on: ${safe}`);
   }
-});
+}));
 
 // ============================================================================
 // TC-V600-04: Deep-freeze tables, closed-set enums, os-neutral hygiene, v6 UI/errors
 // ============================================================================
-test('TC-V600-04: nested lookup tables are deeply frozen, hygiene checker has zero platform sniffing, and v6 UI/diagnostic codes work', async () => {
+test('TC-V600-04: nested lookup tables are deeply frozen, hygiene checker has zero platform sniffing, and v6 UI/diagnostic codes work', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0073', async () => {
   assertDeeplyFrozen(DIAGNOSTIC_CATEGORY_RULES, 'DIAGNOSTIC_CATEGORY_RULES');
   assertDeeplyFrozen(API_KEY_PREFIXES, 'API_KEY_PREFIXES');
   assertDeeplyFrozen(WORKBENCH_UI_ENTRIES, 'WORKBENCH_UI_ENTRIES');
@@ -573,7 +575,7 @@ test('TC-V600-04: nested lookup tables are deeply frozen, hygiene checker has ze
   assert.ok(builtArgs.args.includes('--host-lib-url'));
   assert.ok(builtArgs.args.includes('--host-lib-sha256'));
   assert.equal(builtArgs.normalizedHostLibSha256, DEFAULT_HOST_LIB_SHA256);
-});
+}));
 
 // ============================================================================
 // TC-V600-05: Real Extenra v6.0.1 SDK E2E (ag-addon check, mountPluginDir, SRI Userscript, 3-OS CI)
@@ -581,7 +583,7 @@ test('TC-V600-04: nested lookup tables are deeply frozen, hygiene checker has ze
 test(
   'TC-V600-05: Real Extenra v6.0.1 SDK E2E passes ag-addon check, mountPluginDir Desktop+Remote Web, SRI Userscript, and 3-OS CI invariants',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra v6.0.1 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0074', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra v6.0.1 repository is required in CI');
@@ -672,13 +674,13 @@ test(
     } finally {
       fs.rmSync(tmpOut, { recursive: true, force: true });
     }
-  }
+  })
 );
 
 // ============================================================================
 // TC-V600-06: Adversarial Audit Remediations & Security Boundary Coverage
 // ============================================================================
-test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle CRLF/limits, and registry parity edge cases', () => {
+test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle CRLF/limits, and registry parity edge cases', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0075', () => {
   const crypto = require('node:crypto');
 
   // 1. Secret redactor adversarial vectors (CRLF/whitespace JSON escapes, multi-quoted cookies, attached flags, mixed-quoted args, cross-line quote reset, partial double-encoded nibbles, WHATWG mixed slashes)
@@ -1012,4 +1014,4 @@ test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle 
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));

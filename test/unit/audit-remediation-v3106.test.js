@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -146,7 +148,7 @@ function createMockFallbackV3StorageHost({ conflictOnce = false } = {}) {
   return { v3Ctx, store, getWriteCount: () => writes };
 }
 
-test('I-0110 & I-0117: native V3 settingsBridge saveSettings enforces strict validation before host save (0 calls on forbidden payloads) and whitelists fields', async () => {
+test('I-0110 & I-0117: native V3 settingsBridge saveSettings enforces strict validation before host save (0 calls on forbidden payloads) and whitelists fields', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0039', async () => {
   const mock = createMockNativeV3BridgeHost();
   const adapted = createHostCapabilityAdapter(mock.v3Ctx);
 
@@ -376,9 +378,9 @@ test('I-0110 & I-0117: native V3 settingsBridge saveSettings enforces strict val
   });
   assert.equal(deepProtoRes.ok, false);
   assert.equal(deepProtoRes.reason, 'ERR_UNSAFE_JSON_PROTO_KEY');
-});
+}));
 
-test('I-0123: V3 fallback storage saveSettings rejects secret-query baseUrl and invalid customProviders with strict config-store parity error codes and 0 writes', async () => {
+test('I-0123: V3 fallback storage saveSettings rejects secret-query baseUrl and invalid customProviders with strict config-store parity error codes and 0 writes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0040', async () => {
   const mock = createMockFallbackV3StorageHost();
   const adapted = createHostCapabilityAdapter(mock.v3Ctx);
 
@@ -449,9 +451,9 @@ test('I-0123: V3 fallback storage saveSettings rejects secret-query baseUrl and 
   const casOk = await casAdapted.saveSettings({ customProviders: [validCp] });
   assert.equal(casOk.ok, true);
   assert.equal(casMock.getWriteCount(), 1);
-});
+}));
 
-test('I-0119: all 6 settings persistence validators reject all 9 canonical secret query names (+ auth) across ?, &, and # separators case-insensitively', async () => {
+test('I-0119: all 6 settings persistence validators reject all 9 canonical secret query names (+ auth) across ?, &, and # separators case-insensitively', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0041', async () => {
   const separators = ['?', '&', '#'];
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-qsecret-'));
   const nativeMock = createMockNativeV3BridgeHost();
@@ -595,9 +597,9 @@ test('I-0119: all 6 settings persistence validators reject all 9 canonical secre
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
-test('I-0113 & I-0120: secret-redactor masks multi-escaped JSON headers, RFC 6750 ~ chars, short values, and all 9 canonical secrets in query + JSON in linear time', () => {
+test('I-0113 & I-0120: secret-redactor masks multi-escaped JSON headers, RFC 6750 ~ chars, short values, and all 9 canonical secrets in query + JSON in linear time', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0042', () => {
   // 1. All 8 secret header names across unquoted short (<6), RFC 6750 ~, plain JSON, single/double-escaped JSON, truncated
   for (const header of SECRET_HEADER_NAMES) {
     const cases = [
@@ -708,9 +710,9 @@ test('I-0113 & I-0120: secret-redactor masks multi-escaped JSON headers, RFC 675
     assert.ok(elapsed < 250, `secret-redactor exceeded linear time budget (${elapsed}ms)`);
     assert.ok(out.includes('[REDACTED]'));
   }
-});
+}));
 
-test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADDONS_DIR NTFS junction and dangling symlinks fail-closed', async () => {
+test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADDONS_DIR NTFS junction and dangling symlinks fail-closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0043', async () => {
   // 1. Static source invariant: ZERO fs.existsSync across all host/*.js files
   for (const fileName of ['addon-registry.js', 'config-store.js', 'cli.js', 'paths.js']) {
     const src = fs.readFileSync(path.join(REPO_ROOT, 'host', fileName), 'utf8');
@@ -917,9 +919,9 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
     }
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
-});
+}));
 
-test('I-0121: enqueueBatchGroup outer catch enforces epoch & effectiveId guard (reports active unexpected error, suppresses stale error)', async () => {
+test('I-0121: enqueueBatchGroup outer catch enforces epoch & effectiveId guard (reports active unexpected error, suppresses stale error)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0044', async () => {
   const reportedErrors = [];
   let resolveBatch = null;
   let throwOnCacheSet = false;
@@ -1000,9 +1002,9 @@ test('I-0121: enqueueBatchGroup outer catch enforces epoch & effectiveId guard (
   } finally {
     svc.dispose();
   }
-});
+}));
 
-test('I-0122: translation-service immediately aborts active single and batch requests on EVERY effective provider change path without bootstrap', async () => {
+test('I-0122: translation-service immediately aborts active single and batch requests on EVERY effective provider change path without bootstrap', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0045', async () => {
   const deactivated = [];
   let activeSingleSignal = null;
   let activeBatchSignal = null;
@@ -1177,9 +1179,9 @@ test('I-0122: translation-service immediately aborts active single and batch req
   } finally {
     svc.dispose();
   }
-});
+}));
 
-test('I-0126: scripts/check-public-text-hygiene.js detects vulnerable symbols, paths, bypass syntax, audit IDs, and unfinished PR verification', (t) => {
+test('I-0126: scripts/check-public-text-hygiene.js detects vulnerable symbols, paths, bypass syntax, audit IDs, and unfinished PR verification', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0046', (t) => {
   // 1. Detects all forbidden disclosure classes in commit / PR / release-note text
   const dirtySamples = [
     { kind: 'commit', text: 'fix: reject raw @ userinfo and non-canonical slashes in endpoint-validator', expectedRule: 'internal-module-name' },
@@ -1313,4 +1315,4 @@ test('I-0126: scripts/check-public-text-hygiene.js detects vulnerable symbols, p
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));

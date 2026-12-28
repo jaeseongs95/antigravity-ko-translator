@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('CLI');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -181,7 +183,7 @@ function createTempHostLayout(tmpDir) {
 // 1. host/paths.js
 // ============================================================================
 
-test('host/paths: resolveHostPaths handles env fallbacks and optional profile fields', () => {
+test('host/paths: resolveHostPaths handles env fallbacks and optional profile fields', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0003', () => {
   const fromHome = resolveHostPaths({ HOME: '/custom/home' }, null);
   assert.equal(fromHome.HOME_DIR, '/custom/home');
   assert.equal(fromHome.LOCAL_APPDATA, path.join('/custom/home', 'AppData', 'Local'));
@@ -211,13 +213,13 @@ test('host/paths: resolveHostPaths handles env fallbacks and optional profile fi
   assert.equal(fromNullEnv.ADDONS_LOCK_PATH, path.join(os.homedir(), '.custom', 'app', 'addon-host-addons.lock'));
   assert.equal(fromNullEnv.LOADER_SCRIPT_PATH, path.join(os.homedir(), '.custom', 'app', 'addon-host-loader.js'));
   assert.equal(fromNullEnv.MANIFEST_PATH, path.join(fromNullEnv.ADDONS_DIR, 'custom-plugin.json'));
-});
+}));
 
 // ============================================================================
 // 2. host/addon-registry.js
 // ============================================================================
 
-test('host/addon-registry: parseSemver and compareSemver cover prerelease and invalid cases', () => {
+test('host/addon-registry: parseSemver and compareSemver cover prerelease and invalid cases', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0004', () => {
   assert.equal(parseSemver(null), null);
   assert.equal(parseSemver(123), null);
   assert.equal(parseSemver('invalid'), null);
@@ -247,9 +249,9 @@ test('host/addon-registry: parseSemver and compareSemver cover prerelease and in
   assert.equal(compareSemver('1.0.0-alpha', '1.0.0-1'), 1);
   assert.equal(compareSemver('1.0.0-alpha', '1.0.0-beta'), -1);
   assert.equal(compareSemver('1.0.0-beta', '1.0.0-alpha'), 1);
-});
+}));
 
-test('host/addon-registry: validateAddonManifestContract rejects invalid schema, identity, compat, entry, isolation, slots, permissions', () => {
+test('host/addon-registry: validateAddonManifestContract rejects invalid schema, identity, compat, entry, isolation, slots, permissions', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0005', () => {
   assert.deepEqual(validateAddonManifestContract(null, null), { ok: false, reason: 'INVALID_MANIFEST_OBJECT' });
   assert.deepEqual(validateAddonManifestContract([], null), { ok: false, reason: 'INVALID_MANIFEST_OBJECT' });
 
@@ -426,9 +428,9 @@ test('host/addon-registry: validateAddonManifestContract rejects invalid schema,
     ).reason,
     'ERR_RESTRICTED_SECRETS_FORBIDDEN'
   );
-});
+}));
 
-test('host/addon-registry: resolveConfinedBundle rejects empty, absolute, dot, symlink escape, and realpath error', () => {
+test('host/addon-registry: resolveConfinedBundle rejects empty, absolute, dot, symlink escape, and realpath error', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0006', () => {
   withTempDir('ko-cov-confined-', (tmpDir) => {
     const pluginsRoot = path.join(tmpDir, 'plugins');
     const pluginDir = path.join(pluginsRoot, 'ko-thought-translator');
@@ -517,9 +519,9 @@ test('host/addon-registry: resolveConfinedBundle rejects empty, absolute, dot, s
       fs.realpathSync = origRealpath;
     }
   });
-});
+}));
 
-test('host/addon-registry: manifest IO, loader version detection, register & unregister edge cases', () => {
+test('host/addon-registry: manifest IO, loader version detection, register & unregister edge cases', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0007', () => {
   withTempDir('ko-cov-reg-', (tmpDir) => {
     const layout = createTempHostLayout(tmpDir);
 
@@ -583,13 +585,13 @@ test('host/addon-registry: manifest IO, loader version detection, register & unr
       releaseExclusiveLock(layout.ADDONS_LOCK_PATH, heldToken);
     }
   });
-});
+}));
 
 // ============================================================================
 // 3. host/config-store.js
 // ============================================================================
 
-test('host/config-store: lock edge cases, Atomics.wait fallback, and writeFileAtomicSync retry/cleanup', () => {
+test('host/config-store: lock edge cases, Atomics.wait fallback, and writeFileAtomicSync retry/cleanup', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0008', () => {
   withTempDir('ko-cov-store-lock-', (tmpDir) => {
     const lockPath = path.join(tmpDir, 'test.lock');
 
@@ -676,9 +678,9 @@ test('host/config-store: lock edge cases, Atomics.wait fallback, and writeFileAt
       fs.unlinkSync = origUnlink;
     }
   });
-});
+}));
 
-test('host/config-store: normalizeProviderId, sanitizeLlmConfig, and sanitizeCloudApiConfig branches', () => {
+test('host/config-store: normalizeProviderId, sanitizeLlmConfig, and sanitizeCloudApiConfig branches', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0009', () => {
   assert.equal(normalizeProviderId(undefined), 'google-translate');
   assert.equal(normalizeProviderId(null), 'google-translate');
   assert.equal(normalizeProviderId(''), 'google-translate');
@@ -754,9 +756,9 @@ test('host/config-store: normalizeProviderId, sanitizeLlmConfig, and sanitizeClo
     () => sanitizeCloudApiConfig({ baseUrl: 'http://evil.example.com' }, DEFAULT_CLOUD_API_CONFIG, { strict: true }),
     /HTTPS/i
   );
-});
+}));
 
-test('host/config-store: isPluginEnabled, readTranslatorSettings, saveTranslatorSettings, removeTranslatorSettings', () => {
+test('host/config-store: isPluginEnabled, readTranslatorSettings, saveTranslatorSettings, removeTranslatorSettings', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0010', () => {
   withTempDir('ko-cov-store-io-', (tmpDir) => {
     const layout = createTempHostLayout(tmpDir);
 
@@ -825,13 +827,13 @@ test('host/config-store: isPluginEnabled, readTranslatorSettings, saveTranslator
       releaseExclusiveLock(layout.SETTINGS_LOCK_PATH, heldToken);
     }
   });
-});
+}));
 
 // ============================================================================
 // 4. host/cli.js
 // ============================================================================
 
-test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v4 schema, compatible host, and invalid args', async () => {
+test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v4 schema, compatible host, and invalid args', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0011', async () => {
   await withTempDirAsync('ko-cov-cli-', async (tmpDir) => {
     const layout = createTempHostLayout(tmpDir);
 
@@ -894,13 +896,13 @@ test('host/cli: buildStatusReport and runCli cover status, corrupted settings, v
     });
     assert.equal(process.env.HOME, origHomeBefore, 'isolated HOME must be restored after async callback settles');
   });
-});
+}));
 
 // ============================================================================
 // 5. scripts/build-userscript.js
 // ============================================================================
 
-test('scripts/build-userscript: resolveExtenraBinPath, buildUserscriptArgs, and verifyUserscriptMetadata branches', () => {
+test('scripts/build-userscript: resolveExtenraBinPath, buildUserscriptArgs, and verifyUserscriptMetadata branches', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0012', () => {
   // Custom bin path
   const customPath = resolveExtenraBinPath('./custom/addon-host.js');
   assert.equal(customPath, path.resolve('./custom/addon-host.js'));
@@ -1058,9 +1060,9 @@ test('scripts/build-userscript: resolveExtenraBinPath, buildUserscriptArgs, and 
       }),
     /ERR_MISSING_DOWNLOAD_URL:meta\.js/
   );
-});
+}));
 
-test('scripts/build-userscript: buildUserscript errors and CLI entrypoint success/failure in temp dir', () => {
+test('scripts/build-userscript: buildUserscript errors and CLI entrypoint success/failure in temp dir', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0013', () => {
   withTempDir('ko-cov-userscript-', (tmpDir) => {
     const outDir = path.join(tmpDir, 'out');
     const manifestPath = path.join(tmpDir, 'manifest.json');
@@ -1150,13 +1152,13 @@ test('scripts/build-userscript: buildUserscript errors and CLI entrypoint succes
     assert.equal(cliFail.status, 1);
     assert.match(cliFail.stderr, /\[build-userscript\] ERR_EXTENRA_BIN_NOT_FOUND:/);
   });
-});
+}));
 
 // ============================================================================
 // 6. scripts/build.js
 // ============================================================================
 
-test('scripts/build: snapshotModularBundle, buildBundle check/write branches, legacy dist rejection, and CLI entrypoint', () => {
+test('scripts/build: snapshotModularBundle, buildBundle check/write branches, legacy dist rejection, and CLI entrypoint', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0014', () => {
   // 1. Legacy dist/renderer.js present -> throws ERR_LEGACY_RENDERER_BUNDLE_FORBIDDEN
   withTempDir('ko-cov-build-legacy-', (tmpRepo) => {
     fs.mkdirSync(path.join(tmpRepo, 'dist'), { recursive: true });
@@ -1223,13 +1225,13 @@ test('scripts/build: snapshotModularBundle, buildBundle check/write branches, le
     assert.equal(cliForcedFail.status, 1);
     assert.match(cliForcedFail.stderr, /\[build\]/);
   });
-});
+}));
 
 // ============================================================================
 // 7. scripts/ensure_ko_thought_patch.js (CLI entrypoint for npm scripts)
 // ============================================================================
 
-test('scripts/ensure_ko_thought_patch: re-exports host/cli API and executes --status / error exit via CLI', () => {
+test('scripts/ensure_ko_thought_patch: re-exports host/cli API and executes --status / error exit via CLI', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0015', () => {
   const entrypointPath = path.join(REPO_ROOT, 'scripts', 'ensure_ko_thought_patch.js');
   const entrypointExports = require(entrypointPath);
   const hostCliExports = require('../../host/cli');
@@ -1264,4 +1266,4 @@ test('scripts/ensure_ko_thought_patch: re-exports host/cli API and executes --st
     assert.equal(errRun.status, 1);
     assert.match(errRun.stderr, /\[ko-thought-translator\] error: Unsupported CLI arguments: --unsupported-entry-flag/);
   });
-});
+}));

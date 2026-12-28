@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const { Window } = require('happy-dom');
 
@@ -63,7 +65,7 @@ function createDeferred() {
   return { promise, resolve, reject };
 }
 
-test('ThinkingTranslator streaming-safe slot preservation: never aborts unchanged in-flight paragraph while tail streams and uses adaptive debounce', async () => {
+test('ThinkingTranslator streaming-safe slot preservation: never aborts unchanged in-flight paragraph while tail streams and uses adaptive debounce', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0096', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -186,9 +188,9 @@ test('ThinkingTranslator streaming-safe slot preservation: never aborts unchange
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('TranslationService runs batch fallback items in bounded parallel concurrency and optimizes internal flushCache', async () => {
+test('TranslationService runs batch fallback items in bounded parallel concurrency and optimizes internal flushCache', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0097', async () => {
   const registry = createProviderRegistry();
   let activeFallback = 0;
   let peakFallback = 0;
@@ -277,9 +279,9 @@ test('TranslationService runs batch fallback items in bounded parallel concurren
   assert.equal(extParsed['parallel-fallback\u0000Good text.'], '정상 번역입니다.');
   assert.equal('parallel-fallback\u0000Bad text.' in extParsed, false);
   extSvc.dispose();
-});
+}));
 
-test('CloudApiAdapter optimizes reasoning_effort/thinkingConfig/JSON mode, raises maxConcurrency=4, and auto-caches HTTP 400 param fallbacks (bounded)', async () => {
+test('CloudApiAdapter optimizes reasoning_effort/thinkingConfig/JSON mode, raises maxConcurrency=4, and auto-caches HTTP 400 param fallbacks (bounded)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0098', async () => {
   // 1) Request payload optimizations across OpenAI & Gemini models
   const gpt5BatchReq = buildCloudApiRequest(
     validateCloudApiConfig({ preset: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5-mini' }),
@@ -445,9 +447,9 @@ test('CloudApiAdapter optimizes reasoning_effort/thinkingConfig/JSON mode, raise
   });
   assert.equal(exhaustProbe.ok, false);
   assert.equal(exhaustProbe.status, 500);
-});
+}));
 
-test('Security hardening: oversized response DoS cap, prompt-injection amplification guard, prototype guard, and expanded secret redaction', async () => {
+test('Security hardening: oversized response DoS cap, prompt-injection amplification guard, prototype guard, and expanded secret redaction', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0099', async () => {
   // S1: Oversized response (> MAX_LLM_RESPONSE_CHARS) fails closed
   const oversized = '가'.repeat(MAX_LLM_RESPONSE_CHARS + 10);
   assert.equal(sanitizeLlmOutput(oversized), '');
@@ -531,9 +533,9 @@ test('Security hardening: oversized response DoS cap, prompt-injection amplifica
   assert.equal(redactedProbe.reason.includes('rawSecretVal99'), false);
   assert.equal(redactedProbe.reason.includes('Rejected'), false);
   assert.match(redactedProbe.reason, /API 인증 실패 \(HTTP 401\)/);
-});
+}));
 
-test('ObserverScheduler throttles default full-document scanAll to 120ms while keeping fastPass immediate', async () => {
+test('ObserverScheduler throttles default full-document scanAll to 120ms while keeping fastPass immediate', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0100', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -573,4 +575,4 @@ test('ObserverScheduler throttles default full-document scanAll to 120ms while k
   } finally {
     win.happyDOM.close();
   }
-});
+}));

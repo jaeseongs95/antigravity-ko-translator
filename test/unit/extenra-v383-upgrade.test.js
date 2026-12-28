@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -64,7 +66,7 @@ function createFakeUserscriptBin(binPath) {
   );
 }
 
-test('buildUserscript and packRelease block hardlinks (nlink > 1) and never overwrite outside target files', () => {
+test('buildUserscript and packRelease block hardlinks (nlink > 1) and never overwrite outside target files', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0031', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v350-hardlink-'));
   try {
     const outsideFile = path.join(dir, 'outside-secret.txt');
@@ -134,9 +136,9 @@ test('buildUserscript and packRelease block hardlinks (nlink > 1) and never over
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('assertSafeLocalPath blocks Windows trailing dot/space segments, space-padded reserved device names, and UNC resolved roots', () => {
+test('assertSafeLocalPath blocks Windows trailing dot/space segments, space-padded reserved device names, and UNC resolved roots', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0032', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v350-winpath-'));
   try {
     const manifestObj = {
@@ -187,9 +189,9 @@ test('assertSafeLocalPath blocks Windows trailing dot/space segments, space-padd
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('packRelease normalizes CRLF text files to LF so Windows CRLF and clean LF checkouts yield bit-identical tar.gz', () => {
+test('packRelease normalizes CRLF text files to LF so Windows CRLF and clean LF checkouts yield bit-identical tar.gz', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0033', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v350-crlf-repro-'));
   try {
     const repoLf = path.join(dir, 'repo-lf');
@@ -231,9 +233,9 @@ test('packRelease normalizes CRLF text files to LF so Windows CRLF and clean LF 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approval warn UX, and responsive --ag-overlay-max-height CSS', async () => {
+test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approval warn UX, and responsive --ag-overlay-max-height CSS', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0034', async () => {
   // 1. All Extenra v3.8.2/v3.8.3 update reason codes have dedicated Korean guidance (never raw fallback)
   const v383Codes = [
     ['ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL', /Extenra 설정/],
@@ -358,12 +360,12 @@ test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approva
   } finally {
     happyWin.close();
   }
-});
+}));
 
 test(
   'Real Extenra v3.8.3 E2E: @extenra/sdk scanUnsafeSinksAst reports 0 violations on dist/renderer.js & userscript and update-manager enforces trusted host approval',
   { skip: HAS_SIBLING_EXTENRA_V383 || process.env.CI === 'true' ? false : 'Sibling Extenra v3.8.3 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0035', async () => {
     const { scanUnsafeSinksAst } = require(EXTENRA_AG_ADDON_PATH);
     const { createUpdateManager } = require(EXTENRA_UPDATE_MANAGER_PATH);
 
@@ -411,5 +413,5 @@ test(
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  }
+  })
 );

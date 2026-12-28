@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UI');
 const assert = require('node:assert/strict');
 const { Window } = require('happy-dom');
 
@@ -178,7 +180,7 @@ function createMockHostCapability(
   };
 }
 
-test('Statusbar button registers via Pure V3 registerStatusItem, ignores legacy window.statusbarAddons, handles Shift+click, and disposes cleanly', async () => {
+test('Statusbar button registers via Pure V3 registerStatusItem, ignores legacy window.statusbarAddons, handles Shift+click, and disposes cleanly', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0011', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   globalThis.__testDoc = doc;
@@ -253,9 +255,9 @@ test('Statusbar button registers via Pure V3 registerStatusItem, ignores legacy 
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));
 
-test('Quick Settings Shadow DOM modal opens via ctx.ui.openModal (plus fallback portal centering), validates SSRF URLs, tests Ollama connection, saves via ctx.settingsBridge.save, and supports Retranslate/Clear Cache', async () => {
+test('Quick Settings Shadow DOM modal opens via ctx.ui.openModal (plus fallback portal centering), validates SSRF URLs, tests Ollama connection, saves via ctx.settingsBridge.save, and supports Retranslate/Clear Cache', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0012', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   globalThis.__testDoc = doc;
@@ -368,9 +370,9 @@ test('Quick Settings Shadow DOM modal opens via ctx.ui.openModal (plus fallback 
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));
 
-test('Quick Settings modal handles delayed host.statusbar service event and corrupted settings recovery', async () => {
+test('Quick Settings modal handles delayed host.statusbar service event and corrupted settings recovery', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0013', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   globalThis.__testDoc = doc;
@@ -427,9 +429,9 @@ test('Quick Settings modal handles delayed host.statusbar service event and corr
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));
 
-test('Extenra v5.0.0 Remote Web integration: registers ctx.ui.registerSettingsPage & registerCommand when statusbar is absent, opens modal / toggles engine, and cleans up on dispose', async () => {
+test('Extenra v5.0.0 Remote Web integration: registers ctx.ui.registerSettingsPage & registerCommand when statusbar is absent, opens modal / toggles engine, and cleans up on dispose', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0014', async () => {
   const win = new Window({ url: 'https://antigravity.google.com/r/session-1' });
   const doc = win.document;
   globalThis.__testDoc = doc;
@@ -488,9 +490,9 @@ test('Extenra v5.0.0 Remote Web integration: registers ctx.ui.registerSettingsPa
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));
 
-test('v3.0.0 UX redesign: merges checkbox #1 & #4 into 1 clear slide ON/OFF switch, converts all toggles to role=switch sliders, and derives enabled accurately', async () => {
+test('v3.0.0 UX redesign: merges checkbox #1 & #4 into 1 clear slide ON/OFF switch, converts all toggles to role=switch sliders, and derives enabled accurately', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UI-0015', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   globalThis.__testDoc = doc;
@@ -574,4 +576,4 @@ test('v3.0.0 UX redesign: merges checkbox #1 & #4 into 1 clear slide ON/OFF swit
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));

@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UNIT');
 const assert = require('node:assert/strict');
 const { Window } = require('happy-dom');
 
@@ -67,7 +69,7 @@ function flushMicrotasks() {
 // 1. storage-port.js
 // ============================================================================
 
-test('storage-port: createSafeLocalStorage uses native storage or in-memory fallback on missing/throwing localStorage', () => {
+test('storage-port: createSafeLocalStorage uses native storage or in-memory fallback on missing/throwing localStorage', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0011', () => {
   const nativeStore = new Map();
   const goodWin = {
     localStorage: {
@@ -93,9 +95,9 @@ test('storage-port: createSafeLocalStorage uses native storage or in-memory fall
   const fallbackB = createSafeLocalStorage(null);
   fallbackB.setItem('a', 'b');
   assert.equal(fallbackB.getItem('a'), 'b');
-});
+}));
 
-test('storage-port: enforces cache-only boundary, JSON helpers, error handling, and initialSettings cloning', () => {
+test('storage-port: enforces cache-only boundary, JSON helpers, error handling, and initialSettings cloning', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0012', () => {
   const port = createStoragePort({
     targetWin: null,
     initialSettings: { enabled: true, provider: 'google-translate' },
@@ -152,13 +154,13 @@ test('storage-port: enforces cache-only boundary, JSON helpers, error handling, 
   assert.equal(brokenPort.getItem(STORAGE_KEYS.cache), null);
   assert.equal(brokenPort.setItem(STORAGE_KEYS.cache, 'v'), false);
   assert.equal(brokenPort.removeItem(STORAGE_KEYS.cache), false);
-});
+}));
 
 // ============================================================================
 // 2. dom-tokenizer.js
 // ============================================================================
 
-test('dom-tokenizer: covers wrapper code blocks, defensive guards, and placeholder restoration edge cases', () => {
+test('dom-tokenizer: covers wrapper code blocks, defensive guards, and placeholder restoration edge cases', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0013', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -267,13 +269,13 @@ test('dom-tokenizer: covers wrapper code blocks, defensive guards, and placehold
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
 // ============================================================================
 // 3. trigger-controller.js
 // ============================================================================
 
-test('trigger-controller: extractTriggerSpanRawText, extra selectors, host ignore, latest-turn fallback, expand/collapse, click capture, restore', () => {
+test('trigger-controller: extractTriggerSpanRawText, extra selectors, host ignore, latest-turn fallback, expand/collapse, click capture, restore', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0014', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -585,13 +587,13 @@ test('trigger-controller: extractTriggerSpanRawText, extra selectors, host ignor
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
 // ============================================================================
 // 4. ui-localizer.js
 // ============================================================================
 
-test('ui-localizer: covers exclusion rules (side-question, agent-input-box, conversation rows, breadcrumb, project-header, data-* prefix, extra selectors)', () => {
+test('ui-localizer: covers exclusion rules (side-question, agent-input-box, conversation rows, breadcrumb, project-header, data-* prefix, extra selectors)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0015', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -764,9 +766,9 @@ test('ui-localizer: covers exclusion rules (side-question, agent-input-box, conv
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('ui-localizer: covers question/permission widgets (sync + async + error/dispose/disconnect), subtree pruning, and full restore', async () => {
+test('ui-localizer: covers question/permission widgets (sync + async + error/dispose/disconnect), subtree pruning, and full restore', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0016', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -904,13 +906,13 @@ test('ui-localizer: covers question/permission widgets (sync + async + error/dis
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
 // ============================================================================
 // 5. thinking-translator.js
 // ============================================================================
 
-test('thinking-translator: covers sync/async block lists, plain-text containers, aborts, side-question & browser-subagent thoughts, and retranslate/restore', async () => {
+test('thinking-translator: covers sync/async block lists, plain-text containers, aborts, side-question & browser-subagent thoughts, and retranslate/restore', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0017', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -1358,9 +1360,9 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('thinking-translator: covers rapid debounce replacement, sync mid-batch abort, plain-text wrap append/trim, disposed timers, and mutated browser span', async () => {
+test('thinking-translator: covers rapid debounce replacement, sync mid-batch abort, plain-text wrap append/trim, disposed timers, and mutated browser span', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0018', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -1519,13 +1521,13 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
 // ============================================================================
 // 6. dictionaries/workbench-ui.js
 // ============================================================================
 
-test('workbench-ui: covers formatDurationKo, translateToolClause, and all workbench pattern matcher branches', () => {
+test('workbench-ui: covers formatDurationKo, translateToolClause, and all workbench pattern matcher branches', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0019', () => {
   const catalog = createAntigravityDictionaryCatalog();
   const match = createWorkbenchPatternMatcher((s) => catalog.translateSync(s));
 
@@ -1691,4 +1693,4 @@ test('workbench-ui: covers formatDurationKo, translateToolClause, and all workbe
   assert.equal(match('Using browser foo'), null);
   assert.equal(match('Using browser ·   '), null);
   assert.equal(match('foo ·   '), null);
-});
+}));

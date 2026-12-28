@@ -1,12 +1,14 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UNIT');
 const assert = require('node:assert/strict');
 
 const { detectGmXhr, createUserscriptFetch } = require('../../src/adapters/translators/gm-fetch');
 const { createGoogleTranslateAdapter } = require('../../src/adapters/translators/google-translate');
 
-test('createUserscriptFetch routes HTTPS requests through GM_xmlhttpRequest and works with GoogleTranslateAdapter', async () => {
+test('createUserscriptFetch routes HTTPS requests through GM_xmlhttpRequest and works with GoogleTranslateAdapter', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0050', async () => {
   const calls = [];
   const mockGmXhr = (details) => {
     calls.push(details);
@@ -41,9 +43,9 @@ test('createUserscriptFetch routes HTTPS requests through GM_xmlhttpRequest and 
   const localRes = await fetchFn('http://127.0.0.1:11434/api/tags');
   assert.equal(localRes.ok, true);
   assert.equal(fallbackCalls, 1);
-});
+}));
 
-test('createUserscriptFetch honors AbortSignal, non-2xx statuses, GM.xmlHttpRequest detection, and fallback when absent', async () => {
+test('createUserscriptFetch honors AbortSignal, non-2xx statuses, GM.xmlHttpRequest detection, and fallback when absent', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0051', async () => {
   let aborted = false;
   const hangingGmXhr = () => ({
     abort() {
@@ -90,9 +92,9 @@ test('createUserscriptFetch honors AbortSignal, non-2xx statuses, GM.xmlHttpRequ
   // Returns fallback directly when no GM_xmlhttpRequest exists
   const directFallback = async () => ({ ok: true });
   assert.equal(createUserscriptFetch({ globalScope: {}, fallbackFetch: directFallback }), directFallback);
-});
+}));
 
-test('createUserscriptFetch passes single-pass normalized targetUrl string to fallbackFetch and gmXhr (blocks mutating URL TOCTOU)', async () => {
+test('createUserscriptFetch passes single-pass normalized targetUrl string to fallbackFetch and gmXhr (blocks mutating URL TOCTOU)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0052', async () => {
   let nonHttpsReads = 0;
   const mutatingLoopbackUrl = {
     toString() {
@@ -136,4 +138,4 @@ test('createUserscriptFetch passes single-pass normalized targetUrl string to fa
   await fetchFn(mutatingHttpsUrl, { method: 'GET' });
   assert.equal(httpsReads, 1, 'mutating HTTPS URL must be stringified exactly once');
   assert.deepEqual(gmSeen, ['https://translate.googleapis.com/translate_a/single?q=ok']);
-});
+}));

@@ -5,6 +5,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -58,7 +60,7 @@ const { scanPublicText, parseCliArgs, HYGIENE_TEXT_KIND } = require('../../scrip
 const { acquireExclusiveLock, releaseExclusiveLock, isPluginEnabled } = require('../../host/config-store');
 
 // 1. Linear-time inline backtick code span tokenization (ReDoS immunity)
-test('v5.0.1: text-tokenizer handles 64KB adversarial unclosed backticks in linear O(N) time', () => {
+test('v5.0.1: text-tokenizer handles 64KB adversarial unclosed backticks in linear O(N) time', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0078', () => {
   const payload = '`'.repeat(4) + 'a'.repeat(65536);
   const t0 = performance.now();
   const out = replaceInlineBacktickCodeSpans(payload, (m) => m);
@@ -71,10 +73,10 @@ test('v5.0.1: text-tokenizer handles 64KB adversarial unclosed backticks in line
   assert.equal(res2.savedTokens.length, 2);
   assert.equal(res2.savedTokens[0], '``code with `inner` tick``');
   assert.equal(res2.savedTokens[1], '`simple`');
-});
+}));
 
 // 2. Unlimited-length secret redaction, PEM blocks, sentinel idempotency, and Fail-Closed depth > 32
-test('v5.0.1: secret-redactor masks unlimited-length JWT/PEM/tokens, keeps sentinels idempotent, and fails closed above depth 32', () => {
+test('v5.0.1: secret-redactor masks unlimited-length JWT/PEM/tokens, keeps sentinels idempotent, and fails closed above depth 32', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0079', () => {
   const longJwt = `eyJ${'A'.repeat(400)}.eyJ${'B'.repeat(400)}.${'C'.repeat(400)}`;
   const maskedJwt = redactSensitiveText(`token=${longJwt}`);
   assert.equal(maskedJwt.includes('A'.repeat(20)), false);
@@ -124,10 +126,10 @@ test('v5.0.1: secret-redactor masks unlimited-length JWT/PEM/tokens, keeps senti
   const sanDom = sanitizeErrorLocal(fakeDomErr);
   assert.equal(sanDom.code, 'ERR_NET_ABORTED');
   assert.equal(sanDom.reason, 'ERR_NET_ABORTED');
-});
+}));
 
 // 3. Closed diagnostic allowlist & Zero-Raw-Echo across adapters and fetches
-test('v5.0.1: closed ALLOWED_DIAGNOSTIC_CODE_SET rejects unlisted codes and enforces Zero-Raw-Echo', async () => {
+test('v5.0.1: closed ALLOWED_DIAGNOSTIC_CODE_SET rejects unlisted codes and enforces Zero-Raw-Echo', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0080', async () => {
   assert.ok(ALLOWED_DIAGNOSTIC_CODE_SET.size >= 50);
   assert.equal(isAllowedDiagnosticCode('ERR_NET_TIMEOUT'), true);
   assert.equal(isAllowedDiagnosticCode('ERR_FORGED_CUSTOM_999'), false);
@@ -179,10 +181,10 @@ test('v5.0.1: closed ALLOWED_DIAGNOSTIC_CODE_SET rejects unlisted codes and enfo
       ),
     /FORBIDDEN_SECRET_FIELD_IN_SETTINGS/
   );
-});
+}));
 
 // 4. Strict ES2020 VM execution (no Object.hasOwn or String.prototype.replaceAll in src/ modular bundle)
-test('v5.0.1: src/ modular bundle executes cleanly under a strict ES2020 environment without Object.hasOwn or replaceAll', () => {
+test('v5.0.1: src/ modular bundle executes cleanly under a strict ES2020 environment without Object.hasOwn or replaceAll', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0081', () => {
   const bundleCode = emitModularBundleForBrowser().source;
   assert.equal(/\bObject\.hasOwn\s*\(/.test(bundleCode), false, 'modular src/ bundle must not call Object.hasOwn');
   assert.equal(/\.replaceAll\s*\(/.test(bundleCode), false, 'modular src/ bundle must not call String.prototype.replaceAll');
@@ -196,10 +198,10 @@ test('v5.0.1: src/ modular bundle executes cleanly under a strict ES2020 environ
     `)
   );
   assert.equal(out.ok, true);
-});
+}));
 
 // 5. Frozen enums & null-prototype containers (prototype pollution immunity)
-test('v5.0.1: core enums are frozen and cloud-api request headers use null-prototype objects', async () => {
+test('v5.0.1: core enums are frozen and cloud-api request headers use null-prototype objects', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0082', async () => {
   for (const e of [
     BUILTIN_PROVIDER_ID,
     LOCAL_LLM_FORMAT,
@@ -239,10 +241,10 @@ test('v5.0.1: core enums are frozen and cloud-api request headers use null-proto
   await adapter.translate('hello');
   assert.equal(Object.getPrototypeOf(capturedInit.headers), null);
   assert.equal(Object.getPrototypeOf(capturedInit.secretHeaders), null);
-});
+}));
 
 // 6. M4b: packRelease rejects nested symlinks inside src/ & verifyBundle validates custom repoRoot
-test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyBundle validates custom repoRoot', () => {
+test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyBundle validates custom repoRoot', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0083', () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-pack-m4b-'));
   try {
     for (const file of ['package.json', 'package-lock.json', 'addon-manifest.v4.json', 'plugin.json', 'LICENSE', 'README.md']) {
@@ -290,10 +292,10 @@ test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyB
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
-});
+}));
 
 // 7. Zero-dep native atomic lock & manifest canvas:false & decoupled addon-registry
-test('v5.0.1: proper-lockfile removed, native atomic lock works, canvas is false, and addon-registry decouples host profile', () => {
+test('v5.0.1: proper-lockfile removed, native atomic lock works, canvas is false, and addon-registry decouples host profile', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0084', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.dependencies && pkg.dependencies['proper-lockfile'], undefined);
   assert.equal(pkg.devDependencies && pkg.devDependencies['proper-lockfile'], undefined);
@@ -327,10 +329,10 @@ test('v5.0.1: proper-lockfile removed, native atomic lock works, canvas is false
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 // 8. Quick Settings UI Tier-2 Declarative Accessibility: accessible labels, segmented engine options, password inputType, zero raw DOM
-test('v5.0.1: Quick Settings Tier-2 declarative schema enforces accessible labels, segmented engine choices, password masking, and clean open/close lifecycle', async () => {
+test('v5.0.1: Quick Settings Tier-2 declarative schema enforces accessible labels, segmented engine choices, password masking, and clean open/close lifecycle', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0085', async () => {
   const win = new Window({ url: 'http://localhost/' });
   const doc = win.document;
   const overlayCtrl = createDeclarativeOverlayController();
@@ -425,10 +427,10 @@ test('v5.0.1: Quick Settings Tier-2 declarative schema enforces accessible label
 
   ui.dispose();
   await win.happyDOM.close();
-});
+}));
 
 // 9. Percent-encoded whitespace delimiters (%09/%0A/%0D), attached curl -u<user>:<pass>, M11 URL redaction, and depth JSDoc parity
-test('v5.0.2: secret-redactor masks %09/%0A/%0D URL params, attached -uuser:pass, and keeps JSDoc depth parity', () => {
+test('v5.0.2: secret-redactor masks %09/%0A/%0D URL params, attached -uuser:pass, and keeps JSDoc depth parity', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0086', () => {
   for (const delim of ['%09', '%0A', '%0D', '%2509']) {
     const raw = `https://ex.com/path${delim}api_key=sec_tab_999`;
     const out = redactSensitiveText(raw);
@@ -452,10 +454,10 @@ test('v5.0.2: secret-redactor masks %09/%0A/%0D URL params, attached -uuser:pass
   const redactorSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'core', 'secret-redactor.js'), 'utf8');
   assert.equal(redactorSrc.includes('Fail-Closed on depth > 32'), true);
   assert.equal(redactorSrc.includes('Fail-Closed on depth > 16'), false);
-});
+}));
 
 // 10. Zero-Raw-Echo companion diagnostic fields (category/safeSummary) and host fallbackCode preservation
-test('v5.0.2: diagnostic companion fields are strictly allowlisted/static and host ERR_UNKNOWN preserves fallbackCode', async () => {
+test('v5.0.2: diagnostic companion fields are strictly allowlisted/static and host ERR_UNKNOWN preserves fallbackCode', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0087', async () => {
   assert.equal(Object.isFrozen(DIAGNOSTIC_CATEGORY), true);
 
   // sanitizeDiagnosticObject rejects spoofed category and never echoes untrusted safeSummary
@@ -530,10 +532,10 @@ test('v5.0.2: diagnostic companion fields are strictly allowlisted/static and ho
   });
   assert.equal(fallbackDiag.code, 'ERR_SETTINGS_IMPORT_FAILED');
   assert.equal(fallbackDiag.safeSummary.includes('TOP_SECRET_SEC_456'), false);
-});
+}));
 
 // 11. Sync gm-fetch error sanitization, bootstrap saveSettings reason sanitization, and null-prototype headers
-test('v5.0.2: gm-fetch sync throw & bootstrap saveSettings sanitize errors; models & custom-provider headers use null-prototype', async () => {
+test('v5.0.2: gm-fetch sync throw & bootstrap saveSettings sanitize errors; models & custom-provider headers use null-prototype', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0088', async () => {
   // gm-fetch sync throw must not leak raw secret message
   const gmFetch = createUserscriptFetch({
     gmXhr() {
@@ -606,10 +608,10 @@ test('v5.0.2: gm-fetch sync throw & bootstrap saveSettings sanitize errors; mode
   assert.equal(Object.getPrototypeOf(customInit.headers), null);
   assert.equal(customInit.headers['Content-Type'], 'application/json');
   assert.equal(customInit.headers['X-Custom-Mode'], 'fast');
-});
+}));
 
 // 12. Hygiene checker rules (space-separated IDs, R8/R9 markers, dead code removal, parseArgs) & dead hostRedactFn removal
-test('v5.0.2: hygiene checker blocks spaced IDs and R8/R9 markers, uses parseArgs, and dead hostRedactFn is removed', () => {
+test('v5.0.2: hygiene checker blocks spaced IDs and R8/R9 markers, uses parseArgs, and dead hostRedactFn is removed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0089', () => {
   const vSpaced = scanPublicText('Fixed I - 0123 and D - 0042', { kind: HYGIENE_TEXT_KIND.COMMIT });
   assert.equal(vSpaced.some((v) => v.rule === 'internal-audit-id'), true);
 
@@ -632,10 +634,10 @@ test('v5.0.2: hygiene checker blocks spaced IDs and R8/R9 markers, uses parseArg
   const bootstrapSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'runtime', 'bootstrap.js'), 'utf8');
   assert.equal(defaultProvSrc.includes('hostRedactFn'), false);
   assert.equal(bootstrapSrc.includes('hostRedactFn'), false);
-});
+}));
 
 // 13. v5.0.1 patch: attached -H CLI header redaction, R<n>: hygiene rule, enums parity, and secret-redactor branch coverage
-test('v5.0.1: redactSensitiveText masks attached -H CLI headers without false positives', () => {
+test('v5.0.1: redactSensitiveText masks attached -H CLI headers without false positives', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0090', () => {
   const attachedApiKey = redactSensitiveText('curl -Hx-api-key:sk_attached_13 https://example.com');
   assert.equal(attachedApiKey.includes('sk_attached_13'), false);
   assert.equal(attachedApiKey, 'curl -H[REDACTED] https://example.com');
@@ -648,9 +650,9 @@ test('v5.0.1: redactSensitiveText masks attached -H CLI headers without false po
 
   // Non-secret flags must remain untouched
   assert.equal(redactSensitiveText('curl -help -host:8080 https://example.com'), 'curl -help -host:8080 https://example.com');
-});
+}));
 
-test('v5.0.1: public text hygiene detects R<n>: colon wave references', () => {
+test('v5.0.1: public text hygiene detects R<n>: colon wave references', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0091', () => {
   const { scanPublicText } = require('../../scripts/check-public-text-hygiene');
   const v1 = scanPublicText('R8: fixed in patch', { kind: 'commit', source: 'test' });
   assert.equal(v1.some((x) => x.rule === 'internal-wave-ref' || x.id === 'internal-wave-ref'), true);
@@ -664,9 +666,9 @@ test('v5.0.1: public text hygiene detects R<n>: colon wave references', () => {
   // Normal benign text must pass
   const ok = scanPublicText('Antigravity 2.0 번역 캐시 개선', { kind: 'commit', source: 'test' });
   assert.equal(ok.length, 0);
-});
+}));
 
-test('v5.0.1: extended enums (CLOUD_API_PRESET, LOCAL_LLM_FORMAT_ALIAS, UI_DATA_STATE) are frozen', () => {
+test('v5.0.1: extended enums (CLOUD_API_PRESET, LOCAL_LLM_FORMAT_ALIAS, UI_DATA_STATE) are frozen', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0092', () => {
   const enums = require('../../src/core/enums');
   for (const e of [enums.CLOUD_API_PRESET, enums.LOCAL_LLM_FORMAT_ALIAS, enums.UI_DATA_STATE]) {
     assert.equal(Object.isFrozen(e), true);
@@ -674,9 +676,9 @@ test('v5.0.1: extended enums (CLOUD_API_PRESET, LOCAL_LLM_FORMAT_ALIAS, UI_DATA_
   assert.equal(enums.CLOUD_API_PRESET.OPENAI_COMPAT, 'openai-compat');
   assert.equal(enums.LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT, 'openai-compat');
   assert.equal(enums.UI_DATA_STATE.NONE, 'none');
-});
+}));
 
-test('v5.0.1: secret-redactor handles encoded URL userinfo, escaped whitespace boundaries, CLI basic user flags, and custom auth', () => {
+test('v5.0.1: secret-redactor handles encoded URL userinfo, escaped whitespace boundaries, CLI basic user flags, and custom auth', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0093', () => {
   // Percent-encoded and double-encoded URL scheme + userinfo
   const enc1 = redactSensitiveText('redirect=https%3A%2F%2Falice%3AsecretPass1%40example.com%2Fapi');
   assert.equal(enc1.includes('secretPass1'), false);
@@ -748,10 +750,10 @@ test('v5.0.1: secret-redactor handles encoded URL userinfo, escaped whitespace b
 
   const rDigestEsc = redactSensitiveText('Authorization: Digest username="u", response="sec_dig_1\\n" next=ok');
   assert.equal(rDigestEsc.includes('sec_dig_1'), false);
-});
+}));
 
 // 14. v5.0.2 patch: CLI -b / --cookie redaction, -H / --header / Authorization / Cookie trailing-URL preservation, and repo-wide enum parity
-test('v5.0.2: redactSensitiveText masks attached and spaced -b / --cookie CLI flags and preserves trailing URLs on -H / Authorization', () => {
+test('v5.0.2: redactSensitiveText masks attached and spaced -b / --cookie CLI flags and preserves trailing URLs on -H / Authorization', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0094', () => {
   // Attached & spaced -b cookie flags
   assert.equal(
     redactSensitiveText('curl -bsession=sec_28 https://example.com'),
@@ -838,9 +840,9 @@ test('v5.0.2: redactSensitiveText masks attached and spaced -b / --cookie CLI fl
   assert.equal(redactSensitiveText('curl -b'), 'curl -b');
   assert.equal(redactSensitiveText('curl -b[REDACTED] https://example.com'), 'curl -b[REDACTED] https://example.com');
   assert.equal(redactSensitiveText('curl -b"[REDACTED]" https://example.com'), 'curl -b"[REDACTED]" https://example.com');
-});
+}));
 
-test('v5.0.2: SECRETS_PERSISTENCE_MODE includes REMOTE_BRIDGE and closed-set enums are used across modules', () => {
+test('v5.0.2: SECRETS_PERSISTENCE_MODE includes REMOTE_BRIDGE and closed-set enums are used across modules', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0095', () => {
   const enums = require('../../src/core/enums');
   assert.equal(enums.SECRETS_PERSISTENCE_MODE.REMOTE_BRIDGE, 'remote-bridge');
   assert.equal(enums.SECRETS_PERSISTENCE_MODE.SESSION_MEMORY, 'session-memory');
@@ -852,4 +854,4 @@ test('v5.0.2: SECRETS_PERSISTENCE_MODE includes REMOTE_BRIDGE and closed-set enu
     .readFileSync(path.join(REPO_ROOT, 'src', 'core', 'secret-redactor.js'), 'utf8')
     .split('const DIAGNOSTIC_CATEGORY_RULES')[1];
   assert.equal(/category:\s*'/.test(redactorTail), false);
-});
+}));

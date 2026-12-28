@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -48,7 +50,7 @@ function flushMicrotasks(rounds = 8) {
   return p;
 }
 
-test('R11 I-0211: all 28 newly reported adversarial redactor variants mask secrets without overmasking', () => {
+test('R11 I-0211: all 28 newly reported adversarial redactor variants mask secrets without overmasking', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0110', () => {
   const cases = [
     ['Q5', 'https://host.example/a%252525253Fapi_key=s3cr3tQ5', 's3cr3tQ5'],
     ['EQ5', 'https://host.example/a?api_key%252525253Ds3cr3tEQ5', 's3cr3tEQ5'],
@@ -96,9 +98,9 @@ test('R11 I-0211: all 28 newly reported adversarial redactor variants mask secre
   // Email & plain URL stay clean
   assert.equal(redactSensitiveText('user@example.com'), 'user@example.com');
   assert.equal(redactSensitiveText('curl -b "a=1"; echo "done"'), 'curl -b "[REDACTED]"; echo "done"');
-});
+}));
 
-test('R11 I-0223: ENDPOINT_FIXED_MESSAGES is shared single source of truth and maps every endpoint error to ERR_ENDPOINT_MALFORMED_URL', () => {
+test('R11 I-0223: ENDPOINT_FIXED_MESSAGES is shared single source of truth and maps every endpoint error to ERR_ENDPOINT_MALFORMED_URL', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0111', () => {
   for (const msg of Object.values(ENDPOINT_FIXED_MESSAGES)) {
     const sanitized = sanitizeErrorLocal(new RangeError(msg));
     assert.equal(sanitized.code, 'ERR_ENDPOINT_MALFORMED_URL', `Message failed mapping: ${msg}`);
@@ -118,9 +120,9 @@ test('R11 I-0223: ENDPOINT_FIXED_MESSAGES is shared single source of truth and m
     assert.ok(caught);
     assert.equal(sanitizeErrorLocal(caught).code, 'ERR_ENDPOINT_MALFORMED_URL', raw);
   }
-});
+}));
 
-test('R11 I-0212: scanForbiddenModuleImports blocks all 9 valid CJS bypass syntaxes', () => {
+test('R11 I-0212: scanForbiddenModuleImports blocks all 9 valid CJS bypass syntaxes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0112', () => {
   const bypasses = [
     ['post-inc-div', "let a = 1;\nmodule.exports = a++ / 1 + (require('node:fs'), 0) / 1;\n"],
     ['post-dec-div', "let a = 1;\nmodule.exports = a-- / 1 + (require('node:fs'), 0) / 1;\n"],
@@ -141,9 +143,9 @@ test('R11 I-0212: scanForbiddenModuleImports blocks all 9 valid CJS bypass synta
       assert.throws(() => snapshotModularBundle(tmpDir, spec), /ERR_FORBIDDEN_EXTERNAL_REQUIRE/, `Bypass not blocked: ${label}`);
     }
   });
-});
+}));
 
-test('R11 I-0213: createFrozenMembershipSet resists Array.prototype.values & Function.prototype.call tampering, and exported RegExps are cloned per access', () => {
+test('R11 I-0213: createFrozenMembershipSet resists Array.prototype.values & Function.prototype.call tampering, and exported RegExps are cloned per access', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0113', () => {
   const s = createFrozenMembershipSet(['alpha', 'beta']);
   const origValues = Array.prototype.values;
   const origCall = Function.prototype.call;
@@ -178,9 +180,9 @@ test('R11 I-0213: createFrozenMembershipSet resists Array.prototype.values & Fun
     assert.notEqual(reA, reB, `${name} must return a fresh clone per access`);
     assert.equal(reB.lastIndex, 0, `${name} must not share mutable lastIndex`);
   }
-});
+}));
 
-test('R11 I-0214: ci.yml NEXUS_MIRROR_URL guard rejects raw traversal, percent-encoded traversal, and empty userinfo', () => {
+test('R11 I-0214: ci.yml NEXUS_MIRROR_URL guard rejects raw traversal, percent-encoded traversal, and empty userinfo', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0114', () => {
   const ciYml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   const match = ciYml.match(/validated="\$\(node -e '([\s\S]*?)'\)"/);
   assert.ok(match, 'NEXUS_MIRROR_URL validation script must exist in ci.yml');
@@ -210,9 +212,9 @@ test('R11 I-0214: ci.yml NEXUS_MIRROR_URL guard rejects raw traversal, percent-e
     shell: false,
   });
   assert.equal(okRes.status, 0, okRes.stderr);
-});
+}));
 
-test('R11 I-0216 & I-0224: detectGmXhr survives throwing getters, disposableRegistry returns Error[], fs-safety handles null fsImpl', () => {
+test('R11 I-0216 & I-0224: detectGmXhr survives throwing getters, disposableRegistry returns Error[], fs-safety handles null fsImpl', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0115', () => {
   const hostileScope = {};
   Object.defineProperty(hostileScope, 'GM', {
     get() {
@@ -254,9 +256,9 @@ test('R11 I-0216 & I-0224: detectGmXhr survives throwing getters, disposableRegi
   } finally {
     win.close();
   }
-});
+}));
 
-test('R11 I-0217: writeLockOwnerToken failure cleans up empty lock dir (kills M6) and serialized stale reclaim prevents split-brain', () => {
+test('R11 I-0217: writeLockOwnerToken failure cleans up empty lock dir (kills M6) and serialized stale reclaim prevents split-brain', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0116', () => {
   withTempDir('ko-r11-lock-', (tmpDir) => {
     const lockPath = path.join(tmpDir, 'settings.lock');
     // Force writeLockOwnerToken openSync(O_CREAT|O_EXCL) to fail after mkdirSync
@@ -314,9 +316,9 @@ test('R11 I-0217: writeLockOwnerToken failure cleans up empty lock dir (kills M6
     const p1 = execFileSync(process.execPath, ['-e', workerScript], { encoding: 'utf8', shell: false });
     assert.match(p1, /^ACQUIRED:/);
   });
-});
+}));
 
-test('R11 I-0218 & I-0222: hygiene checker skips non-executable git on PATH, detects new commit/doc vectors, and docs/TEST_CASES.md passes hygiene', () => {
+test('R11 I-0218 & I-0222: hygiene checker skips non-executable git on PATH, detects new commit/doc vectors, and docs/TEST_CASES.md passes hygiene', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0117', () => {
   const newCommitHits = scanPublicText(
     'fix: block ::ffff:127.0.0.1, 0177.0.0.1, 0x7f000001, owner.token, createFrozenMembershipSet, scanForbiddenModuleImports, \\x0a, -Uuser:pass, -b=sid=1, %2525252540',
     { kind: 'commit' }
@@ -351,9 +353,9 @@ test('R11 I-0218 & I-0222: hygiene checker skips non-executable git on PATH, det
       if (origPathWin !== undefined) process.env.Path = origPathWin;
     }
   });
-});
+}));
 
-test('R11 I-0219/I-0220/I-0221/I-0225: Tier-2 zero-CSS declarative UI, async preset/delete/save/import races, retranslate error, close sync, and registration error recording', async () => {
+test('R11 I-0219/I-0220/I-0221/I-0225: Tier-2 zero-CSS declarative UI, async preset/delete/save/import races, retranslate error, close sync, and registration error recording', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0118', async () => {
   assert.equal(MODAL_CSS, '', 'Tier-2 declarative UI must inject zero raw modal CSS');
 
   const win = new Window({ url: 'https://example.local/' });
@@ -545,4 +547,4 @@ test('R11 I-0219/I-0220/I-0221/I-0225: Tier-2 zero-CSS declarative UI, async pre
   } finally {
     win.close();
   }
-});
+}));

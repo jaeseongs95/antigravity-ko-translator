@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -96,7 +98,7 @@ function makeMinimalV3Ctx(overrides = {}) {
   };
 }
 
-test('host/addon-registry validates optional AddonManifest.v3.update metadata and rejects unsafe shapes', () => {
+test('host/addon-registry validates optional AddonManifest.v3.update metadata and rejects unsafe shapes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0025', () => {
   const base = loadSourceAddonManifest(MANIFEST_V3_PATH);
   const okRes = validateAddonManifestContract(base, null, { hostVersion: '6.1.0', checkFilesExist: false });
   assert.equal(okRes.ok, true);
@@ -135,9 +137,9 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
     assert.equal(res.ok, false, `must reject update=${JSON.stringify(badUpdate)}`);
     assert.equal(res.reason, 'ERR_INVALID_UPDATE_METADATA');
   }
-});
+}));
 
-test('host-capability-adapter wraps ctx.updates safely for present, missing, and throwing hosts', async () => {
+test('host-capability-adapter wraps ctx.updates safely for present, missing, and throwing hosts', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0026', async () => {
   const noUpdates = createHostCapabilityAdapter(makeMinimalV3Ctx());
   assert.equal(noUpdates.updates.available, false);
   assert.equal((await noUpdates.updates.getStatus()).reason, 'ERR_UPDATE_UNAVAILABLE');
@@ -193,9 +195,9 @@ test('host-capability-adapter wraps ctx.updates safely for present, missing, and
     null,
     'v5.0.0 must reject legacy v2 wrapper handles fail-closed'
   );
-});
+}));
 
-test('quick-settings-ui update helpers format all error codes and summary states accurately', () => {
+test('quick-settings-ui update helpers format all error codes and summary states accurately', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0027', () => {
   assert.match(formatUpdateErrorMessage('ERR_UPDATE_DESKTOP_ONLY'), /데스크톱/);
   assert.match(formatUpdateErrorMessage('ERR_UPDATE_SOURCE_UNBOUND'), /저장소가 연결되지/);
   assert.match(formatUpdateErrorMessage('ERR_UNTRUSTED_ASSET_SOURCE'), /신뢰된 GitHub/);
@@ -226,9 +228,9 @@ test('quick-settings-ui update helpers format all error codes and summary states
   assert.equal(upToDate.kind, 'ok');
   assert.equal(upToDate.showApply, false);
   assert.match(upToDate.text, /v3\.4\.0/);
-});
+}));
 
-test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-approval, onStatusChange, errors, and remote-web hide guard', async () => {
+test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-approval, onStatusChange, errors, and remote-web hide guard', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0028', async () => {
   const happyWin = new Window();
   try {
     const doc = happyWin.document;
@@ -463,9 +465,9 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
   } finally {
     happyWin.close();
   }
-});
+}));
 
-test('scripts/pack-release.js builds deterministic tar.gz + SHA256SUMS.txt and validates safety invariants', () => {
+test('scripts/pack-release.js builds deterministic tar.gz + SHA256SUMS.txt and validates safety invariants', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0029', () => {
   const dir1 = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-pack-rel-1-'));
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-pack-rel-2-'));
   try {
@@ -573,12 +575,12 @@ test('scripts/pack-release.js builds deterministic tar.gz + SHA256SUMS.txt and v
     fs.rmSync(dir1, { recursive: true, force: true });
     fs.rmSync(dir2, { recursive: true, force: true });
   }
-});
+}));
 
 test(
   'Real Extenra v3.9.0 E2E: packed release archive + SHA256SUMS.txt passes installAddonFromGitHub and ctx.updates works on createTestHost',
   { skip: HAS_SIBLING_EXTENRA || process.env.CI === 'true' ? false : 'Sibling extenra v3.9.0 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0030', async () => {
     const { createTestHost } = require(SDK_TEST_HOST_PATH);
     const { installAddonFromGitHub } = require(GITHUB_INSTALLER_PATH);
     const manifest = loadSourceAddonManifest(MANIFEST_V3_PATH);
@@ -808,5 +810,5 @@ test(
       remoteUi.dispose();
       remoteTranslator.dispose();
     }
-  }
+  })
 );

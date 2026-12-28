@@ -21,6 +21,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -72,7 +74,7 @@ function resolveExtenraRoot() {
 // ============================================================================
 // TC-V500-01: AddonManifest.v3-only schema & Extenra >= 5.0.0 contract
 // ============================================================================
-test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v4-only schema and Extenra >= 6.1.0', () => {
+test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v4-only schema and Extenra >= 6.1.0', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0064', () => {
   assert.equal(PLUGIN_VERSION, '6.1.0');
 
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
@@ -142,12 +144,12 @@ test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v4-only sche
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // TC-V500-02: Pure AddonContextV3 fail-closed & null-prototype request headers
 // ============================================================================
-test('TC-V500-02: createHostCapabilityAdapter rejects legacy v2 handles and sanitizeRequestHeaders returns null-prototype objects', async () => {
+test('TC-V500-02: createHostCapabilityAdapter rejects legacy v2 handles and sanitizeRequestHeaders returns null-prototype objects', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0065', async () => {
   const validV3Ctx = {
     apiVersion: 3,
     meta: { pluginId: 'ko-thought-translator', version: '5.0.0' },
@@ -227,12 +229,12 @@ test('TC-V500-02: createHostCapabilityAdapter rejects legacy v2 handles and sani
   assert.equal(capturedFbHeaders.length, 1);
   assert.equal(Object.getPrototypeOf(capturedFbHeaders[0]), null);
   assert.deepEqual({ ...capturedFbHeaders[0] }, { 'X-Safe': 'yes' });
-});
+}));
 
 // ============================================================================
 // TC-V500-03: Quick Settings UI legacy v2 path retirement & Pure V3 lifecycle
 // ============================================================================
-test('TC-V500-03: quick-settings-ui ignores legacy statusbar globals/events/timers and runs purely on AddonContextV3', () => {
+test('TC-V500-03: quick-settings-ui ignores legacy statusbar globals/events/timers and runs purely on AddonContextV3', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0066', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   let intervalCalls = 0;
@@ -373,12 +375,12 @@ test('TC-V500-03: quick-settings-ui ignores legacy statusbar globals/events/time
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
 // ============================================================================
 // TC-V500-04: Lazy UTF-8 byte measurement (TextEncoder + VM sandbox fallback)
 // ============================================================================
-test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payloads accurately and work in TextEncoder-less VM sandboxes', () => {
+test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payloads accurately and work in TextEncoder-less VM sandboxes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0067', () => {
   // 1. Multi-byte Korean JSON import exceeding SETTINGS_BACKUP_MAX_BYTES by UTF-8 bytes (even if char length < limit)
   const koreanChunk = '한'.repeat(Math.ceil((SETTINGS_BACKUP_MAX_BYTES + 300) / 3));
   assert.ok(koreanChunk.length < SETTINGS_BACKUP_MAX_BYTES, 'char length is below byte limit');
@@ -441,12 +443,12 @@ test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payl
   assert.equal(subOut.noTextEncoder, true);
   assert.equal(subOut.pluginVersion, '6.1.0');
   assert.equal(subOut.startedVersion, '6.1.0');
-});
+}));
 
 // ============================================================================
 // TC-V500-05: CI workflow v5.0.0 SHA + ag-addon check & build-userscript alignment
 // ============================================================================
-test('TC-V500-05: CI pins Extenra v6.1.0 SHA + ag-addon check and build-userscript retires antigravity-addons alias & blocks internal TLDs', () => {
+test('TC-V500-05: CI pins Extenra v6.1.0 SHA + ag-addon check and build-userscript retires antigravity-addons alias & blocks internal TLDs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0068', () => {
   const ciYml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
   assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V610_SHA}\\b`));
   assert.match(ciYml, /Extenra v6\.1\.0/);
@@ -473,7 +475,7 @@ test('TC-V500-05: CI pins Extenra v6.1.0 SHA + ag-addon check and build-userscri
       `Expected internal TLD update URL to be rejected: ${internalUrl}`
     );
   }
-});
+}));
 
 // ============================================================================
 // TC-V500-06: Real Extenra v5.0.0 SDK E2E (Acorn 8.19, Default-Deny, DOMException)
@@ -481,7 +483,7 @@ test('TC-V500-05: CI pins Extenra v6.1.0 SHA + ag-addon check and build-userscri
 test(
   'TC-V500-06: Real Extenra v5.0.0 SDK E2E verifies ag-addon check (bundled Acorn), manifest validator, settingsBridge Default-Deny, and DOMException sanitization',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra v5.0.0 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0069', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra v5.0.0 repository is required in CI');
@@ -596,5 +598,5 @@ test(
         host.disposePlugin('ko-thought-translator');
       }
     }
-  }
+  })
 );

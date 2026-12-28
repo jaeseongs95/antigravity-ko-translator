@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -47,7 +49,7 @@ function flushMicrotasks(turns = 6) {
   return p;
 }
 
-test('Extenra v3.5.0 net: canFetch delegation, 1st-party secret pinning, openai-compat requiresUserApproval, signal forwarding, ERR_NET_ABORTED -> AbortError, and .text()/.json() helpers', async () => {
+test('Extenra v3.5.0 net: canFetch delegation, 1st-party secret pinning, openai-compat requiresUserApproval, signal forwarding, ERR_NET_ABORTED -> AbortError, and .text()/.json() helpers', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0017', async () => {
   const canFetchCalls = [];
   const fetchCalls = [];
   let nextFetchResult = {
@@ -170,9 +172,9 @@ test('Extenra v3.5.0 net: canFetch delegation, 1st-party secret pinning, openai-
   const lbRes = await remoteFetch('http://localhost:11434/api/tags');
   assert.equal(fallbackUsed, true);
   assert.equal((await lbRes.json()).url, 'http://localhost:11434/api/tags');
-});
+}));
 
-test('Extenra v3.5.0 storage.compareAndSet conflict retry + adapter port forwarding (hostVersion, secrets.onDidChange, dom, lifecycle)', async () => {
+test('Extenra v3.5.0 storage.compareAndSet conflict retry + adapter port forwarding (hostVersion, secrets.onDidChange, dom, lifecycle)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0018', async () => {
   const store = new Map();
   let casCalls = 0;
   let injectConflictOnce = true;
@@ -273,9 +275,9 @@ test('Extenra v3.5.0 storage.compareAndSet conflict retry + adapter port forward
   assert.equal(saveRes.snapshot.data.provider, 'local-llm');
   assert.equal(saveRes.snapshot.data.showThinking, false, 'Conflict retry must preserve concurrent writer fields');
   assert.equal(store.get(V3_SETTINGS_STORAGE_KEY).provider, 'local-llm');
-});
+}));
 
-test('Extenra v3.5.0 storage-port: durable host storage cache sync avoids window.localStorage and enforces 16KB settings reserve via getQuota()', async () => {
+test('Extenra v3.5.0 storage-port: durable host storage cache sync avoids window.localStorage and enforces 16KB settings reserve via getQuota()', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0019', async () => {
   let rawLocalStorageTouches = 0;
   const fakeWin = {
     localStorage: {
@@ -391,9 +393,9 @@ test('Extenra v3.5.0 storage-port: durable host storage cache sync avoids window
   await flushMicrotasks(6);
   assert.equal(objHydrated, JSON.stringify({ 'google-translate\u0000Hi': '하이' }));
   objPort.dispose();
-});
+}));
 
-test('Extenra v3.5.0 observer-scheduler & ui-localizer: observeMutations(debounceMs:0, ignoreHostOwned:true), pauseWhile, whenDomReady, onVisibilityChange (blur stays active, hidden pauses), and queryAnchor', async () => {
+test('Extenra v3.5.0 observer-scheduler & ui-localizer: observeMutations(debounceMs:0, ignoreHostOwned:true), pauseWhile, whenDomReady, onVisibilityChange (blur stays active, hidden pauses), and queryAnchor', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0020', async () => {
   const declUi = createDeclarativeOverlayController();
   const win = new Window({ url: 'https://antigravity.local/' });
   const doc = win.document;
@@ -525,9 +527,9 @@ test('Extenra v3.5.0 observer-scheduler & ui-localizer: observeMutations(debounc
   assert.equal(visibilityCb, null);
   assert.equal(activeIntervals.size, 0);
   win.happyDOM.close();
-});
+}));
 
-test('Extenra v3.5.0 quick-settings-ui: services.onDidChange replaces polling, lifecycle.signal cancels probes, secrets.onDidChange updates pill, registerStatusItem/Command getLabel+surfaces+update, Korean UI preserved under en locale', async () => {
+test('Extenra v3.5.0 quick-settings-ui: services.onDidChange replaces polling, lifecycle.signal cancels probes, secrets.onDidChange updates pill, registerStatusItem/Command getLabel+surfaces+update, Korean UI preserved under en locale', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0021', async () => {
   const declUi = createDeclarativeOverlayController();
   const win = new Window({ url: 'https://antigravity.local/' });
   const doc = win.document;
@@ -740,12 +742,12 @@ test('Extenra v3.5.0 quick-settings-ui: services.onDidChange replaces polling, l
   ui.dispose();
   assert.equal(serviceListeners.size, 0);
   win.happyDOM.close();
-});
+}));
 
 test(
   'Real Extenra v3.5.0 createTestHost end-to-end integration: hostVersion, getNoTranslateSelector, observeMutations, queryAnchor, services.onDidChange, secrets.onDidChange, and storage quota/CAS',
   { skip: HAS_SIBLING_HOST || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0022', async () => {
     const { createTestHost } = require(SDK_TEST_HOST_PATH);
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_V3_PATH, 'utf8'));
 
@@ -811,10 +813,10 @@ test(
     assert.equal(quota.maxBytes, 65536);
 
     assert.equal(host.disposePlugin('ko-thought-translator'), true);
-  }
+  })
 );
 
-test('Extenra v3.5.0 error & fallback resilience: canFetch throws, compareAndSet non-conflict error, V2-with-v3 forwarding, storage-port error/has-false/non-string trim', async () => {
+test('Extenra v3.5.0 error & fallback resilience: canFetch throws, compareAndSet non-conflict error, V2-with-v3 forwarding, storage-port error/has-false/non-string trim', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0023', async () => {
   // 1. canFetch throwing fails closed for both secret and non-secret requests, and non-http(s) protocols return false
   const throwingCanFetchCtx = {
     apiVersion: 3,
@@ -960,9 +962,9 @@ test('Extenra v3.5.0 error & fallback resilience: canFetch throws, compareAndSet
   // trimCacheJsonToBudget skips non-string values and returns null if none fit
   const oversizedNonStrings = JSON.stringify({ a: 123, b: null, c: { nested: 'x'.repeat(200) } });
   assert.equal(trimCacheJsonToBudget(oversizedNonStrings, 100), null);
-});
+}));
 
-test('Extenra v3.5.0 resilience: observer-scheduler observeMutations fallback, whenDomReady=false, initial hidden visibility, ui-localizer throwing queryAnchor, and quick-settings pre-aborted lifecycle.signal + throwing clearTimeout/services', async () => {
+test('Extenra v3.5.0 resilience: observer-scheduler observeMutations fallback, whenDomReady=false, initial hidden visibility, ui-localizer throwing queryAnchor, and quick-settings pre-aborted lifecycle.signal + throwing clearTimeout/services', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0024', async () => {
   const declUi = createDeclarativeOverlayController();
   const win = new Window({ url: 'https://antigravity.local/' });
   const doc = win.document;
@@ -1117,5 +1119,5 @@ test('Extenra v3.5.0 resilience: observer-scheduler observeMutations fallback, w
   assert.ok(capturedSignal && capturedSignal.aborted === true, 'Pre-aborted lifecycle.signal must immediately mark probe signal aborted');
   ui.dispose();
   win.happyDOM.close();
-});
+}));
 

@@ -15,6 +15,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -177,7 +179,7 @@ function createV3LifecycleMock(doc, win, { managedListenerMode = 'normal', abort
   };
 }
 
-test('ctx.lifecycle.addManagedListener delegates listeners across runtime & quick-settings UI and cleans up on dispose', () => {
+test('ctx.lifecycle.addManagedListener delegates listeners across runtime & quick-settings UI and cleans up on dispose', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0047', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
 
@@ -237,9 +239,9 @@ test('ctx.lifecycle.addManagedListener delegates listeners across runtime & quic
     translator.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('addManagedListener falls back cleanly to standard addEventListener when host method throws or returns non-function', () => {
+test('addManagedListener falls back cleanly to standard addEventListener when host method throws or returns non-function', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0048', () => {
   for (const mode of ['throw', 'invalid-return']) {
     const win = new Window({ url: 'http://127.0.0.1:4242/' });
     const doc = win.document;
@@ -305,9 +307,9 @@ test('addManagedListener falls back cleanly to standard addEventListener when ho
       win.happyDOM.close();
     }
   }
-});
+}));
 
-test('ctx.lifecycle.signal aborts in-flight translations and disposes runtime on both mid-flight and pre-aborted signals', async () => {
+test('ctx.lifecycle.signal aborts in-flight translations and disposes runtime on both mid-flight and pre-aborted signals', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0049', async () => {
   // 1. Mid-flight host lifecycle abort cancels pending fetch and disposes runtime
   {
     const win = new Window({ url: 'http://127.0.0.1:4242/' });
@@ -392,18 +394,18 @@ test('ctx.lifecycle.signal aborts in-flight translations and disposes runtime on
       win.happyDOM.close();
     }
   }
-});
+}));
 
-test('CI workflow pins sibling Extenra checkout to immutable v6.1.0 commit SHA', () => {
+test('CI workflow pins sibling Extenra checkout to immutable v6.1.0 commit SHA', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0050', () => {
   const yml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
   assert.match(yml, new RegExp(`ref:\\s*${EXTENRA_V610_SHA}\\b`));
   assert.match(yml, /Extenra v6\.1\.0/);
-});
+}));
 
 test(
   'Real Extenra v3.9.5 SDK E2E: showLocaleSwitch=false, addManagedListener, observeMutations v3.9.5 options, UTF-8 storage-v3 quota, and AST scanner 0 violations',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0051', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra v3.9.5 repository is required to run SDK parity tests in CI');
@@ -501,5 +503,5 @@ test(
     } finally {
       host.disposePlugin('ko-thought-translator');
     }
-  }
+  })
 );
