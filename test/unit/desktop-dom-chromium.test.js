@@ -574,7 +574,11 @@ test(
           };
           shell.style.width = prevW;
           shell.style.maxWidth = prevMaxW;
+          // Wait for Extenra placement-engine ResizeObserver + rAF sync to settle dialog position
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         }
+
+        const waitFrames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
         const findShadowTarget = (kind) => {
           if (!sr) return null;
@@ -582,7 +586,7 @@ test(
             return Array.from(sr.querySelectorAll('.ag-segmented-btn')).find((b) => b.textContent.trim() === '로컬 LLM') || null;
           }
           if (kind === 'model-input') {
-            return Array.from(sr.querySelectorAll('input')).find((inp) => inp.value === 'gemma3:4b' || inp.placeholder && inp.placeholder.includes('gemma3')) || null;
+            return Array.from(sr.querySelectorAll('input')).find((inp) => inp.value === 'gemma3:4b' || (inp.placeholder && inp.placeholder.includes('gemma3'))) || null;
           }
           if (kind === 'save-btn') {
             return Array.from(sr.querySelectorAll('button')).find((b) => b.textContent.trim() === '저장 및 적용') || null;
@@ -590,24 +594,36 @@ test(
           return null;
         };
 
+        const isVisibleInShadow = (el) => {
+          if (!el || el.closest('[hidden]')) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        };
+
         window.__e2eCdp = {
           ready: true,
           initialLabel,
           legacyStatusbarRegisterCalls,
           realRendererMetrics,
-          getCenterPoint(kind) {
+          async getCenterPoint(kind) {
             const el = findShadowTarget(kind);
-            if (!el) return null;
-            el.scrollIntoView({ block: 'center', inline: 'center' });
+            if (!isVisibleInShadow(el)) return null;
+            el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+            await waitFrames();
+            if (!isVisibleInShadow(el)) return null;
             const r = el.getBoundingClientRect();
             return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
           },
           selectModelInputAll() {
             const el = findShadowTarget('model-input');
-            if (!el) return false;
+            if (!isVisibleInShadow(el)) return false;
             el.focus();
             el.select();
             return true;
+          },
+          getModelInputValue() {
+            const el = findShadowTarget('model-input');
+            return el ? el.value : null;
           },
           getStatus() {
             const label = (__realHarness.getStatusItems()[0] || {}).label;
@@ -700,6 +716,7 @@ test(
       let result;
       if (hasExtenraKernel) {
         result = await withChromeCdpSession(CHROME_BIN, async ({ send, evalJson, clickPoint }) => {
+          await send('Page.bringToFront');
           await send('Emulation.setDeviceMetricsOverride', {
             width: 1280,
             height: 900,
@@ -734,15 +751,22 @@ test(
           const localPt = await evalJson(`window.__e2eCdp.getCenterPoint('local-llm')`);
           assert.ok(localPt, 'local-llm segmented button must be visible inside closed ShadowRoot');
           await clickPoint(localPt);
-          await new Promise((r) => setTimeout(r, 60));
 
-          // Real trusted click + select + insertText on Ollama model input
-          const modelPt = await evalJson(`window.__e2eCdp.getCenterPoint('model-input')`);
-          assert.ok(modelPt, 'Ollama model input must be visible after switching to local-llm');
+          // Wait until Ollama model input becomes genuinely visible (width > 0, not hidden)
+          let modelPt = null;
+          for (let i = 0; i < 40; i += 1) {
+            modelPt = await evalJson(`window.__e2eCdp.getCenterPoint('model-input')`);
+            if (modelPt) break;
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          assert.ok(modelPt, 'Ollama model input must become visible after trusted click on local-llm');
           await clickPoint(modelPt);
-          await evalJson(`window.__e2eCdp.selectModelInputAll()`);
+          const selected = await evalJson(`window.__e2eCdp.selectModelInputAll()`);
+          assert.equal(selected, true, 'Ollama model input must accept focus and selection');
           await send('Input.insertText', { text: 'gemma3:12b' });
           await new Promise((r) => setTimeout(r, 40));
+          const typedModel = await evalJson(`window.__e2eCdp.getModelInputValue()`);
+          assert.equal(typedModel, 'gemma3:12b', 'Trusted Input.insertText must update Ollama model input value');
 
           // Real trusted click on '저장 및 적용' button
           const savePt = await evalJson(`window.__e2eCdp.getCenterPoint('save-btn')`);
@@ -750,7 +774,7 @@ test(
           await clickPoint(savePt);
 
           let afterSave = null;
-          for (let i = 0; i < 30; i += 1) {
+          for (let i = 0; i < 50; i += 1) {
             afterSave = await evalJson(`window.__e2eCdp.getStatus()`);
             if (afterSave && afterSave.savedCount >= 1) break;
             await new Promise((r) => setTimeout(r, 40));
