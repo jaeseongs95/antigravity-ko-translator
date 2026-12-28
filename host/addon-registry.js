@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Pure `AddonManifest.v4` Registry & Diagnostics Adapter (Zero `app.asar` Access — Extenra v6.0.0+).
+ * Pure `AddonManifest.v4` Registry & Diagnostics Adapter (Zero `app.asar` Access — Extenra v6.1.0+).
  *
  * Manages ONLY this plugin's declarative manifest in `<appDir>/addons.d/<pluginId>.json`
  * and reports read-only shared host loader presence (`addon-host-loader.js`).
@@ -33,6 +33,7 @@ const {
   hasControlChar,
   isEscapingRelativePath,
   lstatNoFollow,
+  realpathNative,
   assertSafeLocalPath,
   assertNoSymlinkAncestors,
 } = require('../scripts/fs-safety');
@@ -44,8 +45,10 @@ const SETTINGS_FILE_RE = /^[a-z0-9][a-z0-9._-]{1,63}\.json$/;
 const GITHUB_SLUG_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const UPDATE_ASSET_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const HEX_SHA256_RE = /^[a-f0-9]{64}$/;
-const WINDOWS_DOS_DEVICE_RE = /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9]|lpt[0-9])(?:\.|$)/i;
-const WINDOWS_RESERVED_ENTRY_BASE_RE = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9]|LPT[0-9])$/i;
+const WINDOWS_DOS_DEVICE_RE =
+  /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:\.|$)/i;
+const WINDOWS_RESERVED_ENTRY_BASE_RE =
+  /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9\u00b9\u00b2\u00b3]|LPT[0-9\u00b9\u00b2\u00b3])$/i;
 const BUNDLE_ENTRY_EXT_RE = /\.(?:js|cjs)$/i;
 const BUNDLE_TEST_FILE_RE = /\.(?:test|spec)\.(?:js|cjs)$/i;
 const FORBIDDEN_IDS = DANGEROUS_PROTO_KEYS;
@@ -238,7 +241,7 @@ function checkPluginDirNoSymlinkEscape(resolvedRoot, resolvedPluginDir) {
     if (!resolvedRoot) return null;
     const rootStat = lstatNoFollow(resolvedRoot);
     if (rootStat && rootStat.isSymbolicLink()) return { ok: false, reason: 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE' };
-    if (rootStat && !isPathStrictlyInside(fs.realpathSync(resolvedRoot), fs.realpathSync(resolvedPluginDir))) {
+    if (rootStat && !isPathStrictlyInside(realpathNative(resolvedRoot), realpathNative(resolvedPluginDir))) {
       return { ok: false, reason: 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE' };
     }
     return null;
@@ -291,8 +294,8 @@ function resolveConfinedBundleSpec(bundleSpec, pluginDir, pluginsRootDir, { chec
   }
   return {
     ok: true,
-    rendererBundleRoot: fs.realpathSync(pathRes.resolvedBundleRoot),
-    rendererBundleEntry: fs.realpathSync(pathRes.resolvedBundleEntry),
+    rendererBundleRoot: realpathNative(pathRes.resolvedBundleRoot),
+    rendererBundleEntry: realpathNative(pathRes.resolvedBundleEntry),
     rendererBundleSha256: snap.bundleSha256,
   };
 }
@@ -614,31 +617,53 @@ function validateAddonManifestContract(
   };
 }
 
-function readJsonFileSafe(filePath) {
+function readJsonFileStrictOrNull(filePath) {
   if (!filePath) return null;
   const { resolved, stat } = inspectSafeSettingsPath(filePath, 'manifest');
-  if (!stat || !stat.isFile()) return null;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || hasDangerousProtoKey(parsed)) {
-      return null;
-    }
-    return parsed;
-  } catch (_err) {
-    return null;
+  if (!stat) return null;
+  if (!stat.isFile()) {
+    const nonFileErr = new Error(`ERR_MANIFEST_CORRUPT:${resolved}`);
+    nonFileErr.code = 'ERR_MANIFEST_CORRUPT';
+    throw nonFileErr;
   }
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+  } catch (err) {
+    const parseErr = new Error(`ERR_MANIFEST_CORRUPT:${resolved}`, { cause: err });
+    parseErr.code = 'ERR_MANIFEST_CORRUPT';
+    throw parseErr;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || hasDangerousProtoKey(parsed)) {
+    const shapeErr = new Error(`ERR_MANIFEST_CORRUPT:${resolved}`);
+    shapeErr.code = 'ERR_MANIFEST_CORRUPT';
+    throw shapeErr;
+  }
+  return parsed;
 }
 
 function loadSourceAddonManifest(sourceManifestPath) {
-  const parsed = readJsonFileSafe(sourceManifestPath);
+  let parsed;
+  try {
+    parsed = readJsonFileStrictOrNull(sourceManifestPath);
+  } catch (err) {
+    if (err && typeof err.message === 'string' && /^ERR_(?:SETTINGS|RELEASE)_/.test(err.message)) {
+      throw err;
+    }
+    const wrapped = new Error(`SOURCE_MANIFEST_UNREADABLE:${sourceManifestPath}`, { cause: err });
+    wrapped.code = err && err.code ? err.code : 'ERR_MANIFEST_CORRUPT';
+    throw wrapped;
+  }
   if (!parsed) {
-    throw new Error(`SOURCE_MANIFEST_UNREADABLE:${sourceManifestPath}`);
+    const missingErr = new Error(`SOURCE_MANIFEST_UNREADABLE:${sourceManifestPath}`);
+    missingErr.code = 'MANIFEST_NOT_FOUND';
+    throw missingErr;
   }
   return parsed;
 }
 
 function readRegisteredManifest(manifestPath) {
-  return readJsonFileSafe(manifestPath);
+  return readJsonFileStrictOrNull(manifestPath);
 }
 
 function isAddonHostLoaderPresent(loaderScriptPath) {

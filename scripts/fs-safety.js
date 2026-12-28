@@ -10,10 +10,18 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { createFrozenMembershipSet } = require('../src/core/enums');
 
-// Reject Windows reserved device names including space-padded variants (`CON `, `NUL `, `AUX .txt`, `CONIN$`, `CONOUT$`, `CLOCK$`).
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9]|lpt[0-9])(?:[\s.]|$)/i;
+// Reject Windows reserved device names including space-padded and superscript variants (`CON `, `NUL `, `AUX .txt`, `CONIN$`, `CONOUT$`, `CLOCK$`, `COM¹`..`COM³`, `LPT¹`..`LPT³`).
+const WINDOWS_RESERVED_NAME_RE =
+  /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:[\s.]|$)/i;
 // Standard POSIX/macOS OS-level root system alias symlinks (`/var -> /private/var`, `/tmp -> /private/tmp`, `/etc -> /private/etc`).
 const SYSTEM_ALIAS_SYMLINK_DIRS = createFrozenMembershipSet(['/var', '/tmp', '/etc']);
+
+function createFsSafetyError(code, detail, options) {
+  const message = detail !== undefined && detail !== '' ? `${code}:${detail}` : code;
+  const err = options ? new Error(message, options) : new Error(message);
+  err.code = code;
+  return err;
+}
 
 /**
  * Detects ASCII C0/DEL, C1 control characters, Unicode Bidi overrides/isolates, zero-width characters, and BOM
@@ -67,6 +75,36 @@ function lstatNoFollow(filePath) {
   }
 }
 
+/**
+ * Returns `fs.lstatSync(filePath, { bigint: true })` without following symlinks, or `null` when `ENOENT`.
+ * Preserves full 64-bit NTFS file IDs (`ino`) without IEEE-754 precision loss.
+ *
+ * @param {string} filePath
+ * @returns {import('node:fs').BigIntStats | null}
+ */
+function lstatNoFollowBigInt(filePath) {
+  try {
+    return fs.lstatSync(filePath, { bigint: true });
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+/**
+ * Resolves the canonical filesystem path using `fs.realpathSync.native` when available so
+ * Windows 8.3 short paths (`PROGRA~1`, `RUNNER~1`) expand consistently with long paths.
+ *
+ * @param {string} targetPath
+ * @returns {string}
+ */
+function realpathNative(targetPath) {
+  if (typeof fs.realpathSync.native === 'function') {
+    return fs.realpathSync.native(targetPath);
+  }
+  return fs.realpathSync(targetPath);
+}
+
 function isStrictlyInsideDir(baseDir, candidate) {
   const rel = path.relative(baseDir, candidate);
   return rel !== '' && !isEscapingRelativePath(rel, path.sep) && !path.isAbsolute(rel);
@@ -82,7 +120,7 @@ function assertSafePathSegments(segments, label, allowDotSegments) {
       /[. ]$/.test(seg) ||
       hasControlChar(seg)
     ) {
-      throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:${seg}`);
+      throw createFsSafetyError('ERR_RELEASE_UNSAFE_PATH', `${label}:${seg}`);
     }
   }
 }
@@ -97,28 +135,28 @@ function assertSafePathSegments(segments, label, allowDotSegments) {
  */
 function assertSafeLocalPath(rawPath, { label = 'path', resolveFn = path.resolve } = {}) {
   if (typeof rawPath !== 'string' || !rawPath.trim()) {
-    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:empty`);
+    throw createFsSafetyError('ERR_RELEASE_UNSAFE_PATH', `${label}:empty`);
   }
   if (rawPath.includes('\0')) {
-    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:nul`);
+    throw createFsSafetyError('ERR_RELEASE_UNSAFE_PATH', `${label}:nul`);
   }
   if (rawPath !== rawPath.trim()) {
-    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:untrimmed`);
+    throw createFsSafetyError('ERR_RELEASE_UNSAFE_PATH', `${label}:untrimmed`);
   }
   if (hasControlChar(rawPath)) {
-    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:control_char`);
+    throw createFsSafetyError('ERR_RELEASE_UNSAFE_PATH', `${label}:control_char`);
   }
   const trimmed = rawPath;
   // Reject Windows UNC (\\host\share), POSIX UNC (//host/share), mixed-slash UNC (\/host/share, /\host\share),
   // and Win32 device / extended-length namespaces (\\.\, \\?\, //./, //?/) before path.resolve().
   if (/^[\\/]{2}/.test(rawPath) || /^[\\/]{2}/.test(trimmed) || path.win32.normalize(trimmed).startsWith('\\\\')) {
-    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:unc_or_device`);
+    throw createFsSafetyError('ERR_RELEASE_UNSAFE_PATH', `${label}:unc_or_device`);
   }
   if (/^file:/i.test(trimmed)) {
-    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:file_uri`);
+    throw createFsSafetyError('ERR_RELEASE_UNSAFE_PATH', `${label}:file_uri`);
   }
   if (/^[A-Za-z]:(?![\\/])/.test(trimmed)) {
-    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:drive_relative`);
+    throw createFsSafetyError('ERR_RELEASE_UNSAFE_PATH', `${label}:drive_relative`);
   }
 
   // Validate raw segments before path.resolve() so Windows trailing dots/spaces (`foo.`, `CON `) are rejected pre-normalization.
@@ -130,7 +168,7 @@ function assertSafeLocalPath(rawPath, { label = 'path', resolveFn = path.resolve
   const parsed = path.parse(resolved);
   // Defense-in-depth: also reject UNC paths/roots after path.resolve() across Windows and POSIX.
   if (/^[\\/]{2}/.test(resolved) || /^[\\/]{2}/.test(parsed.root)) {
-    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:unc_root`);
+    throw createFsSafetyError('ERR_RELEASE_UNSAFE_PATH', `${label}:unc_root`);
   }
 
   const rest = resolved.slice(parsed.root.length);
@@ -182,10 +220,10 @@ function assertNoSymlinkAncestors(resolvedPath) {
     const isAncestor = i < segments.length - 1;
     if (st.isSymbolicLink()) {
       if (isAncestor && isAllowedSystemAliasSymlinkSync(cursor, st)) continue;
-      throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${cursor}`);
+      throw createFsSafetyError('ERR_RELEASE_SYMLINK_FORBIDDEN', cursor);
     }
     if (isAncestor && !st.isDirectory()) {
-      throw new Error(`ERR_RELEASE_NON_DIRECTORY:${cursor}`);
+      throw createFsSafetyError('ERR_RELEASE_NON_DIRECTORY', cursor);
     }
   }
   return resolvedPath;
@@ -196,10 +234,10 @@ function assertSafeExistingDirectory(rawDirPath, { label = 'dir' } = {}) {
   assertNoSymlinkAncestors(resolved);
   const st = lstatNoFollow(resolved);
   if (!st) {
-    throw new Error(`ERR_RELEASE_MISSING_DIR:${resolved}`);
+    throw createFsSafetyError('ERR_RELEASE_MISSING_DIR', resolved);
   }
   if (!st.isDirectory()) {
-    throw new Error(`ERR_RELEASE_NON_DIRECTORY:${resolved}`);
+    throw createFsSafetyError('ERR_RELEASE_NON_DIRECTORY', resolved);
   }
   return resolved;
 }
@@ -221,10 +259,10 @@ function ensureSafeDirectorySync(rawDirPath, { label = 'outDir' } = {}) {
       continue;
     }
     if (!st || st.isSymbolicLink()) {
-      throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${cursor}`);
+      throw createFsSafetyError('ERR_RELEASE_SYMLINK_FORBIDDEN', cursor);
     }
     if (!st.isDirectory()) {
-      throw new Error(`ERR_RELEASE_NON_DIRECTORY:${cursor}`);
+      throw createFsSafetyError('ERR_RELEASE_NON_DIRECTORY', cursor);
     }
   }
   return resolved;
@@ -238,19 +276,19 @@ function assertSafeOutputFilePath(safeDir, fileName) {
     fileName === '.' ||
     fileName === '..'
   ) {
-    throw new Error(`ERR_RELEASE_UNSAFE_PATH:fileName:${fileName}`);
+    throw createFsSafetyError('ERR_RELEASE_UNSAFE_PATH', `fileName:${fileName}`);
   }
   assertSafePathSegments([fileName], 'fileName', false);
   const targetPath = path.join(safeDir, fileName);
   const st = lstatNoFollow(targetPath);
   if (st && st.isSymbolicLink()) {
-    throw new Error(`ERR_RELEASE_SYMLINK_FORBIDDEN:${targetPath}`);
+    throw createFsSafetyError('ERR_RELEASE_SYMLINK_FORBIDDEN', targetPath);
   }
   if (st && !st.isFile()) {
-    throw new Error(`ERR_RELEASE_NON_REGULAR_OR_MISSING:${targetPath}`);
+    throw createFsSafetyError('ERR_RELEASE_NON_REGULAR_OR_MISSING', targetPath);
   }
   if (st && typeof st.nlink === 'number' && st.nlink > 1) {
-    throw new Error(`ERR_RELEASE_HARDLINK_FORBIDDEN:${targetPath}`);
+    throw createFsSafetyError('ERR_RELEASE_HARDLINK_FORBIDDEN', targetPath);
   }
   return targetPath;
 }
@@ -260,10 +298,10 @@ function resolveVerifiedRegularFile(rawFilePath, { label = 'file', rejectHardlin
   assertNoSymlinkAncestors(resolved);
   const st = lstatNoFollow(resolved);
   if (!st || !st.isFile()) {
-    throw new Error(`ERR_RELEASE_NON_REGULAR_OR_MISSING:${resolved}`);
+    throw createFsSafetyError('ERR_RELEASE_NON_REGULAR_OR_MISSING', resolved);
   }
   if (rejectHardlinks && typeof st.nlink === 'number' && st.nlink > 1) {
-    throw new Error(`ERR_RELEASE_HARDLINK_FORBIDDEN:${resolved}`);
+    throw createFsSafetyError('ERR_RELEASE_HARDLINK_FORBIDDEN', resolved);
   }
   return resolved;
 }
@@ -274,10 +312,10 @@ function readRegularFileNoSymlink(rawFilePath, opts = {}) {
 
 function readRegularFileInsideDir(safeDir, rawFilePath, opts = {}) {
   const resolved = resolveVerifiedRegularFile(rawFilePath, opts);
-  const canonicalDir = fs.realpathSync(safeDir);
-  const canonicalFile = fs.realpathSync(resolved);
+  const canonicalDir = realpathNative(safeDir);
+  const canonicalFile = realpathNative(resolved);
   if (!isStrictlyInsideDir(canonicalDir, canonicalFile)) {
-    throw new Error(`ERR_RELEASE_PATH_OUTSIDE_OUT_DIR:${resolved}`);
+    throw createFsSafetyError('ERR_RELEASE_PATH_OUTSIDE_OUT_DIR', resolved);
   }
   return {
     resolvedPath: resolved,
@@ -305,27 +343,39 @@ function writeRegularFileNoSymlink(safeDir, fileName, content, encoding) {
     fs.constants.O_EXCL |
     (fs.constants.O_NOFOLLOW || 0);
   const fd = fs.openSync(tmpPath, flags, 0o644);
+  let fdClosed = false;
   try {
     const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), encoding || 'utf8');
     fs.writeFileSync(fd, buf);
-  } finally {
     fs.closeSync(fd);
-  }
-  try {
+    fdClosed = true;
     assertSafeOutputFilePath(safeDir, fileName);
     fs.renameSync(tmpPath, targetPath);
+    return targetPath;
   } catch (err) {
-    fs.rmSync(tmpPath, { force: true });
+    if (!fdClosed) {
+      try {
+        fs.closeSync(fd);
+      } catch (_closeErr) {
+        // Preserve primary error after best-effort descriptor close.
+      }
+    }
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch (_rmErr) {
+      // Preserve primary error if temp cleanup also fails.
+    }
     throw err;
   }
-  return targetPath;
 }
 
-module.exports = {
+module.exports = Object.freeze({
   WINDOWS_RESERVED_NAME_RE,
   hasControlChar,
   isEscapingRelativePath,
   lstatNoFollow,
+  lstatNoFollowBigInt,
+  realpathNative,
   isAllowedSystemAliasSymlinkSync,
   isStrictlyInsideDir,
   assertSafeLocalPath,
@@ -336,4 +386,4 @@ module.exports = {
   readRegularFileNoSymlink,
   readRegularFileInsideDir,
   writeRegularFileNoSymlink,
-};
+});

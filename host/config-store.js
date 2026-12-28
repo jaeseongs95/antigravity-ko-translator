@@ -25,6 +25,7 @@ const {
 } = require('../src/core/enums');
 const {
   lstatNoFollow,
+  lstatNoFollowBigInt,
   assertSafeLocalPath,
   assertNoSymlinkAncestors,
   ensureSafeDirectorySync,
@@ -103,7 +104,13 @@ function createSettingsError(code, message, options) {
 }
 
 function mapSettingsFsError(err) {
+  const rawCode = err && typeof err.code === 'string' ? err.code : '';
   const msg = err && typeof err.message === 'string' ? err.message : '';
+  if (rawCode.startsWith('ERR_RELEASE_')) {
+    const mappedCode = rawCode.replace(/^ERR_RELEASE_/, 'ERR_SETTINGS_');
+    const mappedMsg = msg.startsWith('ERR_RELEASE_') ? msg.replace(/^ERR_RELEASE_/, 'ERR_SETTINGS_') : mappedCode;
+    return createSettingsError(mappedCode, mappedMsg, { cause: err });
+  }
   if (msg.startsWith('ERR_RELEASE_')) {
     const mapped = msg.replace(/^ERR_RELEASE_/, 'ERR_SETTINGS_');
     const codeEnd = mapped.indexOf(':');
@@ -257,33 +264,65 @@ function createLockDirWithOwner(lockPath) {
   return token;
 }
 
+function removeLockDirWithRetry(lockPath, maxAttempts = 5) {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      fs.rmSync(lockPath, { recursive: true, force: false });
+      return true;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return true;
+      const retryable =
+        err &&
+        typeof err.code === 'string' &&
+        (TRANSIENT_FS_ERROR_CODES.has(err.code) || err.code === 'ENOTEMPTY');
+      if (retryable && attempt + 1 < maxAttempts) {
+        syncSleepMs(15 * (attempt + 1));
+        continue;
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
 function releaseOwnedLockDir(lockPath, token) {
   const reclaimPath = `${lockPath}.reclaim`;
   const reclaimToken = acquireReclaimGuard(reclaimPath, 15000, { maxRetries: 12, retryDelayMs: 15 });
-  if (!reclaimToken) return;
+  if (!reclaimToken) return false;
   try {
     const st = lstatNoFollow(lockPath);
-    if (!st || st.isSymbolicLink() || !st.isDirectory()) return;
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) return true;
     const stored = readLockOwnerToken(lockPath);
-    if (stored !== token) return;
+    if (stored !== token) return true;
     const ownerPath = path.join(lockPath, LOCK_OWNER_FILE);
-    fs.unlinkSync(ownerPath);
-    fs.rmSync(lockPath, { recursive: true, force: false });
+    // Remove the directory recursively only after verifying ownership while holding the reclaim guard,
+    // retrying transient Windows EBUSY/EPERM without leaving an ownerless orphan lock directory behind.
+    if (removeLockDirWithRetry(lockPath)) {
+      return true;
+    }
+    try {
+      fs.unlinkSync(ownerPath);
+    } catch (_unlinkErr) {
+      // Owner file already absent or locked; fall through to final rm retry.
+    }
+    return removeLockDirWithRetry(lockPath, 3);
   } finally {
     releaseReclaimGuard(reclaimPath, reclaimToken);
   }
 }
 
-function tryReclaimStaleAndAcquire(lockPath, observedStat, effectiveStaleMs) {
+function tryReclaimStaleAndAcquire(lockPath, observedBigStat, effectiveStaleMs) {
   const reclaimPath = `${lockPath}.reclaim`;
   const reclaimToken = acquireReclaimGuard(reclaimPath, effectiveStaleMs);
   if (!reclaimToken) return null;
   try {
-    const rechecked = lstatNoFollow(lockPath);
+    const rechecked = lstatNoFollowBigInt(lockPath);
     if (rechecked) {
       if (rechecked.isSymbolicLink()) return null;
-      const stillStale = Date.now() - rechecked.mtimeMs > effectiveStaleMs;
-      if (!stillStale || rechecked.ino !== observedStat.ino) return null;
+      const stillStale = Date.now() - Number(rechecked.mtimeMs) > effectiveStaleMs;
+      if (!stillStale || rechecked.ino !== observedBigStat.ino || rechecked.dev !== observedBigStat.dev) {
+        return null;
+      }
       if (!removeLockEntryStrict(lockPath, rechecked)) return null;
     }
     const token = createLockDirWithOwner(lockPath);
@@ -305,10 +344,10 @@ function acquireExclusiveLock(lockPath, staleMs = 15000, { maxRetries = 4, retry
       if (sentinelStat && (sentinelStat.isSymbolicLink() || sentinelStat.isDirectory())) {
         return null;
       }
-      const lockStat = lstatNoFollow(lockPath);
+      const lockStat = lstatNoFollowBigInt(lockPath);
       if (lockStat) {
         if (lockStat.isSymbolicLink()) return null;
-        const isStale = Date.now() - lockStat.mtimeMs > effectiveStaleMs;
+        const isStale = Date.now() - Number(lockStat.mtimeMs) > effectiveStaleMs;
         if (!isStale) {
           if (attempt + 1 < attempts) {
             syncSleepMs(retryDelayMs * (attempt + 1));
@@ -348,11 +387,15 @@ function releaseExclusiveLock(lockPath, token) {
   const entry = activeLockReleases.get(token);
   if (!entry) return;
   if (lockPath && entry.lockPath !== lockPath) return;
-  activeLockReleases.delete(token);
+  let released = false;
   try {
-    entry.release();
+    released = Boolean(entry.release());
   } catch (_err) {
     // Best-effort lock release during finally teardown; never mask the primary operation result/error.
+    released = false;
+  }
+  if (released) {
+    activeLockReleases.delete(token);
   }
 }
 

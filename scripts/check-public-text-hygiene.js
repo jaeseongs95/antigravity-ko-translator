@@ -125,7 +125,7 @@ function collectProductionJsModuleStems(repoRoot = REPO_ROOT) {
 
 function buildInternalModuleRegex(repoRoot = REPO_ROOT) {
   const allStems = collectProductionJsModuleStems(repoRoot);
-  const dotJsAlternatives = allStems.map((s) => `${escapeRegexLiteral(s)}\\.js(?::\\d+(?:-\\d+)?)?`);
+  const dotJsAlternatives = allStems.map((s) => `${escapeRegexLiteral(s)}\\.(?:js|cjs)(?::\\d+(?:-\\d+)?)?`);
   const bareAlternatives = allStems
     .filter((s) => !GENERIC_BARE_STEMS.has(s))
     .map((s) => escapeRegexLiteral(s));
@@ -135,10 +135,10 @@ function buildInternalModuleRegex(repoRoot = REPO_ROOT) {
 
 const COMMON_HYGIENE_RULES = deepFreeze([
   { id: 'control-char', re: /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g },
-  { id: 'internal-audit-id', re: /\b(?:[IDTS]\s*-\s*\d{4}|i\d{4}|SEC\s*-\s*\d+|W\d+\s*-\s*\d+|Rev\d+\s*-\s*F\d+|TC-SEC-\d+|KO-BUG-\d+|KOTRANS-[A-Z]\d+)\b/gi },
-  { id: 'internal-wave-ref', re: /\bWave\s+\d+\b|\bRule\s+[67]\b|\bR\d+(?:\s*:\s*|\s+)(?:(?:audit|review|round|pass|passed|fail|failed|fix|fixed|remediation|gate|verify|verified|verification|check|finding|findings|defect|defects|wave|reopen|reopened|resolved|done)\b|(?:감사|검수|라운드|통과|실패|수정|조치))|\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]/gi },
+  { id: 'internal-audit-id', re: /\b(?:[IDTS]\s*-\s*\d{4}|VER\s*-\s*\d{4}|i\d{4}|SEC\s*-\s*\d+|W\d+\s*-\s*\d+|Rev\d+\s*-\s*F\d+|TC-SEC-\d+|KO-BUG-\d+|KOTRANS-[A-Z]\d+)\b/gi },
+  { id: 'internal-wave-ref', re: /\bWave\s+\d+\b|\bRule\s+[67]\b|\bR\d+(?:\s*:\s*|\s+|[-_])(?:(?:audit|review|round|pass|passed|fail|failed|fix|fixed|remediation|gate|verify|verified|verification|check|finding|findings|defect|defects|wave|reopen|reopened|resolved|done)\b|(?:감사|검수|라운드|통과|실패|수정|조치))|\[(?:CRITICAL|HIGH|MEDIUM|LOW)\]/gi },
   { id: 'scanner-suppression', re: new RegExp('\\b(?:' + 'NO' + 'SONAR|eslint-' + 'disable|@SuppressWarnings|S(?:1523|1529|1848|2871|3358|3776|4036|5852|6544|7773|8786|9383))\\b', 'gi') },
-  { id: 'local-or-internal-infra', re: /[a-zA-Z]:\\(?:gemini|Users)\\|\b(?:sonar|ledger-mcp|nexus)\.[a-z0-9-]+\.[a-z]{2,}\b/gi },
+  { id: 'local-or-internal-infra', re: /[a-zA-Z]:[\\/](?:gemini|Users|nexus|sonar)[\\/]|\b(?:sonar|ledger-mcp|nexus)\.(?:(?:[a-z0-9-]+\.)*[a-z]{2,}|local|internal)\b/gi },
   { id: 'exploit-or-bypass-syntax', re: /\b(?:ReDoS|XSS|SSRF|TOCTOU|PoC|vm\.Script|vm\.compileFunction)\b|raw\s+@\s*userinfo|non-canonical\s+slash|dangling\s+symlink|64:ff9b:1|169\.254\.169\.254|localhost\.localdomain|data-agy-orig-attr|cloud_api_key_|Blocking\s+Remediation|Security\s*\(D\s*[→>-]/gi },
 ]);
 
@@ -148,6 +148,10 @@ let cachedDocDisclosureRules = null;
 function getDocDisclosureRules() {
   if (!cachedDocDisclosureRules) {
     cachedDocDisclosureRules = deepFreeze([
+      {
+        id: 'internal-file-line',
+        re: /\b[A-Za-z0-9_.-]+\.(?:js|cjs):\d+(?:-\d+)?\b/g,
+      },
       {
         id: 'internal-security-symbol',
         re: /\b(?:existsSync|lstatSync|lstatNoFollow|assertNoSymlinkAncestors|assertSafeLocalPath|unlinkSync|readFileSync|writeFileAtomicSync|readJsonFileSafe|unregisterAddonManifest|resolveConfinedScript|writeOrCheckArtifact|validateV3SettingsWritePayload|prepareStrictV3SettingsWrite|validateStrictHostSettingsSnapshot|sanitizeStoredSettings|sanitizeStoredCustomProviders|validateCustomProviderSpec|sanitizeBodyTemplate|sanitizeHeaders|hasDangerousJsonKey|hasDangerousProtoKey|hasForbiddenSecretUrlParam|isForbiddenSecretHeaderName|findForbiddenSecretHeaderKey|REDACT_SECRET_RE|REDACT_SECRET_QUERY_RE|SECRET_QUERY_RE|redactQuotedSecretFields|redactUnquotedSecretsLinear|redactSecretUrlParamsLinear|bumpEpoch|abortActiveInflightEntries|reportTranslationError|syncDesiredProviderFromExternal|openExternal|fallbackFetch|createV3StorageSettingsBridge|nativeSettingsBridge|applyHostSettingsSnapshot|mapSettingsFsError|createFrozenMembershipSet|scanForbiddenModuleImports|resolveGitExecutableFromPath|releaseOwnedLockDir|acquireExclusiveLock|ENDPOINT_FIXED_MESSAGE_CODES|owner\.token)\b/g,
@@ -383,9 +387,9 @@ function parseCliArgs(argv) {
     const flagMatch = /'(--?[A-Za-z0-9_-]+)'/.exec(msg);
     const flag = flagMatch ? flagMatch[1] : 'unknown';
     if (err && err.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
-      throw new Error(`ERR_UNKNOWN_CLI_ARG:${flag}`);
+      throw new Error(`ERR_UNKNOWN_CLI_ARG:${flag}`, { cause: err });
     }
-    throw new Error(`ERR_INVALID_CLI_ARG:${flag}`);
+    throw new Error(`ERR_INVALID_CLI_ARG:${flag}`, { cause: err });
   }
   if (parsed.positionals.length > 0) {
     throw new Error(`ERR_UNKNOWN_CLI_ARG:${parsed.positionals[0]}`);

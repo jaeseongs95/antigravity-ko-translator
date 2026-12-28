@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: jaeseongs95/extenra
-          ref: aa95decfa442183c738732fa7831775703945b02 # v6.1.0
+          ref: 3449efd94fbc5254d774ec5e8c118b2b2bc58f83 # v6.1.0
           path: extenra
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -46,7 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${NEXUS_MIRROR_URL:-}" ] || [ -z "${NEXUS_NPM_TOKEN:-}" ]; then
-            echo "Nexus npm mirror secrets not configured; using default npm registry."
+            echo "Private npm mirror secrets not configured; using default npm registry (private devDependencies require mirror credentials)."
             exit 0
           fi
           validated="$(node -e '

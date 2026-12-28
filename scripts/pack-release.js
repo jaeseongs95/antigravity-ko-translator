@@ -3,13 +3,13 @@
 
 /**
  * Deterministic Release Packager for `antigravity-ko-translator`
- * (Extenra v6.0.0+ `AddonManifest.v4` Modular Bundle + Trusted Auto-Update).
+ * (Extenra v6.1.0+ `AddonManifest.v4` Modular Bundle + Trusted Auto-Update).
  *
  * Produces all GitHub Release assets ready for Extenra strict trusted-asset verification:
  *   1. `antigravity-ko-translator-v<version>.tar.gz` — deterministic POSIX USTAR archive
  *      (zero external tar binary) containing `addon-manifest.v4.json`, `package.json`,
  *      `plugin.json`, `host/`, `scripts/`, `skills/`, `src/` (native modular CJS bundle,
- *      zero `dist/renderer.js`), and `README.md`.
+ *      zero `dist/renderer.js`), `vendor/`, and `README.md`.
  *   2. Optional SRI-pinned Userscript assets (`ko-thought-translator.user.js` + `.meta.js`)
  *      when built via `scripts/build-userscript.js` (default enabled unless `--skip-userscript`).
  *   3. `SHA256SUMS.txt` — canonical lowercase SHA-256 manifest matching every generated release asset.
@@ -54,7 +54,7 @@ const STATIC_ROOT_FILES = Object.freeze([
   'package.json',
   'plugin.json',
 ]);
-const STATIC_DIRS = Object.freeze(['host', 'scripts', 'skills', 'src']);
+const STATIC_DIRS = Object.freeze(['host', 'scripts', 'skills', 'src', 'vendor']);
 
 /**
  * Computes a lowercase hexadecimal SHA-256 digest using Node 24's one-shot `crypto.hash`.
@@ -100,14 +100,18 @@ function writeUstarHeader({ name, size = 0, typeflag = '0', mode = '0000644' }) 
   let tarName = name;
   let tarPrefix = '';
   if (Buffer.byteLength(tarName, 'utf8') > 100) {
-    const slash = tarName.lastIndexOf('/');
-    if (
-      slash > 0 &&
-      Buffer.byteLength(tarName.slice(0, slash), 'utf8') <= 155 &&
-      Buffer.byteLength(tarName.slice(slash + 1), 'utf8') <= 100
-    ) {
-      tarPrefix = tarName.slice(0, slash);
-      tarName = tarName.slice(slash + 1);
+    let splitIdx = -1;
+    for (let idx = tarName.indexOf('/'); idx !== -1; idx = tarName.indexOf('/', idx + 1)) {
+      if (idx === 0 || idx === tarName.length - 1) continue;
+      const candPrefix = tarName.slice(0, idx);
+      const candName = tarName.slice(idx + 1);
+      if (Buffer.byteLength(candPrefix, 'utf8') <= 155 && Buffer.byteLength(candName, 'utf8') <= 100) {
+        splitIdx = idx;
+      }
+    }
+    if (splitIdx > 0) {
+      tarPrefix = tarName.slice(0, splitIdx);
+      tarName = tarName.slice(splitIdx + 1);
     } else {
       throw new Error(`ERR_TAR_PATH_TOO_LONG:${name}`);
     }

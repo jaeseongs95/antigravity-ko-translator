@@ -91,7 +91,8 @@ function buildStatusReport(pathOverrides = null, profile = ANTIGRAVITY_HOST_PROF
   try {
     manifest = readRegisteredManifest(p.MANIFEST_PATH);
   } catch (err) {
-    manifestReadError = err && err.message ? err.message : 'ERR_MANIFEST_UNREADABLE';
+    manifestReadError =
+      (err && typeof err.code === 'string' && err.code) || (err && err.message ? err.message : 'ERR_MANIFEST_CORRUPT');
   }
   const { addonHostInstalled, addonHostVersion, addonHostCompatible } = evaluateHostCompatibility(
     p.LOADER_SCRIPT_PATH,
@@ -177,6 +178,40 @@ function runInstallCommand(p, activeProfile) {
 
 const CLI_USAGE =
   'Usage: node ./scripts/ensure_ko_thought_patch.js [--status|--install|--uninstall|--rollback|--help]\n';
+const ALLOWED_CLI_COMMANDS = new Set([
+  '--help',
+  '-h',
+  '--status',
+  '--install',
+  '--register',
+  '--uninstall',
+  '--unregister',
+  '--rollback',
+]);
+
+function resolveSingleCliCommand(argv) {
+  const args = Array.isArray(argv) ? argv : [];
+  if (args.length === 0) return '--status';
+  for (const arg of args) {
+    if (!ALLOWED_CLI_COMMANDS.has(arg)) {
+      throw new Error(`Unsupported CLI arguments: ${args.join(' ')}`);
+    }
+  }
+  const normalized = Array.from(
+    new Set(
+      args.map((arg) => {
+        if (arg === '-h') return '--help';
+        if (arg === '--register') return '--install';
+        if (arg === '--unregister') return '--uninstall';
+        return arg;
+      })
+    )
+  );
+  if (normalized.length > 1) {
+    throw new Error(`Conflicting CLI arguments: ${args.join(' ')}`);
+  }
+  return normalized[0];
+}
 
 /**
  * Executes an explicit plugin lifecycle CLI command (`--status`, `--install`, `--uninstall`, `--rollback`, `--help`, `-h`)
@@ -195,24 +230,25 @@ async function runCli(
   options = {}
 ) {
   assertSupportedNodeVersion(options ? options.nodeVersion : undefined);
-  if (argv.includes('--help') || argv.includes('-h')) {
+  const cmd = resolveSingleCliCommand(argv);
+  if (cmd === '--help') {
     process.stdout.write(CLI_USAGE);
     return { status: CLI_STATUS.HELP, usage: CLI_USAGE };
   }
   const activeProfile = profile || ANTIGRAVITY_HOST_PROFILE;
   const p = { ...resolveHostPaths(process.env, activeProfile), ...(pathOverrides || {}) };
 
-  if (argv.includes('--status') || argv.length === 0) {
+  if (cmd === '--status') {
     const report = buildStatusReport(p, activeProfile);
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     return report;
   }
 
-  if (argv.includes('--install') || argv.includes('--register')) {
+  if (cmd === '--install') {
     return runInstallCommand(p, activeProfile);
   }
 
-  if (argv.includes('--uninstall') || argv.includes('--unregister')) {
+  if (cmd === '--uninstall') {
     const manifestRemoved = unregisterAddonManifest(p, activeProfile);
     const settingsRemoved = removeTranslatorSettings(p);
     const out = { status: CLI_STATUS.UNINSTALLED, manifestRemoved, settingsRemoved };
@@ -220,7 +256,7 @@ async function runCli(
     return out;
   }
 
-  if (argv.includes('--rollback')) {
+  if (cmd === '--rollback') {
     const manifestRemoved = unregisterAddonManifest(p, activeProfile);
     const settingsRemoved = removeTranslatorSettings(p);
     const out = {
