@@ -3,15 +3,17 @@
 
 /**
  * Zero-Dependency Modular CJS Renderer Bundle Verifier & Integrity Syncer
- * (`AddonManifest.v4` — Extenra v6.0.0+).
+ * (`AddonManifest.v4` — Extenra v6.1.0+).
  *
  * Replaces monolithic `esbuild` bundling (`dist/renderer.js`) with native multi-file
  * `src/` modular CJS bundle verification:
  * - Walks `entry.rendererBundle.rootDir` (`src`) with no-follow symlink/junction/hardlink/
- *   case-collision/NFC/Windows-reserved guards and Extenra v6.0.0 size/count bounds.
- * - Compiles every `.js`/`.cjs` module via `vm.compileFunction(['module','exports','require'])`,
- *   validates every `.json` module via `JSON.parse`, blocks raw `U+2028`/`U+2029`/`</script`/`<!--`/`-->`,
- *   and enforces relative-only `require(...)` (zero external runtime dependencies).
+ *   case-collision/NFC/Windows-reserved guards and Extenra v6.1.0 size/count bounds.
+ * - Parses every `.js`/`.cjs` module in-process with the vendored Acorn ESTree AST parser
+ *   (zero subprocess spawns, zero dynamic code execution, zero TOCTOU), validates every `.json`
+ *   module via `JSON.parse`, blocks raw `U+2028`/`U+2029`/`</script`/`<!--`/`-->`, and walks
+ *   the ESTree AST to enforce static root-confined relative `require(...)` only while blocking
+ *   dynamic `import(...)` and Node host-loader escapes (zero external runtime dependencies).
  * - Computes the exact Extenra `extenra-renderer-bundle-v1` domain-separated Merkle SHA-256
  *   and syncs (or `--check` verifies) `addon-manifest.v4.json` `integrity.rendererBundleSha256`.
  * - Fails closed if legacy monolithic `dist/renderer.js` lingers on disk.
@@ -23,12 +25,16 @@ if (require.main === module) assertCliMainNodeVersion('[build]');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const vm = require('node:vm');
+const acorn = require('../vendor/acorn.cjs');
 const { RENDERER_BUNDLE_FORMAT } = require('../host/enums');
+const { createFrozenMembershipSet } = require('../src/core/enums');
 const { hasDangerousProtoKey } = require('../src/core/secret-redactor');
 const {
   WINDOWS_RESERVED_NAME_RE,
+  hasControlChar,
+  isEscapingRelativePath,
   lstatNoFollow,
+  realpathNative,
   isStrictlyInsideDir,
   assertSafeLocalPath,
   assertNoSymlinkAncestors,
@@ -45,12 +51,36 @@ const MAX_BUNDLE_FILES = 256;
 const MAX_BUNDLE_DIRS = 256;
 const MAX_SINGLE_FILE_BYTES = 512 * 1024;
 const MAX_BUNDLE_TOTAL_BYTES = 8 * 1024 * 1024;
-const SKIP_DIR_NAMES = Object.freeze(new Set(['node_modules', '.git']));
-const ALLOWED_EXTS = Object.freeze(new Set(['.js', '.cjs', '.json']));
+const SKIP_DIR_NAMES = createFrozenMembershipSet(['node_modules', '.git']);
+const ALLOWED_EXTS = createFrozenMembershipSet(['.js', '.cjs', '.json']);
 const TEST_FILE_RE = /\.(?:test|spec)\.(?:js|cjs)$/i;
 const FORBIDDEN_EMIT_SEQ_RE = /[\u2028\u2029]|<\/script|<!--|-->/i;
-const REQUIRE_CALL_RE = /\brequire\s*\(\s*(['"])([^'"\r\n]+)\1\s*\)/g;
-const WRAPPER_PARAMS = Object.freeze(['module', 'exports', 'require']);
+
+function createBundleError(code, detail, options) {
+  const message = detail !== undefined && detail !== '' ? `${code}:${detail}` : code;
+  const err = options ? new Error(message, options) : new Error(message);
+  err.code = code;
+  return err;
+}
+
+const FORBIDDEN_LOADER_IDENTS = createFrozenMembershipSet([
+  'createRequire',
+  'getBuiltinModule',
+  '_load',
+  '_linkedBinding',
+  'dlopen',
+]);
+const FORBIDDEN_MEMBER_PROPS = createFrozenMembershipSet([
+  'require',
+  'createRequire',
+  'getBuiltinModule',
+  '_load',
+  'binding',
+  '_linkedBinding',
+  'dlopen',
+  'mainModule',
+]);
+const SENSITIVE_HOST_OBJECTS = createFrozenMembershipSet(['process', 'module']);
 const DEFAULT_BUNDLE_SPEC = Object.freeze({
   rootDir: 'src',
   entryFile: 'index.js',
@@ -73,24 +103,25 @@ function trimTrailingSlashes(value) {
 
 function normalizePosixRel(raw) {
   if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim().replaceAll('\\', '/');
-  if (!trimmed || trimmed.startsWith('/') || /^[A-Za-z]:/.test(trimmed) || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+  if (!raw || raw !== raw.trim() || hasControlChar(raw)) return null;
+  const normalizedInput = raw.replaceAll('\\', '/');
+  if (normalizedInput.startsWith('/') || /^[A-Za-z]:/.test(normalizedInput)) {
     return null;
   }
-  const clean = trimTrailingSlashes(path.posix.normalize(trimmed));
-  if (!clean || clean === '.' || clean === '..' || clean.startsWith('../') || clean.includes('/../')) {
+  const clean = trimTrailingSlashes(path.posix.normalize(normalizedInput));
+  if (!clean || clean === '.' || isEscapingRelativePath(clean, '/') || clean.includes('/../')) {
     return null;
   }
   const segs = clean.split('/');
   for (const seg of segs) {
     if (!seg || seg === '.' || seg === '..' || seg !== seg.normalize('NFC')) return null;
-    if (/[. ]$/.test(seg) || seg.includes(':') || WINDOWS_RESERVED_NAME_RE.test(seg)) return null;
+    if (seg.startsWith(' ') || /[. ]$/.test(seg) || seg.includes(':') || WINDOWS_RESERVED_NAME_RE.test(seg)) return null;
   }
   return clean;
 }
 
 /**
- * Computes the exact Extenra v6.0.0 `extenra-renderer-bundle-v1` domain-separated Merkle SHA-256.
+ * Computes the exact Extenra v6.1.0 `extenra-renderer-bundle-v1` domain-separated Merkle SHA-256.
  *
  * @param {Map<string, { buf: Buffer, sha256: string }>} files
  * @param {string} format
@@ -113,63 +144,262 @@ function computeModularBundleSha256(files, format, entryKey) {
 }
 
 function validateModuleSegment(name, fullPath) {
-  if (!name || name !== name.normalize('NFC') || /[. ]$/.test(name) || name.includes(':') || WINDOWS_RESERVED_NAME_RE.test(name)) {
-    throw new Error(`ERR_BUNDLE_UNSAFE_PATH:${fullPath}`);
+  if (
+    !name ||
+    name !== name.normalize('NFC') ||
+    name.startsWith(' ') ||
+    /[. ]$/.test(name) ||
+    name.includes(':') ||
+    hasControlChar(name) ||
+    WINDOWS_RESERVED_NAME_RE.test(name)
+  ) {
+    throw createBundleError('ERR_BUNDLE_UNSAFE_PATH', fullPath);
+  }
+}
+
+function evalStaticStringExpr(node, depth = 0) {
+  if (!node || depth > 16) return null;
+  if (node.type === 'Literal' && typeof node.value === 'string') {
+    return node.value;
+  }
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0 && node.quasis.length === 1) {
+    return node.quasis[0].value.cooked;
+  }
+  if (node.type === 'BinaryExpression' && node.operator === '+') {
+    const left = evalStaticStringExpr(node.left, depth + 1);
+    const right = evalStaticStringExpr(node.right, depth + 1);
+    if (left !== null && right !== null) return left + right;
+  }
+  return null;
+}
+
+function isSensitiveHostObjectNode(node) {
+  if (!node) return false;
+  if (node.type === 'Identifier') {
+    return SENSITIVE_HOST_OBJECTS.has(node.name);
+  }
+  if (node.type === 'MemberExpression') {
+    if (!node.computed && node.property && node.property.type === 'Identifier') {
+      if (SENSITIVE_HOST_OBJECTS.has(node.property.name) || node.property.name === 'constructor') {
+        return true;
+      }
+    } else if (node.computed) {
+      const key = evalStaticStringExpr(node.property);
+      if (key && (SENSITIVE_HOST_OBJECTS.has(key) || key === 'constructor')) {
+        return true;
+      }
+    }
+    return isSensitiveHostObjectNode(node.object);
+  }
+  if (node.type === 'ChainExpression') {
+    return isSensitiveHostObjectNode(node.expression);
+  }
+  return false;
+}
+
+function assertConfinedRelativeRequireSpec(relPosix, spec) {
+  if (typeof spec !== 'string' || (!spec.startsWith('./') && !spec.startsWith('../'))) {
+    throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:${String(spec)}`);
+  }
+  if (spec.includes('\\') || hasControlChar(spec)) {
+    throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:${spec}`);
+  }
+  const baseSegs = relPosix.split('/').slice(0, -1);
+  for (const seg of spec.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      if (baseSegs.length === 0) {
+        throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:escapes-root:${spec}`);
+      }
+      baseSegs.pop();
+    } else {
+      baseSegs.push(seg);
+    }
+  }
+}
+
+function checkAstNode(node, parent, grandParent, text, relPosix) {
+  switch (node.type) {
+    case 'ImportExpression':
+      throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:dynamic-import`);
+    case 'MetaProperty':
+      if (node.meta && node.meta.name === 'import') {
+        throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:import-meta`);
+      }
+      return;
+    case 'NewExpression':
+      if (node.callee && node.callee.type === 'Identifier' && node.callee.name === 'Function') {
+        throw createBundleError('ERR_BUNDLE_UNSAFE_CONSTRUCT', `${relPosix}:new-Function`);
+      }
+      return;
+    case 'CallExpression':
+      if (node.callee && node.callee.type === 'Identifier') {
+        if (node.callee.name === 'eval' || node.callee.name === 'Function') {
+          throw createBundleError('ERR_BUNDLE_UNSAFE_CONSTRUCT', `${relPosix}:${node.callee.name}`);
+        }
+        if (node.callee.name === 'require') {
+          if (node.optional) {
+            throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:optional-require`);
+          }
+          if (text.slice(node.callee.start, node.callee.end) !== 'require') {
+            throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:escaped-require`);
+          }
+          if (
+            node.arguments.length !== 1 ||
+            node.arguments[0].type !== 'Literal' ||
+            typeof node.arguments[0].value !== 'string'
+          ) {
+            throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:dynamic-require`);
+          }
+          assertConfinedRelativeRequireSpec(relPosix, node.arguments[0].value);
+        }
+      }
+      return;
+    case 'MemberExpression': {
+      const sensitiveObj = isSensitiveHostObjectNode(node.object);
+      if (!node.computed && node.property && node.property.type === 'Identifier') {
+        const propName = node.property.name;
+        if (FORBIDDEN_MEMBER_PROPS.has(propName)) {
+          throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:member-${propName}`);
+        }
+        if (propName === 'constructor' && sensitiveObj) {
+          throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:member-constructor`);
+        }
+      } else if (node.computed) {
+        const staticKey = evalStaticStringExpr(node.property);
+        if (staticKey !== null) {
+          if (FORBIDDEN_MEMBER_PROPS.has(staticKey)) {
+            throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:bracket-${staticKey}`);
+          }
+          if (staticKey === 'constructor' && sensitiveObj) {
+            throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:bracket-constructor`);
+          }
+        } else if (sensitiveObj) {
+          throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:dynamic-host-member`);
+        }
+      }
+      return;
+    }
+    case 'ObjectPattern':
+      for (const prop of node.properties) {
+        if (!prop || prop.type !== 'Property') continue;
+        let keyName = null;
+        if (!prop.computed && prop.key && prop.key.type === 'Identifier') {
+          keyName = prop.key.name;
+        } else {
+          keyName = evalStaticStringExpr(prop.key);
+        }
+        if (keyName && (FORBIDDEN_MEMBER_PROPS.has(keyName) || keyName === 'process')) {
+          throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:destructure-${keyName}`);
+        }
+      }
+      return;
+    case 'Identifier': {
+      const name = node.name;
+      if (FORBIDDEN_LOADER_IDENTS.has(name)) {
+        throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:${name}`);
+      }
+      if (name === 'require') {
+        const isDirectCallCallee =
+          parent && parent.type === 'CallExpression' && parent.callee === node && !parent.optional;
+        const isStaticObjectPropKey =
+          parent &&
+          parent.type === 'Property' &&
+          parent.key === node &&
+          !parent.computed &&
+          !parent.shorthand &&
+          (!grandParent || grandParent.type !== 'ObjectPattern');
+        const isClassMethodKey =
+          parent && parent.type === 'MethodDefinition' && parent.key === node && !parent.computed;
+        const isFunctionDeclId = parent && parent.type === 'FunctionDeclaration' && parent.id === node;
+        if (!isDirectCallCallee && !isStaticObjectPropKey && !isClassMethodKey && !isFunctionDeclId) {
+          throw createBundleError('ERR_FORBIDDEN_EXTERNAL_REQUIRE', `${relPosix}:require-escape`);
+        }
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+function parseAndScanJsModuleAst(text, relPosix) {
+  let ast;
+  try {
+    ast = acorn.parse(text, {
+      ecmaVersion: 'latest',
+      sourceType: 'script',
+      allowReturnOutsideFunction: true,
+    });
+  } catch (err) {
+    throw createBundleError('ERR_BUNDLE_SYNTAX_INVALID', relPosix, { cause: err });
+  }
+
+  const stack = [{ node: ast, parent: null, grandParent: null }];
+  while (stack.length > 0) {
+    const frame = stack.pop();
+    const { node, parent, grandParent } = frame;
+    if (!node || typeof node !== 'object' || typeof node.type !== 'string') continue;
+    checkAstNode(node, parent, grandParent, text, relPosix);
+    for (const key of Object.keys(node)) {
+      if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'raw') continue;
+      const child = node[key];
+      if (!child || typeof child !== 'object') continue;
+      if (Array.isArray(child)) {
+        for (let i = child.length - 1; i >= 0; i -= 1) {
+          const elem = child[i];
+          if (elem && typeof elem === 'object' && typeof elem.type === 'string') {
+            stack.push({ node: elem, parent: node, grandParent: parent });
+          }
+        }
+      } else if (typeof child.type === 'string') {
+        stack.push({ node: child, parent: node, grandParent: parent });
+      }
+    }
   }
 }
 
 function validateModuleContent(relPosix, buf) {
   const text = buf.toString('utf8');
   if (text.includes('\r\n')) {
-    throw new Error(`ERR_BUNDLE_CRLF_FORBIDDEN:${relPosix}`);
+    throw createBundleError('ERR_BUNDLE_CRLF_FORBIDDEN', relPosix);
   }
   if (relPosix.endsWith('.json')) {
     let parsed;
     try {
       parsed = JSON.parse(text);
-    } catch (_err) {
-      throw new Error(`ERR_BUNDLE_SYNTAX_INVALID:${relPosix}`);
+    } catch (err) {
+      throw createBundleError('ERR_BUNDLE_SYNTAX_INVALID', relPosix, { cause: err });
     }
     if (hasDangerousProtoKey(parsed)) {
-      throw new Error(`ERR_BUNDLE_SYNTAX_INVALID:${relPosix}`);
+      throw createBundleError('ERR_BUNDLE_SYNTAX_INVALID', relPosix);
     }
     return;
   }
   if (FORBIDDEN_EMIT_SEQ_RE.test(text)) {
-    throw new Error(`ERR_BUNDLE_SYNTAX_INVALID:${relPosix}`);
+    throw createBundleError('ERR_BUNDLE_SYNTAX_INVALID', relPosix);
   }
-  try {
-    vm.compileFunction(text, WRAPPER_PARAMS, { filename: relPosix });
-  } catch (_err) {
-    throw new Error(`ERR_BUNDLE_SYNTAX_INVALID:${relPosix}`);
-  }
-  const matcher = new RegExp(REQUIRE_CALL_RE.source, REQUIRE_CALL_RE.flags);
-  for (const match of text.matchAll(matcher)) {
-    const spec = match[2];
-    if (!spec.startsWith('./') && !spec.startsWith('../')) {
-      throw new Error(`ERR_FORBIDDEN_EXTERNAL_REQUIRE:${relPosix}:${spec}`);
-    }
-  }
+  parseAndScanJsModuleAst(text, relPosix);
 }
 
 function ingestBundleFile(full, name, relPosix, st, state) {
   if (!st.isFile() || (typeof st.nlink === 'number' && st.nlink > 1)) {
-    throw new Error(`ERR_BUNDLE_UNSAFE_PATH:${full}`);
+    throw createBundleError('ERR_BUNDLE_UNSAFE_PATH', full);
   }
   const ext = path.extname(name).toLowerCase();
   if (!ALLOWED_EXTS.has(ext) || TEST_FILE_RE.test(name)) return;
 
   state.fileCount += 1;
   if (state.fileCount > MAX_BUNDLE_FILES) {
-    throw new Error('ERR_BUNDLE_FILE_LIMIT_EXCEEDED');
+    throw createBundleError('ERR_BUNDLE_FILE_LIMIT_EXCEEDED');
   }
   if (st.size > MAX_SINGLE_FILE_BYTES || state.totalBytes + st.size > MAX_BUNDLE_TOTAL_BYTES) {
-    throw new Error(`ERR_BUNDLE_SIZE_LIMIT_EXCEEDED:${relPosix}`);
+    throw createBundleError('ERR_BUNDLE_SIZE_LIMIT_EXCEEDED', relPosix);
   }
   const buf = readRegularFileNoSymlink(full, { label: relPosix, rejectHardlinks: true });
   state.totalBytes += buf.length;
   if (buf.length > MAX_SINGLE_FILE_BYTES || state.totalBytes > MAX_BUNDLE_TOTAL_BYTES) {
-    throw new Error(`ERR_BUNDLE_SIZE_LIMIT_EXCEEDED:${relPosix}`);
+    throw createBundleError('ERR_BUNDLE_SIZE_LIMIT_EXCEEDED', relPosix);
   }
   validateModuleContent(relPosix, buf);
   state.files.set(relPosix, {
@@ -181,7 +411,7 @@ function ingestBundleFile(full, name, relPosix, st, state) {
 function walkBundleDir(bundleRealRoot, curDir, state) {
   state.dirCount += 1;
   if (state.dirCount > MAX_BUNDLE_DIRS) {
-    throw new Error('ERR_BUNDLE_DIR_LIMIT_EXCEEDED');
+    throw createBundleError('ERR_BUNDLE_DIR_LIMIT_EXCEEDED');
   }
   const names = fs.readdirSync(curDir).toSorted(compareLex);
   for (const name of names) {
@@ -191,12 +421,12 @@ function walkBundleDir(bundleRealRoot, curDir, state) {
     const st = lstatNoFollow(full);
     if (!st) continue;
     if (st.isSymbolicLink()) {
-      throw new Error(`ERR_BUNDLE_SYMLINK_ESCAPE:${full}`);
+      throw createBundleError('ERR_BUNDLE_SYMLINK_ESCAPE', full);
     }
     const relPosix = path.relative(bundleRealRoot, full).replaceAll('\\', '/');
     const relLower = relPosix.toLowerCase();
     if (state.seenLower.has(relLower)) {
-      throw new Error(`ERR_RENDERER_BUNDLE_CASE_COLLISION:${relPosix}`);
+      throw createBundleError('ERR_RENDERER_BUNDLE_CASE_COLLISION', relPosix);
     }
     state.seenLower.add(relLower);
 
@@ -221,21 +451,21 @@ function snapshotModularBundle(repoRoot = REPO_ROOT, bundleSpec = DEFAULT_BUNDLE
   const entryPosix = normalizePosixRel(bundleSpec && bundleSpec.entryFile);
   const format = bundleSpec && bundleSpec.format;
   if (!rootPosix || !entryPosix || format !== RENDERER_BUNDLE_FORMAT.CJS) {
-    throw new Error('ERR_BUNDLE_UNSAFE_PATH');
+    throw createBundleError('ERR_BUNDLE_UNSAFE_PATH');
   }
   const bundleDir = assertSafeLocalPath(path.join(safeRoot, rootPosix), { label: 'bundleRootDir' });
   if (!isStrictlyInsideDir(safeRoot, bundleDir)) {
-    throw new Error(`ERR_BUNDLE_SYMLINK_ESCAPE:${bundleDir}`);
+    throw createBundleError('ERR_BUNDLE_SYMLINK_ESCAPE', bundleDir);
   }
   assertNoSymlinkAncestors(bundleDir);
   const dirStat = lstatNoFollow(bundleDir);
   if (!dirStat || !dirStat.isDirectory() || dirStat.isSymbolicLink()) {
-    throw new Error(`ERR_BUNDLE_ROOT_NOT_FOUND:${rootPosix}`);
+    throw createBundleError('ERR_BUNDLE_ROOT_NOT_FOUND', rootPosix);
   }
-  const realRoot = fs.realpathSync(bundleDir);
-  const realRepo = fs.realpathSync(safeRoot);
+  const realRoot = realpathNative(bundleDir);
+  const realRepo = realpathNative(safeRoot);
   if (!isStrictlyInsideDir(realRepo, realRoot)) {
-    throw new Error(`ERR_BUNDLE_SYMLINK_ESCAPE:${bundleDir}`);
+    throw createBundleError('ERR_BUNDLE_SYMLINK_ESCAPE', bundleDir);
   }
 
   const state = {
@@ -248,7 +478,7 @@ function snapshotModularBundle(repoRoot = REPO_ROOT, bundleSpec = DEFAULT_BUNDLE
   walkBundleDir(realRoot, realRoot, state);
 
   if (!state.files.has(entryPosix)) {
-    throw new Error(`ERR_BUNDLE_MODULE_NOT_FOUND:${entryPosix}`);
+    throw createBundleError('ERR_BUNDLE_MODULE_NOT_FOUND', entryPosix);
   }
   const bundleSha256 = computeModularBundleSha256(state.files, format, entryPosix);
   return {
@@ -417,7 +647,7 @@ if (require.main === module) {
   }
 }
 
-module.exports = {
+module.exports = Object.freeze({
   MANIFEST_REL_PATH,
   LEGACY_BUNDLE_REL_PATH,
   MAX_BUNDLE_FILES,
@@ -428,4 +658,4 @@ module.exports = {
   snapshotModularBundle,
   emitModularBundleForBrowser,
   buildBundle,
-};
+});

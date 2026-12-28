@@ -413,9 +413,9 @@ function matchCPattern(t, norm, lower) {
   }
   s = matchBulletTail(norm, lower, 'compacting');
   if (s) return `컨텍스트 압축 중 \u00b7 ${formatDurationKo(s)}`;
-  let m = /^Checkpoint\s+#(\d+)\s*\(Steps\s+(\d+)\s*([–\u2013-])\s*(\d+)\)\s*\(Intent Only\)$/i.exec(t);
+  let m = /^Checkpoint\s+#(\d+)\s*\(Steps\s+(\d+)\s*([\u2013-])\s*(\d+)\)\s*\(Intent Only\)$/i.exec(t);
   if (m) return `체크포인트 #${m[1]} (단계 ${m[2]}${m[3]}${m[4]}) (의도만 요약)`;
-  m = /^Checkpoint\s+#(\d+)\s*\(Steps\s+(\d+)\s*([–\u2013-])\s*(\d+)\)$/i.exec(t);
+  m = /^Checkpoint\s+#(\d+)\s*\(Steps\s+(\d+)\s*([\u2013-])\s*(\d+)\)$/i.exec(t);
   if (m) return `체크포인트 #${m[1]} (단계 ${m[2]}${m[3]}${m[4]})`;
   m = /^Checkpoint\s+#(\d+)\s*\(Intent Only\)$/i.exec(t);
   if (m) return `체크포인트 #${m[1]} (의도만 요약)`;
@@ -439,7 +439,7 @@ function matchTPattern(t, norm, lower, translateStaticUiSync) {
   if (m) return `생각하는 중 (${m[1]}초)…`;
   m = /^Turn\s+(\d+)\s+of\s+(\d+)$/i.exec(t);
   if (m) return `전체 ${m[2]}개 중 ${m[1]}번째 턴`;
-  m = /^Turns\s+(\d+)\s*([–\u2013-])\s*(\d+)$/i.exec(t);
+  m = /^Turns\s+(\d+)\s*([\u2013-])\s*(\d+)$/i.exec(t);
   if (m) return `${m[1]}${m[2]}${m[3]}번째 턴`;
   m = /^Turn\s+(\d+)$/i.exec(t);
   if (m) return `${m[1]}번째 턴`;
@@ -559,7 +559,7 @@ function matchUPattern(t, norm, lower, translateStaticUiSync) {
   if (lower === 'updated just now') return '방금 업데이트됨';
   let m = UPDATED_AGO_RE.exec(t);
   if (m) return `${m[1]}${mapTimeUnitKo(m[2])} 전 업데이트됨`;
-  m = /^Using browser\s*(?:·|\u00b7|\u2022)\s*Thinking\s*\((\d+)s\)\s*(?:…|\.\.\.)?$/i.exec(t);
+  m = /^Using browser\s*[\u00b7\u2022]\s*Thinking\s*\((\d+)s\)\s*(?:…|\.\.\.)?$/i.exec(t);
   if (m) return `브라우저 사용 중 \u00b7 생각하는 중 (${m[1]}초)…`;
   const s = matchBulletTail(norm, lower, 'using browser');
   if (s) return `브라우저 사용 중 \u00b7 ${translateStaticUiSync(s) || s}`;
@@ -721,6 +721,9 @@ function matchSuffixOrCompositePattern(t, norm, lower, translateStaticUiSync) {
   return translateToolClause(t);
 }
 
+const MAX_PATTERN_RECURSION_DEPTH = 4;
+const MAX_PATTERN_INPUT_LENGTH = 2048;
+
 /**
  * Creates a dynamic workbench UI pattern matcher delegating sub-clause lookups to `translateStaticUiSync`.
  *
@@ -728,7 +731,28 @@ function matchSuffixOrCompositePattern(t, norm, lower, translateStaticUiSync) {
  * @returns {(text: string) => string | null}
  */
 function createWorkbenchPatternMatcher(translateStaticUiSync) {
+  let recursionDepth = 0;
+
+  function safeTranslateSubClause(subText) {
+    if (
+      typeof translateStaticUiSync !== 'function' ||
+      typeof subText !== 'string' ||
+      subText.length === 0 ||
+      subText.length > MAX_PATTERN_INPUT_LENGTH ||
+      recursionDepth >= MAX_PATTERN_RECURSION_DEPTH
+    ) {
+      return null;
+    }
+    return translateStaticUiSync(subText);
+  }
+
   return function matchStaticUiPatternUncached(t) {
+    if (typeof t !== 'string' || t.length === 0 || t.length > MAX_PATTERN_INPUT_LENGTH) {
+      return null;
+    }
+    if (recursionDepth >= MAX_PATTERN_RECURSION_DEPTH) {
+      return null;
+    }
     // Fast-reject pure Korean/numeric/symbol strings that cannot match any English pattern.
     if (!ASCII_LETTER_RE.test(t) && !t.startsWith('(권장)')) {
       return null;
@@ -737,24 +761,31 @@ function createWorkbenchPatternMatcher(translateStaticUiSync) {
       return '터미널 명령어 실행 전 사용자 승인 필요 여부를 제어합니다.\n\n참고: 이 설정 변경은 새로 보내는 메시지부터 적용되며, 진행 중인 응답에는 이전 설정값이 사용됩니다.';
     }
 
-    const norm = normalizeHorizontalSpaces(t);
-    const lower = norm.toLowerCase();
-    const firstCode = lower.charCodeAt(0);
-    if (firstCode >= 48 && firstCode <= 57) {
-      const digitHit = matchDigitLeadingPattern(t);
-      if (digitHit !== null) return digitHit;
-    } else {
-      const prefixHit = matchByFirstChar(lower[0], t, norm, lower, translateStaticUiSync);
-      if (prefixHit !== null) return prefixHit;
-    }
+    recursionDepth += 1;
+    try {
+      const norm = normalizeHorizontalSpaces(t);
+      const lower = norm.toLowerCase();
+      const firstCode = lower.charCodeAt(0);
+      if (firstCode >= 48 && firstCode <= 57) {
+        const digitHit = matchDigitLeadingPattern(t);
+        if (digitHit !== null) return digitHit;
+      } else {
+        const prefixHit = matchByFirstChar(lower[0], t, norm, lower, safeTranslateSubClause);
+        if (prefixHit !== null) return prefixHit;
+      }
 
-    return matchSuffixOrCompositePattern(t, norm, lower, translateStaticUiSync);
+      return matchSuffixOrCompositePattern(t, norm, lower, safeTranslateSubClause);
+    } finally {
+      recursionDepth -= 1;
+    }
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   WORKBENCH_UI_ENTRIES,
+  MAX_PATTERN_RECURSION_DEPTH,
+  MAX_PATTERN_INPUT_LENGTH,
   formatDurationKo,
   translateToolClause,
   createWorkbenchPatternMatcher,
-};
+});

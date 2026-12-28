@@ -2,7 +2,7 @@
 
 [문서 목차](../guide.md)
 
-`addon-manifest.v4.json`의 정확한 계약 명세와 `host/addon-registry.js` 및 Extenra(`>= 6.0.0`)가 강제하는 검증 코드입니다.
+`addon-manifest.v4.json`의 정확한 계약 명세와 `host/addon-registry.js` 및 Extenra(`>= 6.1.0`)가 강제하는 검증 코드입니다.
 
 ## 식별 및 호환성 필드
 
@@ -15,7 +15,7 @@
 | `compatibility.hostProfile` | `"antigravity-desktop"` | 기본 호스트 프로필 |
 | `compatibility.hostProfiles` | `["antigravity-desktop", "antigravity-remote-web"]` | 지원 Extenra 호스트 프로필 목록 |
 | `compatibility.surfaces` | `["desktop", "remote-web"]` | 지원 런타임 표면 |
-| `compatibility.minHostVersion` | `"6.0.0"` | 최소 요구 Extenra SemVer |
+| `compatibility.minHostVersion` | `"6.1.0"` | 최소 요구 Extenra SemVer |
 | `capabilities` | `["renderer"]` | 순수 렌더러 전용(`mainHook` 금지) |
 | `entry.rendererBundle` | `{ "rootDir": "src", "entryFile": "index.js", "format": "cjs" }` | 플러그인 디렉터리 내부로 격리된 네이티브 다중 파일 CJS 번들(`setup(ctx)` / `activate(ctx)`) |
 | `integrity.rendererBundleSha256` | `<64자리 소문자 SHA-256>` | `extenra-renderer-bundle-v1` 도메인 머클 무결성 해시(`npm run build`로 동기화) |
@@ -26,7 +26,7 @@
 
 | 권한 영역 | 선언 값 | 용도 |
 | --- | --- | --- |
-| `permissions.ui` | `toasts`, `dialogs`, `overlays`, `commands`, `statusItems`, `settingsPages`: `true`, `canvas`: `false` | 상태바 버튼, 설정 페이지, 커맨드, 토스트·확인 다이얼로그, Shadow DOM 모달(미사용 `canvas` 권한 최소 원칙 비활성화) |
+| `permissions.ui` | `toasts`, `dialogs`, `overlays`, `commands`, `statusItems`, `settingsPages`: `true`, `canvas`: `false` | 상태바 버튼, Tier-2 선언형 설정 페이지 및 Closed Shadow DOM 모달, 커맨드, 토스트·확인 다이얼로그(미사용 `canvas` 권한 최소 원칙 비활성화) |
 | `permissions.storage` | `{ "maxBytes": 65536, "namespace": "ko-thought-translator" }` | 원격 웹 설정용 격리 호스트 스토리지 |
 | `permissions.secrets` | `{ "maxKeys": 8, "maxBytes": 16384, "allowRead": false }` | 외부 Cloud API 키용 쓰기 전용 시크릿 금고 |
 | `permissions.services.consume` | `["host.statusbar"]` | 공용 호스트 상태바 서비스 소비 |
@@ -49,6 +49,7 @@
 | 사유 코드 | 발생 조건 |
 | --- | --- |
 | `MANIFEST_NOT_FOUND` | `addons.d/`에 등록된 매니페스트 파일이 존재하지 않음 |
+| `ERR_MANIFEST_CORRUPT` | 매니페스트 파일이 존재하지만 JSON 파싱 또는 기본 구조·안전성 검증에 실패함 |
 | `ERR_INVALID_MANIFEST_PATH` | 매니페스트 파일 경로가 비어 있거나 안전하지 않음 |
 | `ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION` | `schemaVersion`이 `4`(`AddonManifest.v4`)가 아니거나 구형 `entry.rendererScript`·`integrity.rendererSha256`을 사용함 |
 | `ERR_MANIFEST_SCHEMA_INVALID` | `integrity` 객체 또는 `integrity.rendererBundleSha256` 64자리 SHA-256 형식이 잘못됨 |
@@ -62,7 +63,7 @@
 | `ERR_INVALID_EXCLUDE_HOST_PROFILES` | `compatibility.excludeHostProfiles` 형식이 잘못됨 |
 | `ERR_INCOMPATIBLE_HOST_PROFILE` | 호스트 프로필이 `hostProfiles`에 없거나 `excludeHostProfiles`로 제외됨 |
 | `ERR_INVALID_MIN_HOST_VERSION` | `compatibility.minHostVersion`이 유효한 SemVer가 아님 |
-| `ERR_HOST_VERSION_TOO_OLD` | 설치된 Extenra 버전이 `minHostVersion`(`6.0.0`) 미만임 |
+| `ERR_HOST_VERSION_TOO_OLD` | 설치된 Extenra 버전이 `minHostVersion`(`6.1.0`) 미만임 |
 | `ERR_MISSING_CAPABILITIES` | `capabilities` 배열이 없거나 비어 있음 |
 | `ERR_UNDECLARED_RENDERER_CAPABILITY` | `entry.rendererBundle`을 사용하면서 `capabilities`에 `"renderer"`가 없음 |
 | `ERR_MAIN_HOOK_FORBIDDEN_IN_V4_PLUGIN` | 매니페스트가 `mainHook` 기능, `mainHookScript` 또는 `mainHookBundle`을 선언함 |
@@ -74,6 +75,7 @@
 | `ERR_ENTRY_ESCAPES_PLUGIN_DIR` | `entry.rendererBundle` 경로가 플러그인 디렉터리 외부를 가리키거나 예약 경로임 |
 | `ERR_ENTRY_SCRIPT_NOT_FOUND` | `entry.rendererBundle` 루트 디렉터리 또는 `entryFile`이 존재하지 않음 |
 | `ERR_MANIFEST_BUNDLE_INTEGRITY_MISMATCH` | 실제 `src/` 머클 SHA-256이 `integrity.rendererBundleSha256`과 불일치함 |
+| `ERR_BUNDLE_SNAPSHOT_FAILED` | 모듈 번들 스냅샷 생성 및 무결성 검증 중 예기치 않은 오류가 발생함 |
 | `ERR_PLUGIN_DIR_ESCAPES_ROOT` | 플러그인 디렉터리가 허용된 루트 디렉터리 외부를 가리킴 |
 | `ERR_PLUGIN_DIR_SYMLINK_ESCAPE` | 플러그인 디렉터리 또는 상위 경로에 심볼릭 링크/NTFS 정션 이탈이 감지됨 |
 | `ERR_RELEASE_SYMLINK_FORBIDDEN` | 등록 또는 번들 검사 대상 경로에 심볼릭 링크가 포함됨 |

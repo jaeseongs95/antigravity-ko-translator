@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UNIT');
 const assert = require('node:assert/strict');
 const {
   isAlreadyKoreanOrNonEnglish,
@@ -60,6 +62,15 @@ function createMiniDom() {
       child.parentNode = this;
       this.childNodes.push(child);
       return child;
+    }
+    append(...items) {
+      for (const item of items) {
+        if (typeof item === 'string') {
+          this.appendChild(new MiniText(item));
+        } else if (item) {
+          this.appendChild(item);
+        }
+      }
     }
     replaceChild(newChild, oldChild) {
       const idx = this.childNodes.indexOf(oldChild);
@@ -143,7 +154,7 @@ function createMiniDom() {
   return { doc };
 }
 
-test('TextTokenizer (D-0036): multi-backtick Markdown code spans, CLI flags, file paths, and Korean particle correction', () => {
+test('TextTokenizer: multi-backtick Markdown code spans, CLI flags, file paths, and Korean particle correction', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0053', () => {
   const input = 'Inspect ``foo`bar`` in `ensure_statusbar_patch.js` with --watch-storage before continuing.';
   const { protectedText, savedTokens } = protectIdentifiersInThoughtText(input);
 
@@ -169,9 +180,9 @@ test('TextTokenizer (D-0036): multi-backtick Markdown code spans, CLI flags, fil
   const { savedTokens: t2 } = protectIdentifiersInThoughtText('Check `LOCK_PACK`, `LOCK_PATH`, and `local_llm`');
   const restored2 = restoreIdentifiersInThoughtText('⟦T0⟧를 확인하고 ⟦T1⟧을 점검한 뒤 ⟦T2⟧로 이동합니다.', t2);
   assert.equal(restored2, '`LOCK_PACK`을 확인하고 `LOCK_PATH`를 점검한 뒤 `local_llm`으로 이동합니다.');
-});
+}));
 
-test('TextTokenizer (D-0036): rejects Kana, Hanja, leaked T-tokens, or dropped C-tokens', () => {
+test('TextTokenizer: rejects Kana, Hanja, leaked T-tokens, or dropped C-tokens', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0054', () => {
   const src = 'Update ⟦C0⟧ and ⟦C1⟧ safely.';
   assert.equal(isInvalidCachedOrTranslatedText('⟦C0⟧와 ⟦C1⟧을 안전하게 업데이트합니다.', src), false);
   // Dropped ⟦C1⟧ -> invalid!
@@ -194,9 +205,9 @@ test('TextTokenizer (D-0036): rejects Kana, Hanja, leaked T-tokens, or dropped C
     'Verify ⟦C0⟧ load',
     'Confirm rollback safety',
   ]);
-});
+}));
 
-test('DomTokenizer (Rev6-F4 #2): nested <a href="..."><code>foo.js</code></a> tokenizes as a single outermost ⟦C0⟧', () => {
+test('DomTokenizer: nested <a href="..."><code>foo.js</code></a> tokenizes as a single outermost ⟦C0⟧', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0055', () => {
   const { doc } = createMiniDom();
   const p = doc.createElement('p');
   p.appendChild(doc.createTextNode('Open '));
@@ -227,9 +238,9 @@ test('DomTokenizer (Rev6-F4 #2): nested <a href="..."><code>foo.js</code></a> to
   assert.equal(restoredAnchors.length, 1);
   assert.equal(restoredAnchors[0].getAttribute('href'), 'https://example.com/docs');
   assert.equal(restoredAnchors[0].childNodes[0].tagName, 'CODE');
-});
+}));
 
-test('DomTokenizer (v3.2.9): plain paragraph without inline code/links takes zero-clone fast path', () => {
+test('DomTokenizer (v3.2.9): plain paragraph without inline code/links takes zero-clone fast path', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0056', () => {
   const { doc } = createMiniDom();
   const p = doc.createElement('p');
   p.appendChild(doc.createTextNode('Checking plain reasoning text without inline code elements.'));
@@ -247,4 +258,4 @@ test('DomTokenizer (v3.2.9): plain paragraph without inline code/links takes zer
   assert.equal(result.skipTranslation, false);
   assert.deepEqual(result.savedNodes, []);
   assert.equal(result.tokenizedText, 'Checking plain reasoning text without inline code elements.');
-});
+}));

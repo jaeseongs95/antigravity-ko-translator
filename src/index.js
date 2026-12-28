@@ -2,10 +2,10 @@
 
 /**
  * Clean-Slate Modular Composition Root for Antigravity Desktop & Remote Web
- * Korean Thought & UI Translator (Extenra v6.0.0+ / `AddonManifest.v4`).
+ * Korean Thought & UI Translator (Extenra v6.1.0+ / `AddonManifest.v4`).
  *
  * Security Invariant (World 998 & Remote Web Isolation):
- * - Extenra v6.0.0+ loads `src/` natively as a sealed multi-file CJS bundle and invokes
+ * - Extenra v6.1.0+ loads `src/` natively as a sealed multi-file CJS bundle and invokes
  *   `setup(ctx)` / `activate(ctx)` with the per-plugin `AddonContextV3` handle.
  * - Loading this module has ZERO top-level DOM/mount side effects; when activated inside
  *   Extenra (`AddonContextV3` present), the runtime instance is strictly closure-scoped with
@@ -16,7 +16,9 @@
  */
 
 const { HOST_SURFACE } = require('./core/enums');
-const { createTranslatorRuntime } = require('./runtime/bootstrap');
+const { sanitizeErrorLocal } = require('./core/secret-redactor');
+const bootstrapMod = require('./runtime/bootstrap');
+const hostAdapterMod = require('./adapters/antigravity/host-adapter');
 const {
   STYLE_ID,
   STATUSBAR_ADDON_ID,
@@ -24,17 +26,13 @@ const {
   QUICK_SETTINGS_TAB_ID,
   HOST_ACTION_IDS,
   buildMinimalOverlayCss,
-  createAntigravityHostAdapter,
-  createQuickSettingsUi,
   isAddonContextV3,
   extractV3Context,
-  createHostAwareFetch,
-  createHostCapabilityAdapter,
-} = require('./adapters/antigravity/host-adapter');
-const { createDefaultProviderBundle } = require('./adapters/translators/default-providers');
-const { createUserscriptFetch } = require('./adapters/translators/gm-fetch');
+} = hostAdapterMod;
+const defaultProvidersMod = require('./adapters/translators/default-providers');
+const gmFetchMod = require('./adapters/translators/gm-fetch');
 
-const PLUGIN_VERSION = '6.0.0';
+const PLUGIN_VERSION = '6.1.0';
 
 /**
  * Creates an Antigravity Korean translator runtime wired with host capability adapters and default providers.
@@ -43,19 +41,19 @@ const PLUGIN_VERSION = '6.0.0';
  * @returns {Record<string, Function>}
  */
 function createKoTranslator(options = {}) {
-  const adaptedHostCap = createHostCapabilityAdapter(options.hostCapability || null);
+  const adaptedHostCap = hostAdapterMod.createHostCapabilityAdapter(options.hostCapability || null);
   const baseFetch =
-    typeof options.fetchFn === 'function' ? options.fetchFn : createUserscriptFetch();
+    typeof options.fetchFn === 'function' ? options.fetchFn : gmFetchMod.createUserscriptFetch();
   const effectiveFetch =
     typeof options.fetchFn === 'function'
       ? options.fetchFn
-      : createHostAwareFetch({ hostCapability: adaptedHostCap, fallbackFetch: baseFetch });
-  return createTranslatorRuntime({
+      : hostAdapterMod.createHostAwareFetch({ hostCapability: adaptedHostCap, fallbackFetch: baseFetch });
+  return bootstrapMod.createTranslatorRuntime({
     ...options,
     hostCapability: adaptedHostCap,
     fetchFn: effectiveFetch,
-    hostAdapter: options.hostAdapter || createAntigravityHostAdapter(),
-    providerBundle: options.providerBundle || createDefaultProviderBundle(),
+    hostAdapter: options.hostAdapter || hostAdapterMod.createAntigravityHostAdapter(),
+    providerBundle: options.providerBundle || defaultProvidersMod.createDefaultProviderBundle(),
   });
 }
 
@@ -68,7 +66,9 @@ function resolveDocumentFromV3Context(v3Ctx) {
       if (probe && probe.ownerDocument) {
         return probe.ownerDocument;
       }
-    } catch (_err) {}
+    } catch (_err) {
+      // Headless or disposed UI handle cannot supply an ownerDocument probe.
+    }
   }
   return null;
 }
@@ -78,10 +78,10 @@ function createHeadlessWindowShim(doc) {
     document: doc,
     addEventListener() {},
     removeEventListener() {},
-    setTimeout: typeof setTimeout === 'function' ? setTimeout.bind(globalThis) : undefined,
-    clearTimeout: typeof clearTimeout === 'function' ? clearTimeout.bind(globalThis) : undefined,
-    setInterval: typeof setInterval === 'function' ? setInterval.bind(globalThis) : undefined,
-    clearInterval: typeof clearInterval === 'function' ? clearInterval.bind(globalThis) : undefined,
+    setTimeout: typeof setTimeout === 'function' ? (fn, ms) => setTimeout(() => fn(), ms) : undefined,
+    clearTimeout: typeof clearTimeout === 'function' ? (id) => clearTimeout(id) : undefined,
+    setInterval: typeof setInterval === 'function' ? (fn, ms) => setInterval(() => fn(), ms) : undefined,
+    clearInterval: typeof clearInterval === 'function' ? (id) => clearInterval(id) : undefined,
   };
 }
 
@@ -98,6 +98,99 @@ function resolveBrowserPair(globalScope, hostCapabilityArg) {
   return { win, doc };
 }
 
+function createMountedTranslatorInstance({ win, doc, initialSettings, resolvedHostCap }) {
+  const effectiveFetch = hostAdapterMod.createHostAwareFetch({
+    hostCapability: resolvedHostCap,
+    fallbackFetch: gmFetchMod.createUserscriptFetch(),
+  });
+  const instance = createKoTranslator({
+    win,
+    doc,
+    settings: initialSettings,
+    hostCapability: resolvedHostCap,
+    version: PLUGIN_VERSION,
+    fetchFn: effectiveFetch,
+  });
+
+  const quickSettingsUi = hostAdapterMod.createQuickSettingsUi({
+    win,
+    doc,
+    translator: instance,
+    hostCapability: resolvedHostCap,
+    fetchFn: effectiveFetch,
+  });
+
+  const origDispose = instance.dispose;
+  instance.dispose = function disposeWithQuickSettingsUi() {
+    let uiDisposeErr = null;
+    try {
+      quickSettingsUi.dispose();
+    } catch (err) {
+      uiDisposeErr = err;
+    }
+    const res = origDispose();
+    if (uiDisposeErr) {
+      throw uiDisposeErr;
+    }
+    return res;
+  };
+  instance.openQuickSettings = () => quickSettingsUi.openModal();
+  instance.closeQuickSettings = () => quickSettingsUi.closeModal();
+
+  try {
+    if (resolvedHostCap && typeof resolvedHostCap.onDispose === 'function') {
+      try {
+        resolvedHostCap.onDispose(() => {
+          instance.dispose();
+        });
+      } catch (disposeRegErr) {
+        // Isolate host onDispose registration errors so mount remains resilient.
+        void sanitizeErrorLocal(disposeRegErr, { fallbackCode: 'ERR_LIFECYCLE_DISPOSE_REG_FAILED' });
+      }
+    }
+    instance.start();
+    quickSettingsUi.start();
+  } catch (startErr) {
+    try {
+      quickSettingsUi.dispose();
+    } catch (_uiErr) {
+      // Preserve primary initialization error while still cleaning up runtime instance below.
+    }
+    try {
+      origDispose();
+    } catch (_instErr) {
+      // Preserve primary initialization error during rollback cleanup.
+    }
+    throw startErr;
+  }
+  return instance;
+}
+
+function isBlockedInNonTopFrame(win, allowRemoteSubframe) {
+  try {
+    if (win.top && win.top !== win && !allowRemoteSubframe) {
+      return true;
+    }
+  } catch {
+    if (!allowRemoteSubframe) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function writeStandaloneGlobal(globalScope, prop, value) {
+  if (globalScope && typeof globalScope === 'object') {
+    if (prop === 'factory') globalScope.__agyCreateKoTranslator = value;
+    else globalScope.__agyKoTranslator = value;
+    return;
+  }
+  if (typeof window !== 'undefined' && window) {
+    if (prop === 'factory') window.__agyCreateKoTranslator = value;
+    else window.__agyKoTranslator = value;
+  }
+}
+
 /**
  * Mounts the Korean translator and Quick Settings UI inside a browser, Extenra Isolated World 998,
  * Remote Web, or SDK `createTestHost()` headless DOM scope.
@@ -110,7 +203,7 @@ function mountIfBrowser(globalScope, hostCapabilityArg = null) {
   const { win, doc } = resolveBrowserPair(globalScope, hostCapabilityArg);
   if (!win || !doc) return null;
 
-  const resolvedHostCap = createHostCapabilityAdapter(
+  const resolvedHostCap = hostAdapterMod.createHostCapabilityAdapter(
     hostCapabilityArg && typeof hostCapabilityArg === 'object' ? hostCapabilityArg : null
   );
   const isHostManaged = Boolean(resolvedHostCap);
@@ -119,29 +212,25 @@ function mountIfBrowser(globalScope, hostCapabilityArg = null) {
   // Never run inside non-top frames (e.g. Sidecar AUX_PANE iframes) unless explicitly mounted by caller or remote-web host-managed subframe.
   if (win.__AGY_KO_TRANSLATOR_AUTO_MOUNT__ === false) {
     if (!isHostManaged) {
-      win.__agyCreateKoTranslator = createKoTranslator;
+      writeStandaloneGlobal(globalScope, 'factory', createKoTranslator);
     }
     return null;
   }
 
-  try {
-    if (win.top && win.top !== win && !allowRemoteSubframe) {
-      if (!isHostManaged) {
-        win.__agyCreateKoTranslator = createKoTranslator;
-      }
-      return null;
+  if (isBlockedInNonTopFrame(win, allowRemoteSubframe)) {
+    if (!isHostManaged) {
+      writeStandaloneGlobal(globalScope, 'factory', createKoTranslator);
     }
-  } catch (_err) {
-    if (!allowRemoteSubframe) {
-      return null;
-    }
+    return null;
   }
 
   // In standalone (non-host) mode, cleanly dispose any previous instance on hot reload.
   if (!isHostManaged && win.__agyKoTranslator && typeof win.__agyKoTranslator.dispose === 'function') {
     try {
       win.__agyKoTranslator.dispose();
-    } catch (_err) {}
+    } catch (_err) {
+      // Isolate errors from a previous standalone instance during hot-reload replacement.
+    }
   }
 
   // Under Extenra AddonManifest.v4 host mode, ignore mutable window globals; settings come exclusively from settingsBridge / ctx.storage.
@@ -152,71 +241,55 @@ function mountIfBrowser(globalScope, hostCapabilityArg = null) {
       ? win.__AGY_KO_TRANSLATOR_INITIAL_SETTINGS__
       : null;
 
-  const effectiveFetch = createHostAwareFetch({
-    hostCapability: resolvedHostCap,
-    fallbackFetch: createUserscriptFetch(),
-  });
-  const instance = createKoTranslator({
+  const instance = createMountedTranslatorInstance({
     win,
     doc,
-    settings: initialSettings,
-    hostCapability: resolvedHostCap,
-    version: PLUGIN_VERSION,
-    fetchFn: effectiveFetch,
+    initialSettings,
+    resolvedHostCap,
   });
-
-  const quickSettingsUi = createQuickSettingsUi({
-    win,
-    doc,
-    translator: instance,
-    hostCapability: resolvedHostCap,
-    fetchFn: effectiveFetch,
-  });
-
-  const origDispose = instance.dispose.bind(instance);
-  instance.dispose = function disposeWithQuickSettingsUi() {
-    try {
-      quickSettingsUi.dispose();
-    } catch (_err) {}
-    return origDispose();
-  };
-  instance.openQuickSettings = () => quickSettingsUi.openModal();
-  instance.closeQuickSettings = () => quickSettingsUi.closeModal();
 
   if (!isHostManaged) {
-    win.__agyCreateKoTranslator = createKoTranslator;
-    win.__agyKoTranslator = instance;
+    writeStandaloneGlobal(globalScope, 'factory', createKoTranslator);
+    writeStandaloneGlobal(globalScope, 'instance', instance);
   }
 
-  if (resolvedHostCap && typeof resolvedHostCap.onDispose === 'function') {
-    try {
-      resolvedHostCap.onDispose(() => {
-        instance.dispose();
-      });
-    } catch (_err) {}
-  }
-
-  instance.start();
-  quickSettingsUi.start();
   return instance;
 }
 
 /**
- * Extenra v6.0.0+ `AddonManifest.v4` modular bundle activation entrypoint (`setup(ctx)` / `activate(ctx)`).
- * Rejects non-v3 / legacy host handles fail-closed (`null`).
+ * Extenra v6.1.0+ `AddonManifest.v4` modular bundle activation entrypoint (`setup(ctx)` / `activate(ctx)`).
+ * Rejects non-v3 / legacy host handles fail-closed (`null`) and never mutates `window` globals.
  *
  * @param {Record<string, unknown>} ctx
  * @returns {Record<string, Function> | null}
  */
 function setup(ctx) {
-  if (!extractV3Context(ctx)) {
+  const v3 = extractV3Context(ctx);
+  if (!v3) {
     return null;
   }
-  const targetWin = typeof window !== 'undefined' ? window : null;
-  return mountIfBrowser(targetWin, ctx);
+  const win = typeof window !== 'undefined' ? window : null;
+  const doc = (win && win.document) || (typeof document !== 'undefined' ? document : null) || resolveDocumentFromV3Context(v3);
+  const effectiveWin = win || (doc ? doc.defaultView || createHeadlessWindowShim(doc) : null);
+  if (!effectiveWin || !doc) return null;
+
+  const resolvedHostCap = hostAdapterMod.createHostCapabilityAdapter(ctx);
+  if (!resolvedHostCap) return null;
+
+  const allowRemoteSubframe = resolvedHostCap.surface === HOST_SURFACE.REMOTE_WEB;
+  if (isBlockedInNonTopFrame(effectiveWin, allowRemoteSubframe)) {
+    return null;
+  }
+
+  return createMountedTranslatorInstance({
+    win: effectiveWin,
+    doc,
+    initialSettings: null,
+    resolvedHostCap,
+  });
 }
 
-module.exports = {
+module.exports = Object.freeze({
   PLUGIN_VERSION,
   STYLE_ID,
   STATUSBAR_ADDON_ID,
@@ -224,14 +297,14 @@ module.exports = {
   QUICK_SETTINGS_TAB_ID,
   HOST_ACTION_IDS,
   buildMinimalOverlayCss,
-  createTranslatorRuntime,
+  createTranslatorRuntime: bootstrapMod.createTranslatorRuntime,
   createKoTranslator,
-  createQuickSettingsUi,
+  createQuickSettingsUi: hostAdapterMod.createQuickSettingsUi,
   isAddonContextV3,
   extractV3Context,
-  createHostAwareFetch,
-  createHostCapabilityAdapter,
+  createHostAwareFetch: hostAdapterMod.createHostAwareFetch,
+  createHostCapabilityAdapter: hostAdapterMod.createHostCapabilityAdapter,
   mountIfBrowser,
   setup,
   activate: setup,
-};
+});

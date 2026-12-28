@@ -1,11 +1,14 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
+const { createDeclarativeOverlayController, findNodeById } = require('./_declarative-ui-helper');
 
 const {
   CLOUD_API_PRESETS,
@@ -49,7 +52,7 @@ const { mountIfBrowser } = require('../../src/index');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
-test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official hostnames and resets URL on preset switch', async () => {
+test('binds 1st-party Cloud API presets & secret keys to official hostnames and resets URL on preset switch', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0121', async () => {
   // 1. Preset-to-hostname binding in validateCloudApiConfig
   assert.throws(
     () => validateCloudApiConfig({ preset: 'openai', baseUrl: 'https://api.deepseek.com/v1' }),
@@ -192,18 +195,19 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
 
   // 5. Quick Settings UI: switching from openai-compat (custom URL) to openai resets URL and NEVER leaks key to previous host
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
-  const doc = win.document;
   const secretsMap = new Map([
     [getCloudSecretKeyForPreset('openai'), 'sk-openai-vault-secret'],
     [getCloudSecretKeyForPreset('openai-compat'), 'sk-deepseek-vault-secret'],
   ]);
   const uiNetCalls = [];
+  const overlayCtrl = createDeclarativeOverlayController();
   const mockV3 = {
     apiVersion: 3,
-    meta: { pluginId: 'ko-thought-translator', displayName: 'Translator', version: '3.2.11', trustLevel: 'trusted', sourceSchemaVersion: 3 },
+    meta: { pluginId: 'ko-thought-translator', displayName: 'Translator', version: '6.1.0', trustLevel: 'trusted', sourceSchemaVersion: 4 },
     env: {
       surface: 'desktop',
       layoutMode: 'desktop',
+      hostVersion: '6.1.0',
       capabilities: {
         hasNetHttps: true,
         hasLocalLoopback: true,
@@ -216,22 +220,9 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
     },
     ui: {
       registerStatusItem: (spec) => ({ id: spec.id, update() {}, dispose() {} }),
-      registerSettingsPage: (spec) => ({ id: spec.id, open: () => null, dispose() {} }),
+      registerSettingsPage: (spec) => ({ id: spec.id, open: () => null, update() {}, dispose() {} }),
       registerCommand: () => ({ unregister() {}, dispose() {} }),
-      openModal: (opts = {}) => {
-        const dlg = doc.createElement('dialog');
-        const bodyEl = doc.createElement('div');
-        dlg.appendChild(bodyEl);
-        doc.body.appendChild(dlg);
-        return {
-          element: dlg,
-          bodyEl,
-          close() {
-            if (dlg.parentNode) dlg.parentNode.removeChild(dlg);
-            if (typeof opts.onClose === 'function') opts.onClose();
-          },
-        };
-      },
+      openModal: (opts = {}) => overlayCtrl.openModal(opts),
       injectStyle() {},
       removeStyle() {},
     },
@@ -280,23 +271,19 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
   const inst = mountIfBrowser(win, mockV3);
   try {
     await new Promise((r) => setTimeout(r, 25));
-    const portal = inst.openQuickSettings();
+    assert.equal(inst.openQuickSettings(), true);
     await new Promise((r) => setTimeout(r, 25));
-    const card = portal.bodyEl.querySelector('[data-testid="ko-qs-card"]');
-    const presetSel = card.querySelector('[data-testid="ko-qs-cloud-preset"]');
-    const urlInp = card.querySelector('[data-testid="ko-qs-cloud-url"]');
 
     // Ensure starting state is openai-compat with deepseek URL
-    presetSel.value = 'openai-compat';
-    urlInp.value = 'https://api.deepseek.com/v1';
+    overlayCtrl.triggerChange('cloudPreset', 'openai-compat');
+    overlayCtrl.triggerChange('cloudBaseUrl', 'https://api.deepseek.com/v1');
     uiNetCalls.length = 0;
 
     // Switch preset to openai -> URL MUST reset to api.openai.com/v1 and auto-load MUST ONLY call api.openai.com
-    presetSel.value = 'openai';
-    presetSel.dispatchEvent(new win.Event('change'));
+    overlayCtrl.triggerChange('cloudPreset', 'openai');
     await new Promise((r) => setTimeout(r, 30));
 
-    assert.equal(urlInp.value, CLOUD_API_PRESETS.openai.baseUrl);
+    assert.equal(overlayCtrl.getState().cloudBaseUrl, CLOUD_API_PRESETS.openai.baseUrl);
     assert.equal(
       uiNetCalls.some((c) => c.url.includes('deepseek.com')),
       false,
@@ -308,19 +295,19 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
       'Auto-load after preset switch must target official api.openai.com'
     );
 
-    // Even if user/peer tampers urlInp after switching to openai, autoLoadModels on key check MUST NOT send to mismatched host
+    // Even if user/peer tampers cloudBaseUrl after switching to openai, autoLoadModels on key check MUST NOT send to mismatched host
     uiNetCalls.length = 0;
-    urlInp.value = 'https://api.deepseek.com/v1';
-    card.querySelector('[data-testid="ko-qs-engine-cloud-api"]').click();
+    overlayCtrl.triggerChange('cloudBaseUrl', 'https://api.deepseek.com/v1');
+    overlayCtrl.triggerChange('provider', 'cloud-api');
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(uiNetCalls.length, 0);
   } finally {
     inst.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('SEC-02 (MEDIUM): restoreAllMutatedNodes ignores untrusted DOM data-agy-orig-attr JSON and restores only WeakMap-owned whitelisted attributes', () => {
+test('restoreAllMutatedNodes ignores untrusted DOM data-agy-orig-attr JSON and restores only WeakMap-owned whitelisted attributes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0122', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   try {
@@ -373,9 +360,9 @@ test('SEC-02 (MEDIUM): restoreAllMutatedNodes ignores untrusted DOM data-agy-ori
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('SEC-03 (MEDIUM): host-managed mode fails closed without fallbackFetch bypass and custom-provider blocks Content-Type override', async () => {
+test('host-managed mode fails closed without fallbackFetch bypass and custom-provider blocks Content-Type override', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0123', async () => {
   let fallbackCalls = 0;
   const fallbackFetch = async () => {
     fallbackCalls += 1;
@@ -460,9 +447,9 @@ test('SEC-03 (MEDIUM): host-managed mode fails closed without fallbackFetch bypa
   assert.equal(await adapter.translate('hello'), '번역됨');
   assert.equal(seenHeaders['Content-Type'], 'application/json');
   assert.equal(seenHeaders['X-Custom'], 'ok');
-});
+}));
 
-test('SEC-04 (MEDIUM): gm-fetch forwards redirect:"error" and rejects 3xx or redirected finalUrl responses', async () => {
+test('gm-fetch forwards redirect:"error" and rejects 3xx or redirected finalUrl responses', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0124', async () => {
   const seenDetails = [];
   const redirect302Fetch = createUserscriptFetch({
     gmXhr(details) {
@@ -513,10 +500,10 @@ test('SEC-04 (MEDIUM): gm-fetch forwards redirect:"error" and rejects 3xx or red
   const okRes = await sameUrlFetch('https://api.example.com/translate?q=hi', { redirect: 'error' });
   assert.equal(okRes.ok, true);
   assert.deepEqual(await okRes.json(), { ok: true });
-});
+}));
 
-test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow permissions/SHAs, and RFC 8215 NAT64 / localhost.localdomain blocking', () => {
-  // SEC-05: cloud-api cannot be shadowed by custom provider
+test('reserved cloud-api ID, pinned CI workflow permissions/SHAs, and RFC 8215 NAT64 / localhost.localdomain blocking', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0125', () => {
+  // cloud-api cannot be shadowed by custom provider
   assert.throws(
     () =>
       validateCustomProviderSpec({
@@ -528,7 +515,7 @@ test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow pe
     /conflicts with built-in provider/
   );
 
-  // SEC-06: .github/workflows/ci.yml declares permissions: contents: read and pins all actions + extenra to 40-char SHAs
+  // .github/workflows/ci.yml declares permissions: contents: read and pins all actions + extenra to 40-char SHAs
   const ciYaml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ciYaml, /^permissions:\r?\n\s+contents:\s*read$/m);
   const usesLines = ciYaml.match(/^\s*-?\s*uses:\s*.+$/gm) || [];
@@ -538,7 +525,7 @@ test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow pe
   }
   assert.match(ciYaml, /repository:\s*jaeseongs95\/extenra\r?\n\s+ref:\s*[0-9a-f]{40}\b/);
 
-  // SEC-07: RFC 8215 local-use NAT64 64:ff9b:1::/48 and localhost.localdomain blocked
+  // RFC 8215 local-use NAT64 64:ff9b:1::/48 and localhost.localdomain blocked
   assert.equal(isForbiddenIp('[64:ff9b:1::8.8.8.8]'), true);
   assert.equal(isForbiddenIp('[64:ff9b:1::10.0.0.1]'), true);
   assert.equal(isForbiddenIp('[64:ff9b:1:cafe::1]'), true);
@@ -554,9 +541,9 @@ test('SEC-05, SEC-06, SEC-07 (LOW): reserved cloud-api ID, pinned CI workflow pe
     );
     assert.equal(isHttpsNonLoopbackEndpoint(blockedUrl), false);
   }
-});
+}));
 
-test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases from shadowing or deleting built-in providers across validator, config-store, and bootstrap runtime', async () => {
+test('blocks all 11 built-in provider aliases from shadowing or deleting built-in providers across validator, config-store, and bootstrap runtime', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0126', async () => {
   const allReservedIds = [
     ...BUILTIN_PROVIDER_IDS,
     ...Object.keys(PROVIDER_ALIAS_MAP),
@@ -574,7 +561,7 @@ test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases 
     responsePath: 'result',
   };
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-w6-01-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-alias-reg-'));
   const layout = {
     SETTINGS_PATH: path.join(tmpDir, 'ko_translator_settings.json'),
     SETTINGS_LOCK_PATH: path.join(tmpDir, 'ko_translator_settings.json.lock'),
@@ -742,9 +729,9 @@ test('W6-01 (MEDIUM — SEC-05 bypass): blocks all 11 built-in provider aliases 
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('W6-02 (LOW): Desktop or non-remote-web surface with hasLocalLoopback:false fails closed on port 11434 without fallbackFetch bypass', async () => {
+test('Desktop or non-remote-web surface with hasLocalLoopback:false fails closed on port 11434 without fallbackFetch bypass', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0127', async () => {
   let fallbackCalls = 0;
   let netCalls = 0;
   const fallbackFetch = async () => {
@@ -788,9 +775,9 @@ test('W6-02 (LOW): Desktop or non-remote-web surface with hasLocalLoopback:false
   const okRes = await remoteWebFetch('http://127.0.0.1:11434/api/tags');
   assert.equal(okRes.ok, true);
   assert.equal(fallbackCalls, 1);
-});
+}));
 
-test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.storage pre-validates customProviders before persisting', async () => {
+test('malformed secretHeaders descriptors fail closed and v3Ctx.storage pre-validates customProviders before persisting', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0128', async () => {
   let netCalls = 0;
   let fallbackCalls = 0;
   const v3Ctx = {
@@ -958,10 +945,10 @@ test('W6-03 (LOW): malformed secretHeaders descriptors fail closed and v3Ctx.sto
     },
   });
   assert.deepEqual(adapted.getSettings().data.customProviders, []);
-});
+}));
 
-test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototype rejection and single-pass immutable snapshot against getter TOCTOU (source + built dist/renderer.js)', async () => {
-  const vm = require('node:vm');
+test('raw secretHeaders key CRLF/whitespace/prototype rejection and single-pass immutable snapshot against getter TOCTOU (source + built modular bundle)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0129', async () => {
+  const { loadModularBundleTemp } = require('../helpers/run-modular-bundle');
   const capturedCalls = [];
   const v3Ctx = {
     apiVersion: 3,
@@ -977,19 +964,15 @@ test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototy
   };
 
   // Load modular src/ bundle exports alongside source createHostAwareFetch
-  const { emitModularBundleForBrowser } = require('../../scripts/build');
-  const bundleCode = emitModularBundleForBrowser().source;
-  const vmSandbox = { console, URL, setTimeout, clearTimeout, Promise, AbortController };
-  vmSandbox.globalThis = vmSandbox;
-  vm.createContext(vmSandbox);
-  vm.runInContext(bundleCode, vmSandbox);
-  const bundleCreateHostAwareFetch = vmSandbox.__agyKoTranslatorBundleExports.createHostAwareFetch;
-  assert.equal(typeof bundleCreateHostAwareFetch, 'function');
+  const bundleHandle = loadModularBundleTemp();
+  try {
+    const bundleCreateHostAwareFetch = bundleHandle.exports.createHostAwareFetch;
+    assert.equal(typeof bundleCreateHostAwareFetch, 'function');
 
-  const fetchImpls = [
-    ['source', createHostAwareFetch({ hostCapability: v3Ctx })],
-    ['modular-src', bundleCreateHostAwareFetch({ hostCapability: v3Ctx })],
-  ];
+    const fetchImpls = [
+      ['source', createHostAwareFetch({ hostCapability: v3Ctx })],
+      ['modular-src', bundleCreateHostAwareFetch({ hostCapability: v3Ctx })],
+    ];
 
   // F1: Raw headerName with trailing CRLF, surrounding whitespace, or prototype keys must fail closed
   const protoKeyObj = {};
@@ -1077,9 +1060,12 @@ test('W7-F1 & W7-F2 (HIGH/MEDIUM): raw secretHeaders key CRLF/whitespace/prototy
     assert.equal(capturedCalls.length, 1);
     assert.equal(capturedCalls[0].netInit.secretHeaders.Authorization.secretKey, 'cloud_api_key_openai_compat');
   }
-});
+  } finally {
+    bundleHandle.cleanup();
+  }
+}));
 
-test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrite/removal and Quick Settings excludes built-in aliases from custom engines', async () => {
+test('providerRegistry.protectProvider blocks overwrite/removal and Quick Settings excludes built-in aliases from custom engines', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0130', async () => {
   const { createProviderRegistry } = require('../../src/core/provider-registry');
   const { PROVIDER_ALIAS_MAP } = require('../../src/adapters/translators/provider-constants');
   const { createQuickSettingsUi } = require('../../src/adapters/antigravity/quick-settings-ui');
@@ -1096,20 +1082,15 @@ test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrit
   assert.equal(reg.unregisterProvider('google'), false);
   assert.equal(reg.hasProvider('google-translate'), true);
 
-  // Quick Settings UI must not render custom provider cards for built-in aliases
+  // Quick Settings UI must not render custom provider options for built-in aliases
   const win = new Window({ url: 'https://antigravity.google.com/r/test' });
   try {
-    let openedEl = null;
+    const overlayCtrl = createDeclarativeOverlayController();
     const hostCap = {
       apiVersion: 3,
-      env: { surface: 'desktop', hostVersion: '5.0.0', capabilities: { hasSettingsBridge: true, hasSecrets: true } },
+      env: { surface: 'desktop', hostVersion: '6.1.0', capabilities: { hasSettingsBridge: true, hasSecrets: true } },
       ui: {
-        openModal() {
-          const el = win.document.createElement('div');
-          win.document.body.appendChild(el);
-          openedEl = el;
-          return { element: el, bodyEl: el, close() { el.remove(); } };
-        },
+        openModal: (opts) => overlayCtrl.openModal(opts),
       },
       settingsBridge: {
         get: () => ({
@@ -1161,12 +1142,12 @@ test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrit
       },
     });
     qs.openModal();
-    assert.ok(openedEl);
-    assert.equal(openedEl.querySelector('[data-testid="ko-qs-engine-openai"]'), null);
-    assert.equal(openedEl.querySelector('[data-testid="ko-qs-engine-google"]'), null);
-    assert.ok(openedEl.querySelector('[data-testid="ko-qs-engine-my-valid-custom"]'));
+    const engineOptions = findNodeById(overlayCtrl.getTree(), 'qs-engine-segmented').options.map((o) => o.value);
+    assert.equal(engineOptions.includes('openai'), false);
+    assert.equal(engineOptions.includes('google'), false);
+    assert.equal(engineOptions.includes('my-valid-custom'), true);
     qs.dispose();
   } finally {
     win.happyDOM.close();
   }
-});
+}));

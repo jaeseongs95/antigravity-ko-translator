@@ -1,10 +1,12 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UNIT');
 const assert = require('node:assert/strict');
 const { createDisposableRegistry } = require('../../src/core/disposable-registry');
 
-test('DisposableRegistry: LIFO register/registerCleanup, timers, intervals, and error isolation', () => {
+test('DisposableRegistry: LIFO register/registerCleanup, timers, intervals, and error isolation', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0047', () => {
   const reg = createDisposableRegistry();
   const order = [];
   const clearedIntervals = [];
@@ -33,9 +35,9 @@ test('DisposableRegistry: LIFO register/registerCleanup, timers, intervals, and 
   assert.deepEqual(clearedTimeouts, [202]);
   assert.deepEqual(clearedIntervals, [101]);
   assert.deepEqual(order, ['throwing', 'first:true']);
-});
+}));
 
-test('DisposableRegistry: registerEvent detaches cleanly once and handles invalid/throwing targets', () => {
+test('DisposableRegistry: registerEvent detaches cleanly once and handles invalid/throwing targets', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0048', () => {
   const reg = createDisposableRegistry();
   const eventLog = [];
   const activeListeners = [];
@@ -92,9 +94,9 @@ test('DisposableRegistry: registerEvent detaches cleanly once and handles invali
   assert.equal(removedCalls[1].fn, onKey);
   evtTarget.dispatch('keydown', 'after-dispose');
   assert.deepEqual(eventLog, ['before-dispose']);
-});
+}));
 
-test('DisposableRegistry (v6.0.0 AST hygiene): legacy prototype/descriptor monkey-patching hooks are completely removed', () => {
+test('DisposableRegistry (v6.0.0 AST hygiene): legacy prototype/descriptor monkey-patching hooks are completely removed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0049', () => {
   const reg = createDisposableRegistry();
   for (const legacyMethod of [
     'registerPropertyValue',
@@ -106,4 +108,4 @@ test('DisposableRegistry (v6.0.0 AST hygiene): legacy prototype/descriptor monke
   ]) {
     assert.equal(reg[legacyMethod], undefined, `${legacyMethod} must remain removed in v6.0.0`);
   }
-});
+}));

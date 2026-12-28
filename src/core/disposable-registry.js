@@ -14,7 +14,7 @@
  * @property {(id: unknown, clearFn?: Function) => unknown} registerInterval
  * @property {(id: unknown, clearFn?: Function) => unknown} registerTimeout
  * @property {(target: EventTarget | null, type: string, listener: EventListener, options?: boolean | AddEventListenerOptions) => () => void} registerEvent
- * @property {(fullRestore?: boolean) => void} disposeAll
+ * @property {(fullRestore?: boolean) => Error[]} disposeAll
  * @property {number} size
  */
 
@@ -40,9 +40,7 @@ function createDisposableRegistry() {
   function registerInterval(id, clearFn = clearInterval) {
     if (id !== null && id !== undefined) {
       stack.push(() => {
-        try {
-          clearFn(id);
-        } catch (_err) {}
+        clearFn(id);
       });
     }
     return id;
@@ -51,9 +49,7 @@ function createDisposableRegistry() {
   function registerTimeout(id, clearFn = clearTimeout) {
     if (id !== null && id !== undefined) {
       stack.push(() => {
-        try {
-          clearFn(id);
-        } catch (_err) {}
+        clearFn(id);
       });
     }
     return id;
@@ -65,14 +61,22 @@ function createDisposableRegistry() {
     }
     target.addEventListener(type, listener, options);
     let active = true;
+    let curTarget = target;
+    let curListener = listener;
     const off = () => {
       if (!active) return;
       active = false;
-      try {
-        if (typeof target.removeEventListener === 'function') {
-          target.removeEventListener(type, listener, options);
-        }
-      } catch (_err) {}
+      const idx = stack.lastIndexOf(off);
+      if (idx !== -1) {
+        stack.splice(idx, 1);
+      }
+      const t = curTarget;
+      const l = curListener;
+      curTarget = null;
+      curListener = null;
+      if (t && typeof t.removeEventListener === 'function') {
+        t.removeEventListener(type, l, options);
+      }
     };
     stack.push(off);
     return off;
@@ -80,12 +84,16 @@ function createDisposableRegistry() {
 
   function disposeAll(fullRestore = false) {
     const full = Boolean(fullRestore);
+    const errors = [];
     while (stack.length > 0) {
       const fn = stack.pop();
       try {
         fn(full);
-      } catch (_err) {}
+      } catch (err) {
+        errors.push(err);
+      }
     }
+    return errors;
   }
 
   return {
@@ -101,6 +109,6 @@ function createDisposableRegistry() {
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   createDisposableRegistry,
-};
+});

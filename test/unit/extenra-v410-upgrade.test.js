@@ -3,16 +3,22 @@
 /**
  * Extenra v4.1.0 Alignment, Structured Diagnostics (`ctx.security.sanitizeError`),
  * Zero-Raw-Echo Allowlist, `settingsBridge.rejectSecrets: true`, Endpoint Hardening,
- * and Release Packager Hardlink/Collision Regression Suite (Wave 2B — v4.1.0).
+ * and Release Packager Hardlink/Collision Regression Suite.
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { Window } = require('happy-dom');
+const {
+  createDeclarativeOverlayController,
+  findNodeById,
+} = require('./_declarative-ui-helper');
 
 const { validateAddonManifestContract, loadSourceAddonManifest } = require('../../host/addon-registry');
 const {
@@ -74,17 +80,17 @@ function resolveExtenraRoot() {
 // ============================================================================
 // TC-V410-01: settingsBridge.rejectSecrets opt-in & addon-registry validation
 // ============================================================================
-test('TC-V410-01: addon-manifest.v4.json declares settingsBridge.rejectSecrets: true and addon-registry rejects non-boolean values', () => {
+test('TC-V410-01: addon-manifest.v4.json declares settingsBridge.rejectSecrets: true and addon-registry rejects non-boolean values', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0057', () => {
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
-  assert.equal(manifest.version, '6.0.0');
-  assert.equal(manifest.compatibility.minHostVersion, '6.0.0');
+  assert.equal(manifest.version, '6.1.0');
+  assert.equal(manifest.compatibility.minHostVersion, '6.1.0');
   assert.equal(manifest.settingsBridge.rejectSecrets, true);
 
   for (const okVal of [true, false, undefined]) {
     const sb = { fileName: 'ko_translator_settings.json', maxBytes: 65536 };
     if (okVal !== undefined) sb.rejectSecrets = okVal;
     const res = validateAddonManifestContract({ ...manifest, settingsBridge: sb }, null, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, true, `rejectSecrets=${String(okVal)} should be accepted`);
@@ -94,17 +100,17 @@ test('TC-V410-01: addon-manifest.v4.json declares settingsBridge.rejectSecrets: 
     const res = validateAddonManifestContract(
       { ...manifest, settingsBridge: { fileName: 'ko_translator_settings.json', maxBytes: 65536, rejectSecrets: badVal } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `non-boolean rejectSecrets=${JSON.stringify(badVal)} must fail`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE_REJECT_SECRETS');
   }
-});
+}));
 
 // ============================================================================
 // TC-V410-02: Security facade sanitizeError wiring, diagnostic consumption & fallback
 // ============================================================================
-test('TC-V410-02: createSecurityFacade wires ctx.security.sanitizeError, exposes hasStructuredDiagnostics, and createHostAwareFetch consumes res.diagnostic', async () => {
+test('TC-V410-02: createSecurityFacade wires ctx.security.sanitizeError, exposes hasStructuredDiagnostics, and createHostAwareFetch consumes res.diagnostic', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0058', async () => {
   // 1. Local Fail-Closed Allowlist sanitizer basics
   assert.equal(isStrictDiagnosticCode('ERR_NET_TIMEOUT'), true);
   assert.equal(isStrictDiagnosticCode('ERR_NET_HOST_NOT_ALLOWED:evil.example'), false);
@@ -371,12 +377,12 @@ test('TC-V410-02: createSecurityFacade wires ctx.security.sanitizeError, exposes
     assert.equal(res.ok, false);
     assert.equal(res.reason, 'ERR_EXTERNAL_PRIVATE_HOST_FORBIDDEN');
   }
-});
+}));
 
 // ============================================================================
 // TC-V410-03: Cloud API Zero-Raw-Echo & provider standard error code Allowlist
 // ============================================================================
-test('TC-V410-03: cloud-api enforces Zero-Raw-Echo while mapping standard provider error codes and preserving HTTP 400 retry', async () => {
+test('TC-V410-03: cloud-api enforces Zero-Raw-Echo while mapping standard provider error codes and preserving HTTP 400 retry', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0059', async () => {
   assert.equal(normalizeCloudProviderErrorCode('invalid_api_key'), 'ERR_CLOUD_API_AUTH_FAILED');
   assert.equal(normalizeCloudProviderErrorCode('insufficient_quota'), 'ERR_CLOUD_API_QUOTA_EXCEEDED');
   assert.equal(normalizeCloudProviderErrorCode('rate_limit_error'), 'ERR_CLOUD_API_RATE_LIMITED');
@@ -466,12 +472,12 @@ test('TC-V410-03: cloud-api enforces Zero-Raw-Echo while mapping standard provid
   assert.equal(probeFail.reason.includes('SUPERSECRET99999'), false);
   assert.equal(probeFail.reason.includes('upstream crash'), false);
   assert.match(probeFail.reason, /외부 API 서버 일시 오류 \(HTTP 500\)/);
-});
+}));
 
 // ============================================================================
 // TC-V410-04: Endpoint validator closed codes + Zero-Raw-Echo + IPv6 ranges
 // ============================================================================
-test('TC-V410-04: endpoint-validator emits closed error codes with zero host/protocol interpolation and blocks IPv6 transition ranges', () => {
+test('TC-V410-04: endpoint-validator emits closed error codes with zero host/protocol interpolation and blocks IPv6 transition ranges', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0060', () => {
   assert.equal(isForbiddenInternalHostname('router.lan'), true);
   assert.equal(isForbiddenInternalHostname('home.arpa'), true);
   assert.equal(isForbiddenInternalHostname('api.openai.com'), false);
@@ -521,12 +527,12 @@ test('TC-V410-04: endpoint-validator emits closed error codes with zero host/pro
     );
   }
   assert.equal(isForbiddenIp('[2606:4700:4700::1111]'), false);
-});
+}));
 
 // ============================================================================
 // TC-V410-05: Quick Settings UI formatters & all 17 error sinks Zero-Raw-Echo
 // ============================================================================
-test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and all UI error sinks enforce Zero-Raw-Echo while preserving probe success output', async () => {
+test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and all UI error sinks enforce Zero-Raw-Echo while preserving probe success output', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0061', async () => {
   const RAW_LEAK = 'RAW_SECRET_LEAK_sk-proj-999999999';
 
   // 1. 3 formatters fallback never echo raw text
@@ -558,15 +564,16 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
   const doc = win.document;
   try {
     const toasts = [];
+    const overlayCtrl = createDeclarativeOverlayController();
     let fetchHandler = async () => {
       throw new Error(`network fail ${RAW_LEAK}`);
     };
     const mockHostCap = createHostCapabilityAdapter({
       apiVersion: 3,
-      meta: { pluginId: 'ko-thought-translator', version: '4.1.0', trustLevel: 'trusted' },
+      meta: { pluginId: 'ko-thought-translator', version: '6.1.0', trustLevel: 'trusted' },
       env: {
         surface: 'remote-web',
-        hostVersion: '5.0.0',
+        hostVersion: '6.1.0',
         capabilities: { hasStructuredDiagnostics: true, hasSecrets: true },
         getRemoteBridgeState: () => ({ available: true, connected: false, baseUrl: null }),
         onRemoteBridgeChange: () => () => {},
@@ -587,8 +594,8 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
           ok: true,
           supported: true,
           updateAvailable: true,
-          latestVersion: '4.2.0',
-          releaseUrl: 'https://github.com/jaeseongs95/antigravity-ko-translator/releases/tag/v4.2.0',
+          latestVersion: '6.2.0',
+          releaseUrl: 'https://github.com/jaeseongs95/antigravity-ko-translator/releases/tag/v6.2.0',
         }),
         check: async () => {
           throw new Error(`check boom ${RAW_LEAK}`);
@@ -612,17 +619,7 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
         registerStatusItem: () => () => {},
         registerSettingsPage: () => () => {},
         registerCommand: () => () => {},
-        openModal: () => {
-          const el = doc.createElement('div');
-          doc.body.appendChild(el);
-          return {
-            element: el,
-            bodyEl: el,
-            close() {
-              if (el.parentNode) el.parentNode.removeChild(el);
-            },
-          };
-        },
+        openModal: (opts) => overlayCtrl.openModal(opts),
         injectStyle: () => {},
         removeStyle: () => {},
       },
@@ -632,7 +629,7 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
 
     const translator = {
       getStatus: () => ({
-        version: '4.1.0',
+        version: '6.1.0',
         enabled: false,
         translateThinking: true,
         showThinking: true,
@@ -682,67 +679,72 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
       fetchFn: (...args) => fetchHandler(...args),
     });
     ui.openModal();
-    const root = ui.getOpenModalRoot();
 
-    // L1978 corrupted banner must NEVER leak raw secret
-    const banner = root.querySelector('[data-testid="ko-qs-corrupt-banner"]');
-    assert.equal(banner.textContent.includes(RAW_LEAK), false);
-    assert.match(banner.textContent, /SETTINGS_FILE_CORRUPTED/);
+    // Corrupted banner must NEVER leak raw secret
+    const banner = findNodeById(overlayCtrl.getTree(), 'qs-error-banner');
+    assert.ok(banner);
+    assert.equal(String(banner.text || '').includes(RAW_LEAK), false);
+    assert.match(String(banner.text || ''), /SETTINGS_FILE_CORRUPTED/);
 
-    // L2040 remote bridge dialog fail
-    root.querySelector('[data-testid="ko-qs-bridge-connect"]').click();
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').textContent.includes(RAW_LEAK), false);
-    assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE/);
+    // Remote bridge dialog fail
+    overlayCtrl.triggerAction('open-host-bridge');
+    const feedback1 = findNodeById(overlayCtrl.getTree(), 'qs-feedback-alert');
+    assert.equal(String(feedback1.text || '').includes(RAW_LEAK), false);
+    assert.match(String(feedback1.text || ''), /ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE/);
 
-    // L3033 LLM test connection raw error throw -> Zero-Raw-Echo
-    root.querySelector('[data-testid="ko-qs-llm-test"]').click();
+    // LLM test connection raw error throw -> Zero-Raw-Echo
+    overlayCtrl.triggerAction('test-llm');
     await new Promise((r) => setTimeout(r, 20));
-    const llmResEl = root.querySelector('[data-testid="ko-qs-llm-test-result"]');
-    assert.equal(llmResEl.textContent.includes(RAW_LEAK), false);
-    assert.match(llmResEl.textContent, /ERR_NET_REQUEST_FAILED/);
+    const llmResNode = findNodeById(overlayCtrl.getTree(), 'qs-llm-test-result');
+    assert.equal(String(llmResNode.text || '').includes(RAW_LEAK), false);
+    assert.match(String(llmResNode.text || ''), /ERR_NET_REQUEST_FAILED/);
 
-    // L2975 save fail with raw secret -> Zero-Raw-Echo
-    root.querySelector('[data-testid="ko-qs-save"]').click();
+    // Save fail with raw secret -> Zero-Raw-Echo
+    overlayCtrl.triggerAction('save-settings');
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').textContent.includes(RAW_LEAK), false);
-    assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /ERR_SETTINGS_SAVE_FAILED/);
+    const feedback2 = findNodeById(overlayCtrl.getTree(), 'qs-feedback-alert');
+    assert.equal(String(feedback2.text || '').includes(RAW_LEAK), false);
+    assert.match(String(feedback2.text || ''), /ERR_SETTINGS_SAVE_FAILED/);
 
-    // Switch to Cloud API -> test L2584 (models fail), L3090 (probe fail), AND L3086 (probe ok sample keeps redactUiText!)
-    root.querySelector('[data-testid="ko-qs-engine-cloud-api"]').click();
+    // Switch to Cloud API -> test models fail, probe fail, AND probe ok sample keeps redactUiText!
+    overlayCtrl.triggerChange('provider', 'cloud-api');
     await new Promise((r) => setTimeout(r, 20));
-    const cloudResEl = root.querySelector('[data-testid="ko-qs-cloud-test-result"]');
 
-    root.querySelector('[data-testid="ko-qs-cloud-models-refresh"]').click();
+    overlayCtrl.triggerAction('fetch-cloud-models');
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(cloudResEl.textContent.includes(RAW_LEAK), false);
-    assert.match(cloudResEl.textContent, /모델 목록 불러오기 실패/);
+    let cloudResNode = findNodeById(overlayCtrl.getTree(), 'qs-cloud-test-result');
+    assert.equal(String(cloudResNode.text || '').includes(RAW_LEAK), false);
+    assert.match(String(cloudResNode.text || ''), /모델 목록 불러오기 실패/);
 
-    root.querySelector('[data-testid="ko-qs-cloud-test"]').click();
+    overlayCtrl.triggerAction('test-cloud');
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(cloudResEl.textContent.includes(RAW_LEAK), false);
-    assert.match(cloudResEl.textContent, /연결 실패/);
+    cloudResNode = findNodeById(overlayCtrl.getTree(), 'qs-cloud-test-result');
+    assert.equal(String(cloudResNode.text || '').includes(RAW_LEAK), false);
+    assert.match(String(cloudResNode.text || ''), /연결 실패/);
 
-    // L3086: probe.ok sample output keeps redactUiText (NOT Zero-Raw-Echo)
+    // Probe ok sample output keeps redactUiText (NOT Zero-Raw-Echo)
     fetchHandler = async () => ({
       ok: true,
       status: 200,
       json: async () => ({ choices: [{ message: { content: '준비됨 SAMPLE_SECRET_12345' } }] }),
     });
-    root.querySelector('[data-testid="ko-qs-cloud-test"]').click();
+    overlayCtrl.triggerAction('test-cloud');
     await new Promise((r) => setTimeout(r, 20));
-    assert.match(cloudResEl.textContent, /연결 성공 · 응답: 준비됨 \[HOST_MASKED\]/);
+    cloudResNode = findNodeById(overlayCtrl.getTree(), 'qs-cloud-test-result');
+    assert.match(String(cloudResNode.text || ''), /연결 성공 · 응답: 준비됨 \[HOST_MASKED\]/);
 
-    // L1179, L1200, L1236 update bar + release link + export/import/clipboard raw failures
-    root.querySelector('[data-testid="ko-qs-update-release"]').click();
-    root.querySelector('[data-testid="ko-qs-update-check"]').click();
+    // Update bar + release link + export/import/clipboard raw failures
+    overlayCtrl.triggerAction('open-release');
+    overlayCtrl.triggerAction('check-update');
     await new Promise((r) => setTimeout(r, 20));
-    root.querySelector('[data-testid="ko-qs-update-apply"]').click();
-    root.querySelector('[data-testid="ko-qs-export-settings"]').click();
-    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
-    root.querySelector('[data-testid="ko-qs-copy-diag"]').click();
+    overlayCtrl.triggerAction('apply-update');
+    overlayCtrl.triggerAction('export-settings');
+    overlayCtrl.triggerAction('import-settings');
+    overlayCtrl.triggerAction('copy-diagnostics');
     await new Promise((r) => setTimeout(r, 30));
 
-    assert.equal(root.querySelector('[data-testid="ko-qs-update-status"]').textContent.includes(RAW_LEAK), false);
+    const updateStatusNode = findNodeById(overlayCtrl.getTree(), 'qs-update-status');
+    assert.equal(String(updateStatusNode && updateStatusNode.text || '').includes(RAW_LEAK), false);
     for (const toast of toasts) {
       assert.equal(String(toast.message || '').includes(RAW_LEAK), false, `Toast leaked raw secret: ${toast.message}`);
     }
@@ -750,12 +752,12 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
 // ============================================================================
 // TC-V410-06: scripts/pack-release.js rejectHardlinks & path collision guards
 // ============================================================================
-test('TC-V410-06: pack-release rejects hardlinks (nlink > 1) and case-insensitive / file-dir archive path collisions', () => {
+test('TC-V410-06: pack-release rejects hardlinks (nlink > 1) and case-insensitive / file-dir archive path collisions', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0062', () => {
   // 1. Path collision checks (exact duplicate, case-insensitive collision, file-vs-directory prefix collision)
   assert.doesNotThrow(() =>
     assertNoArchivePathCollisions([
@@ -785,7 +787,7 @@ test('TC-V410-06: pack-release rejects hardlinks (nlink > 1) and case-insensitiv
   try {
     const fakeRepo = path.join(tmpBase, 'repo');
     const outDir = path.join(tmpBase, 'out');
-    for (const d of ['host', 'scripts', 'skills', 'src']) {
+    for (const d of ['host', 'scripts', 'skills', 'src', 'vendor']) {
       fs.mkdirSync(path.join(fakeRepo, d), { recursive: true });
     }
     for (const f of ['LICENSE', 'README.md', 'addon-manifest.v4.json', 'package-lock.json', 'package.json', 'plugin.json']) {
@@ -805,7 +807,7 @@ test('TC-V410-06: pack-release rejects hardlinks (nlink > 1) and case-insensitiv
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // TC-V410-07: Real Extenra v4.1.0 SDK & ag-addon check End-to-End Parity
@@ -813,7 +815,7 @@ test('TC-V410-06: pack-release rejects hardlinks (nlink > 1) and case-insensitiv
 test(
   'TC-V410-07: Real Extenra v5.0.0 SDK createTestHost verifies hasStructuredDiagnostics, ctx.security.sanitizeError, settingsBridge.rejectSecrets: true, and ag-addon check',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra v5.0.0 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0063', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra repository is required to run SDK parity tests in CI');
@@ -825,7 +827,7 @@ test(
     // 1. Real Extenra createTestHost Desktop parity
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       themeMode: 'dark',
       initialSettings: {
         'ko-thought-translator': {
@@ -931,5 +933,5 @@ test(
     } finally {
       host.disposePlugin('ko-thought-translator');
     }
-  }
+  })
 );

@@ -1,8 +1,15 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UNIT');
 const assert = require('node:assert/strict');
 const { Window } = require('happy-dom');
+const {
+  createDeclarativeOverlayController,
+  findNodeById,
+  isNodeVisible,
+} = require('./_declarative-ui-helper');
 
 const indexMod = require('../../src/index');
 const {
@@ -37,7 +44,7 @@ function closeWindowSafe(win) {
     if (typeof win.close === 'function') {
       win.close();
     }
-  } catch (_err) {}
+  } catch (err) { if (!err || err.code !== 'ENOENT') throw err; }
 }
 
 function flushMicrotasks(ticks = 4) {
@@ -232,7 +239,7 @@ function createPureV3Context(overrides = {}) {
 // 1. src/index.js
 // =============================================================================
 
-test('src/index.js: mountIfBrowser handles missing window/doc, auto-mount opt-out, non-top frames, and throwing win.top', () => {
+test('src/index.js: mountIfBrowser handles missing window/doc, auto-mount opt-out, non-top frames, and throwing win.top', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0037', () => {
   assert.equal(mountIfBrowser(null), null);
   assert.equal(mountIfBrowser({}), null);
 
@@ -276,9 +283,9 @@ test('src/index.js: mountIfBrowser handles missing window/doc, auto-mount opt-ou
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
-test('src/index.js: mountIfBrowser standalone hot-reload dispose, initial settings, open/closeQuickSettings, and throwing onDispose', () => {
+test('src/index.js: mountIfBrowser standalone hot-reload dispose, initial settings, open/closeQuickSettings, and throwing onDispose', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0038', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     let prevDisposed = 0;
@@ -323,9 +330,9 @@ test('src/index.js: mountIfBrowser standalone hot-reload dispose, initial settin
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
-test('src/index.js: module load has zero top-level side effects and exports setup(ctx) / activate(ctx) for Extenra v6.0.0', () => {
+test('src/index.js: module load has zero top-level side effects and exports setup(ctx) / activate(ctx) for Extenra v6.0.0', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0039', () => {
   const indexPath = require.resolve('../../src/index');
   const origCacheEntry = require.cache[indexPath];
   const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window');
@@ -382,13 +389,13 @@ test('src/index.js: module load has zero top-level side effects and exports setu
     closeWindowSafe(win1);
     closeWindowSafe(win2);
   }
-});
+}));
 
 // =============================================================================
 // 2. src/adapters/antigravity/host-capability-adapter.js
 // =============================================================================
 
-test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwareFetch abort, fallback, and error paths', async () => {
+test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwareFetch abort, fallback, and error paths', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0040', async () => {
   const v3NoEnv = { apiVersion: 3, ui: {}, lifecycle: {}, net: { fetch: async () => ({ ok: true }) } };
   assert.equal(shouldUseV3NetFetch('https://api.openai.com/v1/models', null), false);
   assert.equal(shouldUseV3NetFetch('https://api.openai.com/v1/models', v3NoEnv), false);
@@ -411,7 +418,7 @@ test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwar
   const noFallback = createHostAwareFetch({ hostCapability: null, fallbackFetch: null });
   await assert.rejects(() => noFallback('https://api.openai.com/v1/models', null), /ERR_NET_FETCH_FALLBACK_UNAVAILABLE/);
 
-  // Non-whitelisted URL in host-managed mode fails closed with ERR_NET_HOST_NOT_ALLOWED (I-0052 SEC-03)
+  // Non-whitelisted URL in host-managed mode fails closed with ERR_NET_HOST_NOT_ALLOWED
   const nonWhitelisted = createHostAwareFetch({ hostCapability: v3Full, fallbackFetch: null });
   await assert.rejects(() => nonWhitelisted('https://unlisted.example.com/api'), /ERR_NET_HOST_NOT_ALLOWED/);
 
@@ -458,7 +465,7 @@ test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwar
   assert.equal(minRes.statusText, '');
   assert.equal(await minRes.text(), '');
 
-  // Fail-closed on ERR_NET_HOST_NOT_ALLOWED / ERR_NET_LOOPBACK_NOT_ALLOWED (I-0052 SEC-03: zero fallbackFetch bypass)
+  // Fail-closed on ERR_NET_HOST_NOT_ALLOWED / ERR_NET_LOOPBACK_NOT_ALLOWED
   let fallbackCalls = 0;
   const v3HostDenied = {
     ...v3Full,
@@ -494,9 +501,9 @@ test('host-capability-adapter: shouldUseV3NetFetch edge cases and createHostAwar
   assert.equal(errRes.ok, false);
   assert.equal(errRes.status, 500);
   assert.equal(await errRes.text(), 'err');
-});
+}));
 
-test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/edge paths, secrets facade, and nativeSettingsBridge', async () => {
+test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/edge paths, secrets facade, and nativeSettingsBridge', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0041', async () => {
   // 1. Pure V3 with storage bridge, invalid initial stored value, throwing onDidChange/onDispose, and saveSettings edge cases
   let setShouldFail = false;
   let setErrorObj = null;
@@ -769,13 +776,13 @@ test('host-capability-adapter: sanitizeStoredSettings, V3 storage bridge error/e
   const adaptedKeys = createHostCapabilityAdapter(v3SecretsKeys.ctx);
   assert.equal(adaptedKeys.secrets.getPersistenceMode(), 'os-encrypted');
   assert.deepEqual(await adaptedKeys.secrets.keys(), ['cloud_api_key_openai']);
-});
+}));
 
 // =============================================================================
 // 3. src/runtime/observer-scheduler.js
 // =============================================================================
 
-test('observer-scheduler: session switch freeze timer, fallback views, fastPass/scanAll defaults, error reporting, and MutationObserver branches', async () => {
+test('observer-scheduler: session switch freeze timer, fallback views, fastPass/scanAll defaults, error reporting, and MutationObserver contracts', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0042', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const timers = createFakeTimers();
   let capturedObserverCb = null;
@@ -1081,7 +1088,7 @@ test('observer-scheduler: session switch freeze timer, fallback views, fastPass/
     assert.deepEqual(getScanCounts(), beforeDisabled, 'disabled scheduler must execute zero scans');
     enabledFlag = true;
 
-    // 5) Microtask catch branch (line 296) when isEnabled throws inside microtask
+    // 5) Microtask catch branch when isEnabled throws inside microtask
     let throwInEnabled = false;
     const errScheduler = createObserverScheduler({
       targetWin: fakeWin,
@@ -1178,13 +1185,13 @@ test('observer-scheduler: session switch freeze timer, fallback views, fastPass/
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
 // =============================================================================
 // 4. src/runtime/bootstrap.js
 // =============================================================================
 
-test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, customProviders sync, cloudApiConfig subscribers, and saveSettings paths', async () => {
+test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, customProviders sync, cloudApiConfig subscribers, and saveSettings paths', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0043', async () => {
   // canonicalizeProviderId edge cases
   assert.equal(canonicalizeProviderId(123), null);
   assert.equal(canonicalizeProviderId('__proto__'), null);
@@ -1234,7 +1241,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
     const noSaveRes = await throwingBridgeRt.saveSettings({ enabled: true, provider: 'google-translate' });
     assert.equal(noSaveRes.ok, false);
     assert.equal(noSaveRes.reason, 'ERR_HOST_SAVE_UNSUPPORTED');
-    // Enable & start briefly so isHostIgnoredElement catch path (lines 367-368) is exercised
+    // Enable & start briefly so isHostIgnoredElement catch path is exercised
     throwingBridgeRt.updateSettings({ enabled: true, provider: 'google-translate' });
     throwingBridgeRt.start();
     throwingBridgeRt.scanAll();
@@ -1427,7 +1434,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
         responsePath: 'text',
       });
       assert.equal(impId, 'imp-one');
-      // Select decl-ok then remove it from customProviders -> triggers syncDesiredProviderFromExternal (line 676)
+      // Select decl-ok then remove it from customProviders -> triggers syncDesiredProviderFromExternal
       standaloneRt.updateSettings({ provider: 'decl-ok' });
       standaloneRt.updateSettings({ customProviders: [] });
       assert.equal(standaloneRt.getStatus().availableProviders.includes('decl-ok'), false);
@@ -1468,7 +1475,7 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
       assert.equal(standaloneRt.getStatus().showThinking, false);
       assert.equal(doc.documentElement.getAttribute('data-agy-hide-thinking'), '1');
 
-      // Trigger scanAll error path (lines 478-480), then recover scanError with clean scanAll
+      // Trigger scanAll error path, then recover scanError with clean scanAll
       scanShouldThrow = true;
       standaloneRt.scanAll();
       assert.equal(standaloneRt.getStatus().lastError, 'ERR_UNKNOWN');
@@ -1494,13 +1501,13 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
       assert.equal(savedStandalone.ok, true);
       assert.equal(savedStandalone.persisted, false);
 
-      // Trigger onTranslationError callback via always-fail provider (lines 347-348)
+      // Trigger onTranslationError callback via always-fail provider
       triggerTranslateError = true;
       standaloneRt.scanAll();
       await flushMicrotasks(8);
       assert.equal(standaloneRt.getStatus().lastError, 'ERR_UNKNOWN');
 
-      // Trigger scheduler onError callback via DOM mutation causing fastPass error (lines 504-505)
+      // Trigger scheduler onError callback via DOM mutation causing fastPass error
       fastPassShouldThrow = true;
       const mutNode = doc.createElement('div');
       mutNode.textContent = 'Trigger mutation';
@@ -1539,13 +1546,13 @@ test('bootstrap: canonicalizeProviderId, validation errors, host bridge errors, 
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
 // =============================================================================
 // 5. src/adapters/antigravity/quick-settings-ui.js
 // =============================================================================
 
-test('quick-settings-ui: pure helpers, validation error, statusbar fallback/errors, and fallback portal lifecycle', async () => {
+test('quick-settings-ui: pure helpers, validation error, statusbar fallback/errors, and fallback portal lifecycle', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0044', async () => {
   // Helper functions
   assert.equal(isTranslationActiveStatus({ enabled: true, translateStaticUi: false, translateThinking: false }), false);
   assert.deepEqual(deriveToggleSaveState({ translateStaticUi: false, translateThinking: false, showThinking: false }), {
@@ -1604,7 +1611,7 @@ test('quick-settings-ui: pure helpers, validation error, statusbar fallback/erro
       retranslateNow() {},
     };
 
-    // Standalone (no hostCapability) -> uses createFallbackPortal
+    // Standalone (no hostCapability) -> uses headless declarative fallback handle
     const ui = createQuickSettingsUi({ win, doc, translator: mockTranslator, hostCapability: null });
     ui.start();
 
@@ -1612,59 +1619,31 @@ test('quick-settings-ui: pure helpers, validation error, statusbar fallback/erro
     win.dispatchEvent(new win.Event('blur'));
     doc.dispatchEvent(new win.MouseEvent('mousedown', { shiftKey: true }));
 
-    // Open fallback portal -> shows ERR_HOST_SAVE_UNSUPPORTED feedback because canSaveSettings === false
-    const portal = ui.openModal();
-    assert.ok(portal);
+    // Open headless portal -> shows ERR_HOST_SAVE_UNSUPPORTED feedback because canSaveSettings === false
+    assert.equal(ui.openModal(), true);
     assert.equal(ui.isModalOpen(), true);
-    const root = ui.getOpenModalRoot();
-    assert.ok(root);
-    assert.match(root.querySelector('[data-testid="ko-qs-status-badge"]').textContent, /활성 · my-custom/);
-    assert.ok(root.querySelector('[data-testid="ko-qs-engine-my-custom"]'));
-    assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /구버전/);
-
-    // Calling openModal again while open updates feedback and returns same portal
-    const samePortal = ui.openModal({ initialError: '이미 열림 오류' });
-    assert.equal(samePortal, portal);
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, '이미 열림 오류');
-
-    // Escape key with isComposing ignored, normal Escape closes fallback portal
-    win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', isComposing: true }));
-    assert.equal(ui.isModalOpen(), true);
-    win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' }));
-    assert.equal(ui.isModalOpen(), false);
-    // Double close on fallback portal is a safe no-op
-    portal.close();
     assert.equal(ui.getOpenModalRoot(), null);
+    const handle = ui.getActiveOverlayHandle();
+    assert.ok(handle);
+    assert.match(findNodeById(handle.getTree(), 'qs-status-badge').text, /활성 · my-custom/);
+    const engineSeg = findNodeById(handle.getTree(), 'qs-engine-segmented');
+    assert.ok(engineSeg.options.some((o) => o.value === 'my-custom'));
+    assert.match(findNodeById(handle.getTree(), 'qs-feedback-alert').text, /구버전/);
 
-    // Fallback portal when shadowHost.attachShadow is unavailable (lines 827-828)
-    const origCreateElement = doc.createElement.bind(doc);
-    let strippedOnce = false;
-    doc.createElement = function createElNoShadow(tag) {
-      const el = origCreateElement(tag);
-      if (!strippedOnce && tag === 'div') {
-        strippedOnce = true;
-        el.attachShadow = undefined;
-      }
-      return el;
-    };
-    try {
-      const noShadowPortal = ui.openModal();
-      assert.ok(noShadowPortal);
-      assert.ok(noShadowPortal.bodyEl);
-      ui.closeModal();
-    } finally {
-      doc.createElement = origCreateElement;
-    }
+    // Calling openModal again while open re-creates session with initialError
+    assert.equal(ui.openModal({ initialError: '이미 열림 오류' }), true);
+    assert.equal(findNodeById(ui.getActiveOverlayHandle().getTree(), 'qs-feedback-alert').text, '이미 열림 오류');
 
-    // Reopen and close via backdrop click on <dialog>
-    const portal2 = ui.openModal();
-    portal2.element.dispatchEvent(new win.MouseEvent('click'));
+    // Close via declarative action and double-close safety
+    ui.getActiveOverlayHandle().triggerAction('close-modal');
     assert.equal(ui.isModalOpen(), false);
+    handle.close();
+    assert.equal(ui.getActiveOverlayHandle(), null);
 
     // toggleModal opens then closes
-    assert.ok(ui.toggleModal());
+    assert.equal(ui.toggleModal(), true);
     assert.equal(ui.isModalOpen(), true);
-    assert.equal(ui.toggleModal(), null);
+    assert.equal(ui.toggleModal(), false);
     assert.equal(ui.isModalOpen(), false);
 
     // toggleEngineQuick failure opens modal with formatted error message (all error codes)
@@ -1677,7 +1656,7 @@ test('quick-settings-ui: pure helpers, validation error, statusbar fallback/erro
       saveResult = { ok: false, reason };
       await ui.toggleEngineQuick();
       assert.equal(ui.isModalOpen(), true);
-      assert.match(ui.getOpenModalRoot().querySelector('[data-testid="ko-qs-feedback"]').textContent, expectedRe);
+      assert.match(findNodeById(ui.getActiveOverlayHandle().getTree(), 'qs-feedback-alert').text, expectedRe);
       ui.closeModal();
     }
 
@@ -1685,15 +1664,15 @@ test('quick-settings-ui: pure helpers, validation error, statusbar fallback/erro
     ui.start();
     ui.dispose();
     ui.dispose();
-    assert.equal(ui.openModal(), null);
+    assert.equal(ui.openModal(), false);
     assert.equal(ui.syncStatusbarButton(), false);
     assert.equal(await ui.toggleEngineQuick(), null);
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
-test('quick-settings-ui: Pure V3 statusbar transitions, registerSettingsPage render/close, zero polling timer, and function disposers', () => {
+test('quick-settings-ui: Pure V3 statusbar transitions, registerSettingsPage render/close, zero polling timer, and function disposers', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0045', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const timers = createFakeTimers();
   win.setInterval = timers.setInterval;
@@ -1747,38 +1726,27 @@ test('quick-settings-ui: Pure V3 statusbar transitions, registerSettingsPage ren
     assert.equal(legacyCalls, 0);
     assert.equal(v3.statusItems[0].disposed, false);
 
-    // Exercise Tier-1 registerSettingsPage render & onClose
+    // Exercise Tier-2 Declarative registerSettingsPage (getSchema / getState / onAction / onClose)
     assert.equal(v3.settingsPages.length, 1);
     const pageDef = v3.settingsPages[0].def;
-    const canvasRoot = doc.createElement('div');
-    doc.body.appendChild(canvasRoot);
-    // Open a fallback modal first so render() closes the existing portal
-    const prevPortal = ui.openModal();
-    assert.equal(ui.isModalOpen(), true);
-    assert.equal(prevPortal.element.isConnected, true);
-    let handleClosed = 0;
-    const handle1 = {
-      close() {
-        handleClosed += 1;
-      },
-    };
-    pageDef.render(canvasRoot, handle1);
-    assert.equal(prevPortal.element.isConnected, false, 'settings page render must close and detach existing fallback modal');
-    // Clicking cancel inside settings page calls handle.close()
-    canvasRoot.querySelector('[data-testid="ko-qs-cancel"]').click();
-    assert.equal(handleClosed, 1);
+    assert.equal(typeof pageDef.getSchema, 'function');
+    assert.equal(typeof pageDef.getState, 'function');
+    assert.equal(typeof pageDef.onChange, 'function');
+    assert.equal(typeof pageDef.onAction, 'function');
+    assert.equal(typeof pageDef.onClose, 'function');
 
-    // Render again with handle without .close -> falls back to closeModal()
-    const canvasRoot2 = doc.createElement('div');
-    doc.body.appendChild(canvasRoot2);
-    pageDef.render(canvasRoot2, {});
+    // Opening settings page closes any active modal portal first
+    assert.equal(ui.openModal(), true);
     assert.equal(ui.isModalOpen(), true);
-    canvasRoot2.querySelector('[data-testid="ko-qs-cancel"]').click();
-    assert.equal(ui.isModalOpen(), false, 'cancel button without handle.close must close active portal via closeModal()');
-    pageDef.render(canvasRoot2, {});
-    assert.equal(ui.isModalOpen(), true);
+    const pageTree = pageDef.getSchema();
+    const pageState = pageDef.getState();
+    assert.equal(ui.isModalOpen(), false, 'settings page getSchema must close existing modal portal');
+    assert.equal(pageTree.type, 'stack');
+    assert.equal(pageState.provider, 'google-translate');
+
+    pageDef.onAction({ actionId: 'close-modal', state: pageState });
     pageDef.onClose();
-    assert.equal(ui.isModalOpen(), false, 'settings page onClose must clear active portal state');
+    assert.equal(ui.isModalOpen(), false);
 
     ui.dispose();
     assert.equal(regCmdCleanupCount, 2);
@@ -1794,9 +1762,9 @@ test('quick-settings-ui: Pure V3 statusbar transitions, registerSettingsPage ren
   } finally {
     closeWindowSafe(win);
   }
-});
+}));
 
-test('quick-settings-ui: LLM & Cloud API validation errors, connection test failures, live model refresh, persistence modes, and Enter submit', async () => {
+test('quick-settings-ui: LLM & Cloud API validation errors, connection test failures, live model refresh, persistence modes, and Enter submit', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0046', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const timers = createFakeTimers();
   win.setTimeout = timers.setTimeout;
@@ -1861,47 +1829,33 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
     });
     ui.openModal();
     await flushMicrotasks(8);
-    const root = ui.getOpenModalRoot();
+    const handle = ui.getActiveOverlayHandle();
+    const getNode = (id) => findNodeById(handle.getTree(), id);
 
     // Persistence label: remote-bridge -> session-memory -> unknown -> throwing has()
-    assert.match(root.querySelector('[data-testid="ko-qs-cloud-key-status"]').textContent, /Remote Bridge/);
+    assert.match(getNode('qs-cloud-key-status').text, /원격 브리지/);
     persistenceMode = 'session-memory';
-    const presetSel = root.querySelector('[data-testid="ko-qs-cloud-preset"]');
-    presetSel.value = 'anthropic';
-    presetSel.dispatchEvent(new win.Event('change'));
+    handle.triggerChange('cloudPreset', 'anthropic');
     await flushMicrotasks(8);
-    assert.match(root.querySelector('[data-testid="ko-qs-cloud-key-status"]').textContent, /세션 메모리/);
-    assert.equal(root.querySelector('[data-testid="ko-qs-cloud-key-status"]').getAttribute('data-state'), 'warn');
+    assert.match(getNode('qs-cloud-key-status').text, /세션 메모리/);
+    assert.equal(getNode('qs-cloud-key-status').variant, 'warning');
 
     persistenceMode = 'custom-unknown';
-    presetSel.value = 'openai';
-    presetSel.dispatchEvent(new win.Event('change'));
+    handle.triggerChange('cloudPreset', 'openai');
     await flushMicrotasks(8);
-    assert.match(root.querySelector('[data-testid="ko-qs-cloud-key-status"]').textContent, /미지원/);
+    assert.match(getNode('qs-cloud-key-status').text, /미지원/);
 
     hasKeyThrows = true;
-    presetSel.value = 'gemini';
-    presetSel.dispatchEvent(new win.Event('change'));
+    handle.triggerChange('cloudPreset', 'gemini');
     await flushMicrotasks(8);
-    assert.equal(root.querySelector('[data-testid="ko-qs-cloud-key-status"]').textContent, '확인 실패');
+    assert.equal(getNode('qs-cloud-key-status').text, '확인 실패');
     hasKeyThrows = false;
-    presetSel.value = 'openai';
-    presetSel.dispatchEvent(new win.Event('change'));
+    handle.triggerChange('cloudPreset', 'openai');
     await flushMicrotasks(8);
 
     // Select custom model mode, then refresh models -> exercises preserveCustomMode + !silent success/failure/errors
-    const modelSel = root.querySelector('[data-testid="ko-qs-cloud-model-select"]');
-    const modelInput = root.querySelector('[data-testid="ko-qs-cloud-model"]');
-    const refreshBtn = root.querySelector('[data-testid="ko-qs-cloud-models-refresh"]');
-    const apiKeyInput = root.querySelector('[data-testid="ko-qs-cloud-apikey"]');
-    const cloudResult = root.querySelector('[data-testid="ko-qs-cloud-test-result"]');
-    const cloudTestBtn = root.querySelector('[data-testid="ko-qs-cloud-test"]');
-    const saveBtn = root.querySelector('[data-testid="ko-qs-save"]');
-    const feedback = root.querySelector('[data-testid="ko-qs-feedback"]');
-
-    modelSel.value = '__custom__';
-    modelSel.dispatchEvent(new win.Event('change'));
-    assert.equal(modelInput.hidden, false);
+    handle.triggerChange('cloudModelSelection', '__custom__');
+    assert.equal(isNodeVisible(getNode('qs-cloud-model-custom'), handle.getState()), true);
 
     // 1) Refresh models succeeds & preserves custom mode
     fetchImpl = async () => ({
@@ -1910,17 +1864,17 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
       json: async () => ({ data: [{ id: 'gpt-4o-mini' }, { id: 'gpt-5-mini' }] }),
       text: async () => JSON.stringify({ data: [{ id: 'gpt-4o-mini' }, { id: 'gpt-5-mini' }] }),
     });
-    refreshBtn.click();
+    handle.triggerAction('fetch-cloud-models');
     await flushMicrotasks(8);
-    assert.match(cloudResult.textContent, /모델 목록 2개/);
-    assert.equal(modelSel.value, '__custom__');
-    assert.equal(modelInput.hidden, false);
+    assert.match(getNode('qs-cloud-test-result').text, /모델 목록 2개/);
+    assert.equal(handle.getState().cloudModelSelection, '__custom__');
+    assert.equal(isNodeVisible(getNode('qs-cloud-model-custom'), handle.getState()), true);
 
     // 2) Refresh models fails with HTTP 401
     fetchImpl = async () => ({ ok: false, status: 401, text: async () => '{"error":{"message":"bad key"}}' });
-    refreshBtn.click();
+    handle.triggerAction('fetch-cloud-models');
     await flushMicrotasks(8);
-    assert.match(cloudResult.textContent, /모델 목록 불러오기 실패/);
+    assert.match(getNode('qs-cloud-test-result').text, /모델 목록 불러오기 실패/);
 
     // 3) Refresh models with timeout abort firing mid-flight
     let abortedSeen = false;
@@ -1930,52 +1884,52 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
         reject(new Error('Aborted'));
       });
     });
-    refreshBtn.click();
+    handle.triggerAction('fetch-cloud-models');
     await flushMicrotasks(6);
     timers.runAllTimeouts();
     await flushMicrotasks(6);
     assert.equal(abortedSeen, true);
 
     // 4) Refresh models when pending secret save fails
-    apiKeyInput.value = 'sk-new-key';
+    handle.triggerChange('cloudApiKeyDraft', 'sk-new-key');
     setKeyRes = { ok: false, reason: 'ERR_VAULT_LOCKED' };
-    refreshBtn.click();
+    handle.triggerAction('fetch-cloud-models');
     await flushMicrotasks(8);
-    assert.match(cloudResult.textContent, /ERR_SECRETS_SAVE_FAILED/);
-    apiKeyInput.value = '';
+    assert.match(getNode('qs-cloud-test-result').text, /ERR_SECRETS_SAVE_FAILED/);
+    handle.triggerChange('cloudApiKeyDraft', '');
     setKeyRes = { ok: true };
 
     // 5) Refresh models when no key stored
     hasKeyVal = false;
-    refreshBtn.click();
+    handle.triggerAction('fetch-cloud-models');
     await flushMicrotasks(8);
-    assert.match(cloudResult.textContent, /API 키를 입력한 뒤/);
+    assert.match(getNode('qs-cloud-test-result').text, /API 키를 입력한 뒤/);
 
     // 6) Cloud test button: missing model, secret save fail, missing key, probe failure, abort timeout
-    modelInput.value = '';
-    cloudTestBtn.click();
+    handle.triggerChange('cloudModel', '');
+    handle.triggerAction('test-cloud');
     await flushMicrotasks(6);
-    assert.match(cloudResult.textContent, /모델을 선택하거나 직접 입력/);
+    assert.match(getNode('qs-cloud-test-result').text, /모델을 선택하거나 직접 입력/);
 
-    modelInput.value = 'gpt-4o-mini';
-    apiKeyInput.value = 'sk-fail';
+    handle.triggerChange('cloudModel', 'gpt-4o-mini');
+    handle.triggerChange('cloudApiKeyDraft', 'sk-fail');
     setKeyRes = { ok: false, reason: 'ERR_KEY_FAIL' };
-    cloudTestBtn.click();
+    handle.triggerAction('test-cloud');
     await flushMicrotasks(8);
-    assert.match(cloudResult.textContent, /ERR_SECRETS_SAVE_FAILED/);
-    apiKeyInput.value = '';
+    assert.match(getNode('qs-cloud-test-result').text, /ERR_SECRETS_SAVE_FAILED/);
+    handle.triggerChange('cloudApiKeyDraft', '');
     setKeyRes = { ok: true };
 
     hasKeyVal = false;
-    cloudTestBtn.click();
+    handle.triggerAction('test-cloud');
     await flushMicrotasks(8);
-    assert.match(cloudResult.textContent, /API 키가 등록되지 않았습니다/);
+    assert.match(getNode('qs-cloud-test-result').text, /API 키가 등록되지 않았습니다/);
 
     hasKeyVal = true;
     fetchImpl = async () => ({ ok: false, status: 403, text: async () => 'forbidden' });
-    cloudTestBtn.click();
+    handle.triggerAction('test-cloud');
     await flushMicrotasks(8);
-    assert.match(cloudResult.textContent, /연결 실패/);
+    assert.match(getNode('qs-cloud-test-result').text, /연결 실패/);
 
     let cloudAborted = false;
     fetchImpl = (_url, opts) => new Promise((_resolve, reject) => {
@@ -1984,55 +1938,50 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
         reject(new Error('Aborted'));
       });
     });
-    cloudTestBtn.click();
+    handle.triggerAction('test-cloud');
     await flushMicrotasks(6);
     timers.runAllTimeouts();
     await flushMicrotasks(6);
     assert.equal(cloudAborted, true);
 
     // 7) Save validation errors: LLM secret query, LLM timeout range, Cloud empty model, Cloud secret fail, saveSettings fail
-    const urlInput = root.querySelector('[data-testid="ko-qs-llm-url"]');
-    const timeoutInput = root.querySelector('[data-testid="ko-qs-llm-timeout"]');
-    const llmTestBtn = root.querySelector('[data-testid="ko-qs-llm-test"]');
-    const llmTestResult = root.querySelector('[data-testid="ko-qs-llm-test-result"]');
-
-    urlInput.value = 'http://127.0.0.1:11434/?api_key=leak';
-    saveBtn.click();
+    handle.triggerChange('llmBaseUrl', 'http://127.0.0.1:11434/?api_key=leak');
+    handle.triggerAction('save-settings');
     await flushMicrotasks(4);
-    assert.match(feedback.textContent, /비밀 쿼리 파라미터/);
+    assert.match(getNode('qs-feedback-alert').text, /비밀 쿼리 파라미터/);
 
     // LLM test button with invalid input
-    llmTestBtn.click();
+    handle.triggerAction('test-llm');
     await flushMicrotasks(4);
-    assert.match(llmTestResult.textContent, /비밀 쿼리 파라미터/);
+    assert.match(getNode('qs-llm-test-result').text, /비밀 쿼리 파라미터/);
 
-    urlInput.value = 'http://127.0.0.1:11434';
-    timeoutInput.value = '100';
-    saveBtn.click();
+    handle.triggerChange('llmBaseUrl', 'http://127.0.0.1:11434');
+    handle.triggerChange('llmTimeoutMs', '100');
+    handle.triggerAction('save-settings');
     await flushMicrotasks(4);
-    assert.match(feedback.textContent, /1000~120000ms/);
-    timeoutInput.value = '15000';
+    assert.match(getNode('qs-feedback-alert').text, /1000~120000ms/);
+    handle.triggerChange('llmTimeoutMs', '15000');
 
     // LLM test button: HTTP 503, OpenAI { data: [...] }, invalid JSON, network rejection, timeout abort
     fetchImpl = async () => ({ ok: false, status: 503 });
-    llmTestBtn.click();
+    handle.triggerAction('test-llm');
     await flushMicrotasks(6);
-    assert.match(llmTestResult.textContent, /HTTP 503/);
+    assert.match(getNode('qs-llm-test-result').text, /HTTP 503/);
 
     fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'a' }, { id: 'b' }] }) });
-    llmTestBtn.click();
+    handle.triggerAction('test-llm');
     await flushMicrotasks(6);
-    assert.match(llmTestResult.textContent, /모델 2개 확인/);
+    assert.match(getNode('qs-llm-test-result').text, /모델 2개 확인/);
 
     fetchImpl = async () => ({ ok: true, status: 200, json: async () => { throw new Error('bad json'); } });
-    llmTestBtn.click();
+    handle.triggerAction('test-llm');
     await flushMicrotasks(6);
-    assert.equal(llmTestResult.textContent, '연결 성공');
+    assert.match(getNode('qs-llm-test-result').text, /ERR_LLM_INVALID_RESPONSE/);
 
     fetchImpl = async () => { throw new Error('ECONNREFUSED'); };
-    llmTestBtn.click();
+    handle.triggerAction('test-llm');
     await flushMicrotasks(6);
-    assert.match(llmTestResult.textContent, /ECONNREFUSED/);
+    assert.match(getNode('qs-llm-test-result').text, /ECONNREFUSED/);
 
     let llmAborted = false;
     fetchImpl = (_url, opts) => new Promise((_resolve, reject) => {
@@ -2041,55 +1990,51 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
         reject(new Error('Aborted'));
       });
     });
-    llmTestBtn.click();
+    handle.triggerAction('test-llm');
     await flushMicrotasks(4);
     timers.runAllTimeouts();
     await flushMicrotasks(4);
     assert.equal(llmAborted, true);
 
     // Cloud save errors: empty model, secret save fail, translator.saveSettings failure
-    modelInput.value = '';
-    saveBtn.click();
+    handle.triggerChange('cloudModel', '');
+    handle.triggerAction('save-settings');
     await flushMicrotasks(4);
-    assert.match(feedback.textContent, /모델을 선택하거나 직접 입력/);
+    assert.match(getNode('qs-feedback-alert').text, /모델을 선택하거나 직접 입력/);
 
-    modelInput.value = 'gpt-4o-mini';
-    apiKeyInput.value = 'sk-bad';
+    handle.triggerChange('cloudModel', 'gpt-4o-mini');
+    handle.triggerChange('cloudApiKeyDraft', 'sk-bad');
     setKeyRes = { ok: false, reason: 'ERR_SECRET_REJECTED' };
-    saveBtn.click();
+    handle.triggerAction('save-settings');
     await flushMicrotasks(6);
-    assert.match(feedback.textContent, /ERR_SECRETS_SAVE_FAILED/);
+    assert.match(getNode('qs-feedback-alert').text, /ERR_SECRETS_SAVE_FAILED/);
 
     // Toggle secretsFacade.available = false to exercise unavailable guards inside click/save handlers
     secretsAvailable = false;
-    saveBtn.click();
+    handle.triggerAction('save-settings');
     await flushMicrotasks(6);
-    assert.match(feedback.textContent, /ERR_SECRETS_UNAVAILABLE/);
+    assert.match(getNode('qs-feedback-alert').text, /ERR_SECRETS_UNAVAILABLE/);
 
-    refreshBtn.click();
+    handle.triggerAction('fetch-cloud-models');
     await flushMicrotasks(4);
-    assert.match(cloudResult.textContent, /시크릿 저장소가 필요합니다/);
+    assert.match(getNode('qs-cloud-test-result').text, /시크릿 저장소가 필요합니다/);
 
-    cloudTestBtn.click();
+    handle.triggerAction('test-cloud');
     await flushMicrotasks(4);
-    assert.match(cloudResult.textContent, /시크릿 저장소가 필요합니다/);
+    assert.match(getNode('qs-cloud-test-result').text, /시크릿 저장소가 필요합니다/);
 
     secretsAvailable = true;
-    apiKeyInput.value = '';
+    handle.triggerChange('cloudApiKeyDraft', '');
     setKeyRes = { ok: true };
     saveSettingsRes = { ok: false, reason: 'ERR_SETTINGS_WRITE_FAILED' };
-    saveBtn.click();
+    handle.triggerAction('save-settings');
     await flushMicrotasks(6);
-    assert.match(feedback.textContent, /저장하지 못했습니다/);
+    assert.match(getNode('qs-feedback-alert').text, /저장하지 못했습니다/);
 
-    // IME-safe Enter key submit on text input
+    // Save succeeds and closes modal
     saveSettingsRes = { ok: true };
     const prevSaveCalls = saveCalls;
-    urlInput.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
-    await flushMicrotasks(4);
-    assert.equal(saveCalls, prevSaveCalls);
-
-    urlInput.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter' }));
+    handle.triggerAction('save-settings');
     await flushMicrotasks(6);
     assert.equal(saveCalls, prevSaveCalls + 1);
     assert.equal(ui.isModalOpen(), false);
@@ -2117,21 +2062,21 @@ test('quick-settings-ui: LLM & Cloud API validation errors, connection test fail
 
     uiNoFetch.openModal();
     await flushMicrotasks(6);
-    const nfRoot = uiNoFetch.getOpenModalRoot();
-    nfRoot.querySelector('[data-testid="ko-qs-llm-test"]').click();
+    const nfHandle = uiNoFetch.getActiveOverlayHandle();
+    nfHandle.triggerAction('test-llm');
     await flushMicrotasks(4);
-    assert.match(nfRoot.querySelector('[data-testid="ko-qs-llm-test-result"]').textContent, /fetch API/);
+    assert.match(findNodeById(nfHandle.getTree(), 'qs-llm-test-result').text, /fetch API/);
 
-    nfRoot.querySelector('[data-testid="ko-qs-cloud-test"]').click();
+    nfHandle.triggerAction('test-cloud');
     await flushMicrotasks(4);
-    assert.match(nfRoot.querySelector('[data-testid="ko-qs-cloud-test-result"]').textContent, /fetch API/);
+    assert.match(findNodeById(nfHandle.getTree(), 'qs-cloud-test-result').text, /fetch API/);
 
-    nfRoot.querySelector('[data-testid="ko-qs-cloud-models-refresh"]').click();
+    nfHandle.triggerAction('fetch-cloud-models');
     await flushMicrotasks(4);
-    assert.match(nfRoot.querySelector('[data-testid="ko-qs-cloud-test-result"]').textContent, /fetch API/);
+    assert.match(findNodeById(nfHandle.getTree(), 'qs-cloud-test-result').text, /fetch API/);
 
     uiNoFetch.dispose();
   } finally {
     closeWindowSafe(win);
   }
-});
+}));

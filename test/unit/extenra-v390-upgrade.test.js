@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -46,7 +48,7 @@ function makeMinimalV3Ctx(overrides = {}) {
   };
 }
 
-test('host/addon-registry rejects Extenra v3.9.0 reserved settingsBridge filenames including port-allocations.json', () => {
+test('host/addon-registry rejects Extenra v3.9.0 reserved settingsBridge filenames including port-allocations.json', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0036', () => {
   const base = loadSourceAddonManifest(MANIFEST_PATH);
   const reservedFiles = [
     'port-allocations.json',
@@ -58,14 +60,14 @@ test('host/addon-registry rejects Extenra v3.9.0 reserved settingsBridge filenam
     const res = validateAddonManifestContract(
       { ...base, settingsBridge: { fileName, maxBytes: 16384 } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `must reject reserved settingsBridge fileName: ${fileName}`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE');
   }
-});
+}));
 
-test('host-capability-adapter exposes Extenra ports facade safely across unavailable, partial, throwing, and Pure V3 contexts (legacy V2 wrapper rejected)', async () => {
+test('host-capability-adapter exposes Extenra ports facade safely across unavailable, partial, throwing, and Pure V3 contexts (legacy V2 wrapper rejected)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0037', async () => {
   // 1. Unavailable on older host without ctx.net.resolvePort
   const noPorts = createHostCapabilityAdapter(makeMinimalV3Ctx());
   assert.equal(noPorts.ports.available, false);
@@ -140,18 +142,18 @@ test('host-capability-adapter exposes Extenra ports facade safely across unavail
     null,
     'v5.0.0 must reject legacy V2 wrapper handles fail-closed'
   );
-});
+}));
 
-test('workbench-ui dictionary localizes conversation history loading indicator strings', () => {
+test('workbench-ui dictionary localizes conversation history loading indicator strings', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0038', () => {
   const dict = new Map(WORKBENCH_UI_ENTRIES);
   assert.equal(dict.get('Loading older messages...'), '이전 메시지 불러오는 중...');
   assert.equal(dict.get('Loading older messages…'), '이전 메시지 불러오는 중...');
-});
+}));
 
 test(
   'Real Extenra v3.9.3 E2E: manifest validation, @extenra/sdk scanUnsafeSinksAst (0 violations), conversation-view isolation guard, fs-safety parity, and createTestHost dynamic port allocation parity',
   { skip: HAS_SIBLING_EXTENRA_V390 || process.env.CI === 'true' ? false : 'Sibling Extenra v3.9.3 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0039', async () => {
     const { scanUnsafeSinksAst } = require(EXTENRA_AG_ADDON_PATH);
     const { createTestHost } = require(EXTENRA_TEST_HOST_PATH);
     const { validateAddonManifest } = require(EXTENRA_VALIDATOR_PATH);
@@ -169,11 +171,11 @@ test(
     assert.equal(tooOldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
 
     const valRes = validateAddonManifest(manifest, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       hostProfileId: 'antigravity-desktop',
       checkFilesExist: false,
     });
-    assert.equal(valRes.ok, true, `Extenra v6.0.0 manifest validation failed: ${JSON.stringify(valRes)}`);
+    assert.equal(valRes.ok, true, `Extenra v6.1.0 manifest validation failed: ${JSON.stringify(valRes)}`);
 
     // 1a. Extenra v3.9.3 conversation-view exclusion guard (suffix selector $= and ancestor isolation)
     const convSelectors = ANTIGRAVITY_HOST_PROFILE.uiAnchors && ANTIGRAVITY_HOST_PROFILE.uiAnchors['conversation-view'];
@@ -231,7 +233,7 @@ test(
 
     const desktopHost = createTestHost({
       surface: 'desktop',
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49321 },
       },
@@ -268,7 +270,7 @@ test(
 
     const remoteHost = createTestHost({
       surface: 'remote-web',
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       remoteBridgeConnected: true,
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49322 },
@@ -297,5 +299,5 @@ test(
     } finally {
       if (typeof remoteHost.unmountAll === 'function') remoteHost.unmountAll();
     }
-  }
+  })
 );

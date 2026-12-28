@@ -6,13 +6,16 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const vm = require('node:vm');
 const { Window } = require('happy-dom');
+const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
+const { createDeclarativeOverlayController } = require('./_declarative-ui-helper');
 
 const {
   MIN_NODE_MAJOR,
@@ -42,7 +45,7 @@ const {
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V601_SHA = '10842a10cba5e2a33b1b8fde147fe561f3c4cf2b';
+const EXTENRA_V610_SHA = '3449efd94fbc5254d774ec5e8c118b2b2bc58f83';
 
 function resolveExtenraRoot() {
   const candidates = [
@@ -74,7 +77,7 @@ function walkJsFiles(dirPath, out = []) {
 // ============================================================================
 // TC-V400-01: Node.js >= 24.0.0 runtime guard & fail-fast CLI/scripts enforcement
 // ============================================================================
-test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail fast on Node.js < 24', async () => {
+test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail fast on Node.js < 24', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0052', async () => {
   assert.equal(MIN_NODE_MAJOR, 24);
   assert.equal(MIN_NODE_RANGE, '>=24.0.0');
 
@@ -139,7 +142,7 @@ test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail 
       null,
       null
     );
-    assert.equal(statusReport.version, '6.0.0');
+    assert.equal(statusReport.version, '6.1.0');
   } finally {
     fs.rmSync(nullOptsTmp, { recursive: true, force: true });
   }
@@ -172,20 +175,20 @@ test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail 
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // TC-V400-02: Extenra v4.0.0 manifest contract parity (reserved files & entry syntax)
 // ============================================================================
-test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved settingsBridge files and entry syntax guards', () => {
+test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved settingsBridge files and entry syntax guards', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0053', () => {
   const baseManifest = loadSourceAddonManifest(MANIFEST_PATH);
 
-  // 1. Live manifest requires Extenra >= 6.0.0
-  assert.equal(baseManifest.version, '6.0.0');
-  assert.equal(baseManifest.compatibility.minHostVersion, '6.0.0');
+  // 1. Live manifest requires Extenra >= 6.1.0
+  assert.equal(baseManifest.version, '6.1.0');
+  assert.equal(baseManifest.compatibility.minHostVersion, '6.1.0');
   const oldHost = validateAddonManifestContract(baseManifest, null, {
     expectedHostProfileId: 'antigravity-desktop',
-    hostVersion: '5.0.0',
+    hostVersion: '6.0.1',
     checkFilesExist: false,
   });
   assert.equal(oldHost.ok, false);
@@ -193,7 +196,7 @@ test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved se
 
   const v6Host = validateAddonManifestContract(baseManifest, null, {
     expectedHostProfileId: 'antigravity-desktop',
-    hostVersion: '6.0.0',
+    hostVersion: '6.1.0',
     checkFilesExist: false,
   });
   assert.equal(v6Host.ok, true);
@@ -203,7 +206,7 @@ test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved se
     const res = validateAddonManifestContract(
       { ...baseManifest, settingsBridge: { fileName: reservedFile, maxBytes: 65536 } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `Expected reserved file ${reservedFile} to be rejected`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE');
@@ -214,17 +217,17 @@ test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved se
     const res = validateAddonManifestContract(
       { ...baseManifest, entry: { rendererBundle: { rootDir: 'src', entryFile: badEntry, format: 'cjs' } } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `Expected entry "${badEntry}" to be rejected`);
     assert.equal(res.reason, 'ERR_ENTRY_ESCAPES_PLUGIN_DIR');
   }
-});
+}));
 
 // ============================================================================
 // TC-V400-03: Node 24 native APIs (AbortSignal.any, URL.parse, crypto.hash, toSorted)
 // ============================================================================
-test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed, and deterministic hashing semantics', async () => {
+test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed, and deterministic hashing semantics', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0054', async () => {
   // 1. createLinkedAbort: native AbortSignal.any() external abort + timer expiry + duck-typed mock signal cleanup
   const nativeCtrl = new AbortController();
   const linkedNative = createLinkedAbort(nativeCtrl.signal, 10000);
@@ -388,9 +391,9 @@ test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed,
     });
     try {
       ui.openModal();
-      const root = ui.getOpenModalRoot();
-      const probeBtn = root.querySelector('[data-testid="ko-qs-llm-test"]');
-      probeBtn.click();
+      const handle = ui.getActiveOverlayHandle();
+      assert.ok(handle, 'expected headless declarative overlay handle');
+      handle.triggerAction('test-llm');
       await new Promise((r) => setTimeout(r, 10));
       assert.ok(capturedSignal, `probe must forward composed AbortSignal (${kind})`);
       if (kind === 'plain-object') {
@@ -433,47 +436,44 @@ test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed,
     const gmFallbackRes = await gmFallback('https://translate.googleapis.com/translate_a/single', { redirect: 'error' });
     assert.equal(gmFallbackRes.ok, true);
 
-    // Modular src/ bundle must work cleanly in an older-browser VM where URL.parse is undefined
-    const distBundle = emitModularBundleForBrowser().source;
-    const LegacyURL = function LegacyURL(input, base) {
-      return new URL(input, base);
-    };
-    const mod = { exports: {} };
-    const vmObj = {
-      module: mod,
-      exports: mod.exports,
-      console,
-      setTimeout,
-      clearTimeout,
-      setInterval,
-      clearInterval,
-      URL: LegacyURL,
-      AbortController,
-    };
-    vmObj.globalThis = vmObj;
-    const ctx = vm.createContext(vmObj);
-    vm.runInContext(distBundle, ctx, { filename: 'src/index.js' });
-    const legacyHostFetch = mod.exports.createHostAwareFetch({
-      hostCapability: mod.exports.createHostCapabilityAdapter({
-        apiVersion: 3,
-        meta: { pluginId: 'ko-thought-translator', version: '4.0.0' },
-        env: { surface: 'remote-web', hostVersion: '4.0.0', capabilities: { hasNetHttps: true } },
-        ui: {
-          registerStatusItem: () => ({ dispose() {} }),
-          registerSettingsPage: () => ({ dispose() {} }),
-          registerCommand: () => ({ dispose() {} }),
-          openModal: () => ({ close() {} }),
-          injectStyle: () => {},
-          removeStyle: () => {},
-        },
-        storage: { get: async () => null, set: async () => {} },
-        net: { fetch: async () => ({ ok: true, status: 200, bodyText: '{"ok":true}' }) },
-        lifecycle: { onDispose: () => {} },
-      }),
-    });
-    const legacyRes = await legacyHostFetch('https://translate.googleapis.com/translate_a/single?q=hi');
-    assert.equal(legacyRes.ok, true);
-    await assert.rejects(() => legacyHostFetch('http://[invalid-url'), /ERR_NET_HOST_NOT_ALLOWED/);
+    // Modular src/ bundle must work cleanly in an older-browser subprocess where URL.parse is undefined
+    const legacyOut = JSON.parse(
+      runModularBundleInSubprocess(`
+        const OrigURL = URL;
+        globalThis.URL = function LegacyURL(input, base) { return new OrigURL(input, base); };
+        const exportsObj = require(process.argv[2]);
+        (async () => {
+          const legacyHostFetch = exportsObj.createHostAwareFetch({
+            hostCapability: exportsObj.createHostCapabilityAdapter({
+              apiVersion: 3,
+              meta: { pluginId: 'ko-thought-translator', version: '4.0.0' },
+              env: { surface: 'remote-web', hostVersion: '4.0.0', capabilities: { hasNetHttps: true } },
+              ui: {
+                registerStatusItem: () => ({ dispose() {} }),
+                registerSettingsPage: () => ({ dispose() {} }),
+                registerCommand: () => ({ dispose() {} }),
+                openModal: () => ({ close() {} }),
+                injectStyle: () => {},
+                removeStyle: () => {},
+              },
+              storage: { get: async () => null, set: async () => {} },
+              net: { fetch: async () => ({ ok: true, status: 200, bodyText: '{"ok":true}' }) },
+              lifecycle: { onDispose: () => {} },
+            }),
+          });
+          const res = await legacyHostFetch('https://translate.googleapis.com/translate_a/single?q=hi');
+          let badRejected = false;
+          try {
+            await legacyHostFetch('http://[invalid-url');
+          } catch (err) {
+            badRejected = /ERR_NET_HOST_NOT_ALLOWED/.test(String(err && err.message));
+          }
+          process.stdout.write(JSON.stringify({ ok: res.ok, badRejected }));
+        })();
+      `)
+    );
+    assert.equal(legacyOut.ok, true);
+    assert.equal(legacyOut.badRejected, true);
   } finally {
     URL.parse = origUrlParse;
   }
@@ -526,26 +526,26 @@ test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed,
     ]),
     '1111  a.txt\n2222  b.txt\n'
   );
-});
+}));
 
 // ============================================================================
 // TC-V400-04: Node >=24.0.0 metadata, CI, docs, node: imports, and 100% JSDoc
 // ============================================================================
-test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and 100% production JSDoc stay aligned', () => {
+test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and 100% production JSDoc stay aligned', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0055', () => {
   // 1. package.json & package-lock.json engines.node
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   const pkgLock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8'));
   assert.equal(pkg.engines && pkg.engines.node, '>=24.0.0');
   assert.equal(pkgLock.packages[''].engines && pkgLock.packages[''].engines.node, '>=24.0.0');
 
-  // 2. CI workflow pinned to Node 24, Extenra v6.0.1 SHA, and 40-char Action SHAs
+  // 2. CI workflow pinned to Node 24, Extenra v6.1.0 SHA, and 40-char Action SHAs
   const ciYml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
   assert.match(ciYml, /node-version:\s*'24'/);
   assert.doesNotMatch(ciYml, /node-version:\s*'(?:18|20|22)'/);
-  assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V601_SHA}\\b`));
-  assert.match(ciYml, /Extenra v6\.0\.1/);
+  assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V610_SHA}\\b`));
+  assert.match(ciYml, /Extenra v6\.1\.0/);
 
-  // 3. Primary user docs aligned to Node.js >= 24.0.0 and Extenra >= 6.0.0
+  // 3. Primary user docs aligned to Node.js >= 24.0.0 and Extenra >= 6.1.0
   for (const rel of [
     'README.md',
     'SECURITY.md',
@@ -559,7 +559,7 @@ test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and
     'docs/templates/RELEASE_NOTES_TEMPLATE.md',
   ]) {
     const content = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-    assert.match(content, /6\.0\.0|6\.0\.1|6\.0\.x|6\.x/, `${rel} must reference Extenra 6.0.0 / 6.0.1 / 6.x`);
+    assert.match(content, /6\.1\.0|6\.1\.x|6\.x/, `${rel} must reference Extenra 6.1.0 / 6.1.x / 6.x`);
     assert.doesNotMatch(content, /Node\.js\s*`?>=\s*20`?/i, `${rel} must not retain stale Node.js >= 20 prerequisite`);
   }
   for (const rel of [
@@ -596,7 +596,7 @@ test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and
     const src = fs.readFileSync(filePath, 'utf8');
     assert.match(src, /@(?:param|returns|typedef|type)\b/, `${rel} must include JSDoc type annotations`);
   }
-});
+}));
 
 // ============================================================================
 // TC-V400-05: Real Extenra v4.0.0 SDK E2E (Acorn + zero-dep fallback AST + TestHost)
@@ -604,7 +604,7 @@ test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and
 test(
   'TC-V400-05: Real Extenra v4.0.0 SDK E2E verifies manifest, Acorn + fallback AST scanners (0 violations), and Desktop/Remote Web parity',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra v4.0.0 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0056', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra v4.0.0 repository is required to run SDK parity tests in CI');
@@ -614,14 +614,14 @@ test(
     const { scanUnsafeSinksAst } = require(path.join(extenraRoot, 'packages', 'sdk', 'bin', 'ag-addon.js'));
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
 
-    // 1. Extenra v6.0.1 manifest validator rejects 5.0.0 and accepts 6.0.0 on both profiles
+    // 1. Extenra v6.1.0 manifest validator rejects 6.0.1 and accepts 6.1.0 on both profiles
     for (const hostProfileId of ['antigravity-desktop', 'antigravity-remote-web']) {
-      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '5.0.0', checkFilesExist: false });
+      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.0.1', checkFilesExist: false });
       assert.equal(oldRes.ok, false);
       assert.equal(oldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
 
-      const okRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.0.0', checkFilesExist: false });
-      assert.equal(okRes.ok, true, `Extenra v6.0.1 manifest validation failed on ${hostProfileId}: ${JSON.stringify(okRes)}`);
+      const okRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.1.0', checkFilesExist: false });
+      assert.equal(okRes.ok, true, `Extenra v6.1.0 manifest validation failed on ${hostProfileId}: ${JSON.stringify(okRes)}`);
     }
 
     // 2. Extenra v6.0.1 standalone bundled Acorn AST scanner reports 0 violations on modular src/index.js
@@ -639,11 +639,11 @@ test(
     );
     assert.deepEqual(astRes.violations, []);
 
-    // 3. Real Extenra v6.0.1 createTestHost mount/dispose parity across Desktop & Remote Web
+    // 3. Real Extenra v6.1.0 createTestHost mount/dispose parity across Desktop & Remote Web
     for (const surface of ['desktop', 'remote-web']) {
       const host = createTestHost({
         surface,
-        hostVersion: '6.0.0',
+        hostVersion: '6.1.0',
         themeMode: 'dark',
         initialSettings:
           surface === 'desktop'
@@ -687,7 +687,7 @@ test(
         ui.start();
       });
       try {
-        assert.equal(mountedCtx.env.hostVersion, '6.0.0');
+        assert.equal(mountedCtx.env.hostVersion, '6.1.0');
         assert.equal(host.getSettingsPages()[0].id, QUICK_SETTINGS_TAB_ID);
         assert.equal(host.getSettingsPages()[0].showLocaleSwitch, false);
         assert.equal(host.disposePlugin('ko-thought-translator'), true);
@@ -698,5 +698,5 @@ test(
         host.disposePlugin('ko-thought-translator');
       }
     }
-  }
+  })
 );

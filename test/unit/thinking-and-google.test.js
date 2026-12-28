@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UNIT');
 const assert = require('node:assert/strict');
 const { Window } = require('happy-dom');
 
@@ -11,7 +13,7 @@ const { createAntigravityThinkingTranslator } = require('../../src/adapters/anti
 const { createObserverScheduler } = require('../../src/runtime/observer-scheduler');
 const { ANTIGRAVITY_SELECTORS } = require('../../src/adapters/antigravity/host-adapter');
 
-test('F1: GoogleTranslateAdapter encodes query, concatenates multi-segment output, enforces credentials:omit/redirect:error, and handles aborts', async () => {
+test('F1: GoogleTranslateAdapter encodes query, concatenates multi-segment output, enforces credentials:omit/redirect:error, and handles aborts', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0057', async () => {
   const calls = [];
   const adapter = createGoogleTranslateAdapter({
     async fetchFn(url, init) {
@@ -37,9 +39,9 @@ test('F1: GoogleTranslateAdapter encodes query, concatenates multi-segment outpu
   const abortedOut = await adapter.translate('Should not fetch', { signal: ac.signal });
   assert.equal(abortedOut, '');
   assert.equal(calls.length, 1);
-});
+}));
 
-test('F1: processTriggerButton preserves React origSpan (data-agy-orig-label="1") and inserts .agy-ko-trigger-label sibling (happy-dom)', () => {
+test('F1: processTriggerButton preserves React origSpan (data-agy-orig-label="1") and inserts .agy-ko-trigger-label sibling (happy-dom)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0058', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -65,9 +67,9 @@ test('F1: processTriggerButton preserves React origSpan (data-agy-orig-label="1"
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('F1: ThinkingTranslator translates .cursor-edit block into .agy-ko-thought-wrap and restores cleanly (happy-dom)', async () => {
+test('F1: ThinkingTranslator translates .cursor-edit block into .agy-ko-thought-wrap and restores cleanly (happy-dom)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0059', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -115,9 +117,9 @@ test('F1: ThinkingTranslator translates .cursor-edit block into .agy-ko-thought-
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('F1+F5: guardSessionSwitchTransitions adds no-animations on cascade swap and cleans it up on stop()/dispose() (happy-dom)', () => {
+test('F1+F5: guardSessionSwitchTransitions adds no-animations on cascade swap and cleans it up on stop()/dispose() (happy-dom)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0060', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -151,4 +153,4 @@ test('F1+F5: guardSessionSwitchTransitions adds no-animations on cascade swap an
   } finally {
     win.happyDOM.close();
   }
-});
+}));

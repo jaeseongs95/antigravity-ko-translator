@@ -1,31 +1,34 @@
 'use strict';
 
 /**
- * Wave 25 Comprehensive Audit Remediation Regression Suite (v3.10.7)
+ * Comprehensive Audit Remediation Regression Suite (v3.10.7)
  *
  * Covers every open & reopened issue invariant:
- * - I-0127 / I-0110 / I-0117: customProviders[].headers 9 canonical secret keys + hyphen/underscore variants
- * - I-0128 / I-0110 / I-0117: native V3 settingsBridge get/onChange Fail-Closed, local-llm runtime guard,
+ * - customProviders[].headers 9 canonical secret keys + hyphen/underscore variants
+ * - native V3 settingsBridge get/onChange Fail-Closed, local-llm runtime guard,
  *                             bootstrap customProviders state sanitation, buildExportableSettingsPayload 0-leak
- * - I-0129 / I-0119: percent-encoded, semicolon (; / %3B), bracket/array/dot URL secret params across all 6 validators + 64KB O(N)
- * - I-0130 / I-0113 / I-0120: multi-field JSON quote-phase integrity (zero resync leaks)
- * - I-0131 / I-0113: pipe Bearer tokens, Token/ApiKey/Digest auth schemes, inner-escaped quotes, unquoted canonical headers
- * - I-0132 / I-0120: ;/%3B, percent-encoded, bracket/array query & JSON key redaction + 64KB O(N)
- * - I-0133 / I-0118: host/addon-registry resolveConfinedScript ancestor NTFS junction & mixed-slash UNC blocking
- * - I-0134 / I-0123: prepareStrictV3SettingsWrite rejects empty/whitespace provider (0-write, no silent drop)
- * - I-0135: scripts/build.js zero existsSync & Fail-Closed symlink/NTFS junction rejection on dist/output
- * - I-0136 / I-0137 / I-0126: ci.yml pull_request.edited + push hygiene gate, all production JS modules dynamic detection, public docs scan
- * - I-0138: docs/guides/translation-engines.md fix + bidirectional check of all public doc error codes against emitted source codes
- * - I-0139: docs/reference/cli.md 1:1 sync with package.json scripts and check-public-text-hygiene.js CLI flags
- * - I-0141: host/config-store.js saveTranslatorSettings & sanitizeCustomProviders in-memory proto-key 0-write rejection
+ * - percent-encoded, semicolon (; / %3B), bracket/array/dot URL secret params across all 6 validators + 64KB O(N)
+ * - multi-field JSON quote-phase integrity (zero resync leaks)
+ * - pipe Bearer tokens, Token/ApiKey/Digest auth schemes, inner-escaped quotes, unquoted canonical headers
+ * - ;/%3B, percent-encoded, bracket/array query & JSON key redaction + 64KB O(N)
+ * - host/addon-registry resolveConfinedScript ancestor NTFS junction & mixed-slash UNC blocking
+ * - prepareStrictV3SettingsWrite rejects empty/whitespace provider (0-write, no silent drop)
+ * - scripts/build.js zero existsSync & Fail-Closed symlink/NTFS junction rejection on dist/output
+ * - ci.yml pull_request.edited + push hygiene gate, all production JS modules dynamic detection, public docs scan
+ * - docs/guides/translation-engines.md fix + bidirectional check of all public doc error codes against emitted source codes
+ * - docs/reference/cli.md 1:1 sync with package.json scripts and check-public-text-hygiene.js CLI flags
+ * - host/config-store.js saveTranslatorSettings & sanitizeCustomProviders in-memory proto-key 0-write rejection
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
+const { findNodeById } = require('./_declarative-ui-helper');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -79,7 +82,7 @@ function createHappyDomEnv() {
     cleanup: () => {
       try {
         win.happyDOM.close();
-      } catch (_err) {}
+      } catch (err) { if (!err || err.code !== 'ENOENT') throw err; }
     },
   };
 }
@@ -209,28 +212,35 @@ function makeBaseBackupPayload(overrides = {}) {
 }
 
 // ============================================================================
-// 1. I-0127 / I-0110 / I-0117: customProviders[].headers 9 canonical secret keys
+// 1. customProviders[].headers 9 canonical secret keys
 // ============================================================================
 
 function withIsolatedCleanGitRepo(fn) {
   const cp = require('node:child_process');
-  const gitBin = process.platform === 'win32' ? 'C:\\Program Files\\Git\\cmd\\git.exe' : '/usr/bin/git';
+  const probe = cp.spawnSync('git', ['--version'], { stdio: 'ignore' });
+  if (probe.error && probe.error.code === 'ENOENT') {
+    if (process.env.CI === 'true') {
+      assert.fail('git binary is required in CI');
+    }
+    return false;
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-hygiene-git-'));
   try {
-    cp.execFileSync(gitBin, ['init'], { cwd: dir, stdio: 'pipe' });
-    cp.execFileSync(gitBin, ['config', 'user.email', 'ci@example.com'], { cwd: dir, stdio: 'pipe' });
-    cp.execFileSync(gitBin, ['config', 'user.name', 'CI Test'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync('git', ['init'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync('git', ['config', 'user.email', 'ci@example.com'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync('git', ['config', 'user.name', 'CI Test'], { cwd: dir, stdio: 'pipe' });
     fs.writeFileSync(path.join(dir, 'README.md'), '# Clean Test Repo\n', 'utf8');
-    cp.execFileSync(gitBin, ['add', 'README.md'], { cwd: dir, stdio: 'pipe' });
-    cp.execFileSync(gitBin, ['commit', '-m', 'chore: initialize clean test fixture'], { cwd: dir, stdio: 'pipe' });
-    const headSha = cp.execFileSync(gitBin, ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
-    return fn(dir, headSha);
+    cp.execFileSync('git', ['add', 'README.md'], { cwd: dir, stdio: 'pipe' });
+    cp.execFileSync('git', ['commit', '-m', 'chore: initialize clean test fixture'], { cwd: dir, stdio: 'pipe' });
+    const headSha = cp.execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+    fn(dir, headSha);
+    return true;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
-test('I-0127: customProviders[].headers rejects all 9 canonical secret keys and hyphen/underscore variants Fail-Closed (0-write) across every validator', async () => {
+test('customProviders[].headers rejects all 9 canonical secret keys and hyphen/underscore variants Fail-Closed (0-write) across every validator', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0047', async () => {
   const forbiddenHeaderNames = [
     ...CANONICAL_SECRET_KEY_NAMES,
     'APIKEY',
@@ -314,13 +324,13 @@ test('I-0127: customProviders[].headers rejects all 9 canonical secret keys and 
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
-// 2. I-0128 / I-0110 / I-0117: Native settingsBridge read/onChange + local-llm + backup export
+// 2. Native settingsBridge read/onChange + local-llm + backup export
 // ============================================================================
 
-test('I-0128: native V3 settingsBridge get/onChange Fail-Closed on corrupted snapshots, local-llm rejects dirty runtime config, and backup export leaks 0 secrets/control chars', async () => {
+test('native V3 settingsBridge get/onChange Fail-Closed on corrupted snapshots, local-llm rejects dirty runtime config, and backup export leaks 0 secrets/control chars', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0048', async () => {
   const dirtySnapshots = [
     {
       label: 'secret-query + control-char-model + secret-custom-provider',
@@ -506,13 +516,13 @@ test('I-0128: native V3 settingsBridge get/onChange Fail-Closed on corrupted sna
   } finally {
     env.cleanup();
   }
-});
+}));
 
 // ============================================================================
-// 3. I-0129 / I-0119: Encoded, semicolon, and bracket/array/dot URL secret params across all 6 validators
+// 3. Encoded, semicolon, and bracket/array/dot URL secret params across all 6 validators
 // ============================================================================
 
-test('I-0129 & I-0119: all 6 settings persistence validators reject percent-encoded, semicolon, and bracket/array URL secret params in O(N) time', async () => {
+test('all 6 settings persistence validators reject percent-encoded, semicolon, and bracket/array URL secret params in O(N) time', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0049', async () => {
   const bypassSuffixes = [
     '?%70assword=PLAIN_SEC',
     '?api%5Fkey=PLAIN_SEC',
@@ -620,15 +630,13 @@ test('I-0129 & I-0119: all 6 settings persistence validators reject percent-enco
     tr.start();
     ui.start();
     ui.openModal();
-    const root = ui.getOpenModalRoot();
-    const urlInput = root.querySelector('[data-testid="ko-qs-llm-url"]');
-    const saveBtn = root.querySelector('[data-testid="ko-qs-save"]');
-    const feedback = root.querySelector('.ko-qs-feedback');
-    urlInput.value = 'http://127.0.0.1:11434/v1?%70assword=UI_ENC_SECRET';
-    saveBtn.click();
+    const handle = ui.getActiveOverlayHandle();
+    handle.triggerChange('llmBaseUrl', 'http://127.0.0.1:11434/v1?%70assword=UI_ENC_SECRET');
+    handle.triggerAction('save-settings');
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(feedback.getAttribute('data-kind'), 'err');
-    assert.match(feedback.textContent, /비밀 쿼리/);
+    const feedback = findNodeById(handle.getTree(), 'qs-feedback-alert');
+    assert.equal(feedback && feedback.variant, 'danger');
+    assert.match(String(feedback && feedback.text || ''), /비밀 쿼리/);
     ui.dispose();
     tr.dispose();
   } finally {
@@ -643,14 +651,14 @@ test('I-0129 & I-0119: all 6 settings persistence validators reject percent-enco
   assert.throws(() => validateCustomProviderSpec(makeBaseCustomProvider({ endpointUrl: hugeQuery })), /FORBIDDEN_SECRET_QUERY/);
   const elapsed = performance.now() - t0;
   assert.ok(elapsed < 2000, `URL secret validator exceeded O(N) time budget (${elapsed.toFixed(2)}ms)`);
-});
+}));
 
 // ============================================================================
-// 4. I-0130 / I-0131 / I-0132 / I-0113 / I-0120: secret-redactor comprehensive linear tests
+// 4. secret-redactor comprehensive linear tests
 // ============================================================================
 
-test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote resync, masks extended auth schemes/pipe tokens/inner-escaped quotes/unquoted headers, and masks encoded/semicolon/bracket keys in O(N) time', () => {
-  // I-0130: Multi-field JSON error strings are Fail-Closed Zero-Raw-Echo via sanitizeErrorLocal and standard fields redacted
+test('secret-redactor prevents multi-field JSON quote resync, masks extended auth schemes/pipe tokens/inner-escaped quotes/unquoted headers, and masks encoded/semicolon/bracket keys in O(N) time', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0050', () => {
+  // Multi-field JSON error strings are Fail-Closed Zero-Raw-Echo via sanitizeErrorLocal and standard fields redacted
   const multiFieldCases = [
     {
       input: JSON.stringify({ err: 'missing "token"=', password: 'REAL_PASSWORD_12345' }),
@@ -680,14 +688,14 @@ test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote r
   for (const tc of multiFieldCases) {
     const out = redactSensitiveText(tc.input);
     for (const leak of tc.leaks) {
-      assert.equal(out.includes(leak), false, `I-0130 leaked "${leak}" in output: ${out}`);
+      assert.equal(out.includes(leak), false, `leaked "${leak}" in output: ${out}`);
     }
     assert.ok(out.includes('[REDACTED]'), `expected [REDACTED] in: ${out}`);
     const sanitized = sanitizeErrorLocal(new Error(tc.input));
     assert.equal(sanitized.code, 'ERR_UNKNOWN');
   }
 
-  // I-0131: Standard Bearer/Token/ApiKey/Digest/unquoted headers redacted in O(N); exotic escaped errors blocked Zero-Raw-Echo
+  // Standard Bearer/Token/ApiKey/Digest/unquoted headers redacted in O(N); exotic escaped errors blocked Zero-Raw-Echo
   const authAndHeaderCases = [
     { input: 'Bearer 1|sanctumSecretToken987654321', leaks: ['sanctumSecretToken987654321', '1|'] },
     { input: 'Authorization: Bearer 1|sanctumSecretToken987654321', leaks: ['sanctumSecretToken987654321'] },
@@ -701,7 +709,7 @@ test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote r
   for (const tc of authAndHeaderCases) {
     const out = redactSensitiveText(tc.input);
     for (const leak of tc.leaks) {
-      assert.equal(out.includes(leak), false, `I-0131 leaked "${leak}" in output: ${out}`);
+      assert.equal(out.includes(leak), false, `leaked "${leak}" in output: ${out}`);
     }
     assert.ok(out.includes('[REDACTED]'), `expected [REDACTED] in: ${out}`);
   }
@@ -716,14 +724,14 @@ test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote r
     assert.equal(sanitized.safeSummary.includes('INNER_'), false);
   }
 
-  // I-0132: Semicolon (;/%3B) query redaction + structural URL policy detector (100% preserved) + Fail-Closed error sanitization
+  // Semicolon (;/%3B) query redaction + structural URL policy detector (100% preserved) + Fail-Closed error sanitization
   for (const tc of [
     { input: 'https://h/x?mode=fast;password=SEMI_SECRET_123', leaks: ['SEMI_SECRET_123'] },
     { input: 'https://h/x?mode=fast%3Btoken=PCT_SEMI_SECRET_123', leaks: ['PCT_SEMI_SECRET_123'] },
   ]) {
     const out = redactSensitiveText(tc.input);
     for (const leak of tc.leaks) {
-      assert.equal(out.includes(leak), false, `I-0132 leaked "${leak}" in output: ${out}`);
+      assert.equal(out.includes(leak), false, `leaked "${leak}" in output: ${out}`);
     }
     assert.ok(out.includes('[REDACTED]'), `expected [REDACTED] in: ${out}`);
   }
@@ -757,14 +765,25 @@ test('I-0130, I-0131 & I-0132: secret-redactor prevents multi-field JSON quote r
     const elapsed = performance.now() - t0;
     assert.ok(elapsed < 2000, `secret-redactor exceeded O(N) 64KB budget (${elapsed.toFixed(2)}ms)`);
   }
-});
+}));
 
 // ============================================================================
-// 5. I-0133 / I-0118: host/addon-registry resolveConfinedScript ancestor NTFS junction & mixed-slash UNC
+// 5. host/addon-registry resolveConfinedScript ancestor NTFS junction & mixed-slash UNC
 // ============================================================================
 
-test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junction/symlink above PLUGINS_ROOT_DIR and mixed-slash UNC paths', () => {
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+function symlinkDirPortable(target, linkPath) {
+  try {
+    fs.symlinkSync(target, linkPath, 'dir');
+  } catch (err) {
+    if (err && (err.code === 'EPERM' || err.code === 'EACCES')) {
+      fs.symlinkSync(target, linkPath, 'junction');
+    } else {
+      throw err;
+    }
+  }
+}
+
+test('resolveConfinedScript blocks ancestor directory NTFS junction/symlink above PLUGINS_ROOT_DIR and mixed-slash UNC paths', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0051', () => {
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-i0133-'));
   const realConfig = path.join(tmpBase, 'real-config');
   const junctionConfig = path.join(tmpBase, 'junction-config');
@@ -774,7 +793,7 @@ test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junc
   try {
     fs.mkdirSync(realPluginSrc, { recursive: true });
     fs.writeFileSync(path.join(realPluginSrc, 'index.js'), '// outside target\n', 'utf8');
-    fs.symlinkSync(realConfig, junctionConfig, linkType);
+    symlinkDirPortable(realConfig, junctionConfig);
 
     const ancestorJunctionPluginsRoot = path.join(junctionConfig, 'plugins');
 
@@ -837,18 +856,16 @@ test('I-0133 & I-0118: resolveConfinedScript blocks ancestor directory NTFS junc
       assert.equal(scriptRes.ok, false, `must reject unsafe rendererBundle.entryFile "${unsafeEntry}"`);
     }
   } finally {
-    try {
-      fs.unlinkSync(junctionConfig);
-    } catch (_err) {}
+    fs.rmSync(junctionConfig, { force: true });
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
-// 6. I-0134 / I-0123: prepareStrictV3SettingsWrite rejects empty/whitespace provider
+// 6. prepareStrictV3SettingsWrite rejects empty/whitespace provider
 // ============================================================================
 
-test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider across native and fallback V3 bridges (legacy V2 rejected fail-closed)', async () => {
+test('saveSettings rejects empty or whitespace-only provider across native and fallback V3 bridges (legacy V2 rejected fail-closed)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0052', async () => {
   const nativeMock = createNativeV3Mock();
   const nativeAdapter = createHostCapabilityAdapter(nativeMock.v3Ctx);
   const fallbackMock = createFallbackV3Mock();
@@ -870,13 +887,13 @@ test('I-0134 & I-0123: saveSettings rejects empty or whitespace-only provider ac
   }
   assert.equal(nativeMock.nativeSaveCalls.length, 0);
   assert.equal(fallbackMock.getWriteCount(), 0);
-});
+}));
 
 // ============================================================================
-// 7. I-0135: scripts/build.js zero existsSync + Fail-Closed NTFS junction & dangling link protection
+// 7. scripts/build.js zero existsSync + Fail-Closed NTFS junction & dangling link protection
 // ============================================================================
 
-test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/build.js blocks dist NTFS junction & dangling link escapes', () => {
+test('all production JS files have 0 fs.existsSync calls and scripts/build.js blocks dist NTFS junction & dangling link escapes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0053', () => {
   // 1) Repository-wide production existsSync static scan = 0
   function collectProdJs(dir, out = []) {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -898,7 +915,6 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
   }
 
   // 2) Windows/POSIX real NTFS junction src directory & dangling link manifest fail closed
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-i0135-'));
   const outsideDir = path.join(tmpBase, 'outside-victim');
   const outsideVictimFile = path.join(outsideDir, 'index.js');
@@ -912,7 +928,7 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
     fs.writeFileSync(outsideVictimFile, '// VICTIM_SENTINEL_UNTOUCHED\n', 'utf8');
     fs.mkdirSync(fakeRepo, { recursive: true });
     fs.copyFileSync(path.join(REPO_ROOT, MANIFEST_REL_PATH), path.join(fakeRepo, MANIFEST_REL_PATH));
-    fs.symlinkSync(outsideDir, srcJunction, linkType);
+    symlinkDirPortable(outsideDir, srcJunction);
 
     assert.throws(
       () => buildBundle({ checkOnly: false, repoRoot: fakeRepo }),
@@ -934,7 +950,7 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
     fs.mkdirSync(danglingRepo, { recursive: true });
     const goneTarget = path.join(tmpBase, 'gone-target');
     fs.mkdirSync(goneTarget, { recursive: true });
-    fs.symlinkSync(goneTarget, danglingManifestFile, linkType);
+    symlinkDirPortable(goneTarget, danglingManifestFile);
     fs.rmdirSync(goneTarget);
 
     assert.throws(
@@ -949,19 +965,17 @@ test('I-0135: all production JS files have 0 fs.existsSync calls and scripts/bui
     );
   } finally {
     for (const lnk of [srcJunction, danglingManifestFile]) {
-      try {
-        fs.unlinkSync(lnk);
-      } catch (_err) {}
+      fs.rmSync(lnk, { force: true });
     }
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
-// 8. I-0136 / I-0137 / I-0126: CI workflow hygiene triggers + dynamic all-module detection + public docs scan
+// 8. CI workflow hygiene triggers + dynamic all-module detection + public docs scan
 // ============================================================================
 
-test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates and check-public-text-hygiene catches all production JS modules, unprefixed file:line, and public docs', () => {
+test('ci.yml enforces pull_request edited & push hygiene gates and check-public-text-hygiene catches all production JS modules, unprefixed file:line, and public docs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0054', (t) => {
   const ciYml = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ciYml, /pull_request:\s*\r?\n\s*types:\s*\[opened,\s*synchronize,\s*reopened,\s*edited\]/);
   assert.match(ciYml, /github\.event_name == 'push'/);
@@ -981,7 +995,7 @@ test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates 
   assert.match(pkg.scripts['hygiene:check'], /--release-notes/);
   assert.match(pkg.scripts['hygiene:check'], /--public-docs/);
 
-  // I-0137: Every single production JS file under src/, host/, scripts/ MUST be detected (0 missed)
+  // Every single production JS file under src/, host/, scripts/ MUST be detected (0 missed)
   const stems = collectProductionJsModuleStems(REPO_ROOT);
   assert.ok(stems.length >= 30, `expected >= 30 production JS stems, got ${stems.length}`);
   for (const stem of stems) {
@@ -992,7 +1006,7 @@ test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates 
     assert.ok(vLine.length > 0, `hygiene checker missed "${stem}.js:42"`);
   }
 
-  // Exact adversarial probe from I-0137
+  // Exact adversarial probe from security regression suite
   const probeViolations = scanPublicText('fix: bypass in bootstrap.js:708 and cli.js:117 via sanitizeBodyTemplate', {
     kind: 'commit',
   });
@@ -1019,18 +1033,19 @@ test('I-0136 & I-0137: ci.yml enforces pull_request edited & push hygiene gates 
   }
 
   // Zero-SHA push scan against an isolated temp git repo works cleanly without depending on REPO_ROOT/.git
-  withIsolatedCleanGitRepo((tmpGitDir, gitHead) => {
+  const ranGit = withIsolatedCleanGitRepo((tmpGitDir, gitHead) => {
     const pushZeroRes = scanPushRange('0000000000000000000000000000000000000000', gitHead, { cwd: tmpGitDir });
     assert.ok(pushZeroRes.scanned >= 1);
     assert.equal(pushZeroRes.violations.length, 0);
   });
-});
+  if (!ranGit) t.skip('git binary not available in PATH');
+}));
 
 // ============================================================================
-// 9. I-0138: docs/guides/translation-engines.md fix + ALL public docs error codes emitted by source
+// 9. docs/guides/translation-engines.md fix + ALL public docs error codes emitted by source
 // ============================================================================
 
-test('I-0138: docs/guides/translation-engines.md uses ERR_CLOUD_API_PRESET_HOST_MISMATCH and all error codes in README/docs exist as emitted codes in source', () => {
+test('docs/guides/translation-engines.md uses ERR_CLOUD_API_PRESET_HOST_MISMATCH and all error codes in README/docs exist as emitted codes in source', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0055', () => {
   const guideDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'guides', 'translation-engines.md'), 'utf8');
   assert.equal(guideDoc.includes('ERR_CLOUD_API_HOST_MISMATCH'), false);
   assert.equal(guideDoc.includes('ERR_CLOUD_API_PRESET_HOST_MISMATCH'), true);
@@ -1053,7 +1068,7 @@ test('I-0138: docs/guides/translation-engines.md uses ERR_CLOUD_API_PRESET_HOST_
     'ERR_NET_LOOPBACK_NOT_ALLOWED',
   ]);
   const codePattern =
-    /(?:throw\s+new\s+\w*Error\s*\(\s*['"`]|(?:reason|error)\s*:\s*['"`]|return\s+['"`]|(?:assertNoForbiddenSecretFields(?:Deep)?|assertNoForbiddenSecretKeys(?:Deep)?)\([^,]+,\s*['"`])((?:ERR_|FORBIDDEN_SECRET_|INVALID_|UNSUPPORTED_|SETTINGS_|TOO_MANY_|DUPLICATE_|MISSING_PROVIDER_ID|SOURCE_MANIFEST_UNREADABLE|MANIFEST_NOT_FOUND)[A-Z0-9_]*)/g;
+    /(?:(?:throw\s+)?new\s+\w*Error\s*\(\s*['"`]|createFsSafetyError\s*\(\s*['"`]|(?:reason|error)\s*:\s*['"`]|return\s+['"`]|(?:assertNoForbiddenSecretFields(?:Deep)?|assertNoForbiddenSecretKeys(?:Deep)?)\([^,]+,\s*['"`])((?:ERR_|FORBIDDEN_SECRET_|INVALID_|UNSUPPORTED_|SETTINGS_|TOO_MANY_|DUPLICATE_|MISSING_PROVIDER_ID|SOURCE_MANIFEST_UNREADABLE|MANIFEST_NOT_FOUND)[A-Z0-9_]*)/g;
   const ternaryReturnPattern = /\?\s*['"`]((?:ERR_|FORBIDDEN_SECRET_|INVALID_|UNSUPPORTED_|SETTINGS_|TOO_MANY_|DUPLICATE_)[A-Z0-9_]+)['"`]\s*:\s*['"`]((?:ERR_|FORBIDDEN_SECRET_|INVALID_|UNSUPPORTED_|SETTINGS_|TOO_MANY_|DUPLICATE_)[A-Z0-9_]+)['"`]/g;
   const fallbackOrPattern = /\|\|\s*['"`]((?:ERR_|FORBIDDEN_SECRET_|INVALID_|UNSUPPORTED_|SETTINGS_|TOO_MANY_|DUPLICATE_|MANIFEST_NOT_FOUND)[A-Z0-9_]*)['"`]/g;
 
@@ -1112,13 +1127,13 @@ test('I-0138: docs/guides/translation-engines.md uses ERR_CLOUD_API_PRESET_HOST_
     }
   }
   assert.deepEqual(bogusDocCodes, [], `Documented error codes not emitted by source: ${bogusDocCodes.join(', ')}`);
-});
+}));
 
 // ============================================================================
-// 10. I-0139: docs/reference/cli.md 1:1 parity with package.json scripts & hygiene CLI flags
+// 10. docs/reference/cli.md 1:1 parity with package.json scripts & hygiene CLI flags
 // ============================================================================
 
-test('I-0139: docs/reference/cli.md documents every npm script in package.json and every CLI flag of check-public-text-hygiene.js', () => {
+test('docs/reference/cli.md documents every npm script in package.json and every CLI flag of check-public-text-hygiene.js', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0056', () => {
   const cliDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'reference', 'cli.md'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
 
@@ -1146,13 +1161,13 @@ test('I-0139: docs/reference/cli.md documents every npm script in package.json a
     }
   }
   assert.deepEqual(missingFlags, [], `check-public-text-hygiene.js CLI flags missing in docs/reference/cli.md: ${missingFlags.join(', ')}`);
-});
+}));
 
 // ============================================================================
-// 11. I-0141: host/config-store.js in-memory proto-key rejection (0-write)
+// 11. host/config-store.js in-memory proto-key rejection (0-write)
 // ============================================================================
 
-test('I-0141: host/config-store.js saveTranslatorSettings and sanitizeCustomProviders(strict:true) reject __proto__/constructor/prototype keys with ERR_UNSAFE_JSON_PROTO_KEY (0-write)', () => {
+test('host/config-store.js saveTranslatorSettings and sanitizeCustomProviders(strict:true) reject __proto__/constructor/prototype keys with ERR_UNSAFE_JSON_PROTO_KEY (0-write)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0057', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-i0141-'));
   const settingsPath = path.join(tmpDir, 'ko_translator_settings.json');
   const lockPath = path.join(tmpDir, 'ko_translator_settings.lock');
@@ -1207,7 +1222,7 @@ test('I-0141: host/config-store.js saveTranslatorSettings and sanitizeCustomProv
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // 12. Adversarial Review Hardening (B-1..B-9 & NB-1..NB-7): matrix ;/%3B, %3D,
@@ -1215,7 +1230,7 @@ test('I-0141: host/config-store.js saveTranslatorSettings and sanitizeCustomProv
 //     strict boolean, hyphenated bodyTemplate secrets, cycle/DAG DoS, force-push & CLI args
 // ============================================================================
 
-test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes, Cookie/Digest/x-apikey/token chars, V2 read guard, strict allowRemoteHttps, hyphenated secrets, DAG/cycle safety, and hygiene CLI', async () => {
+test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes, Cookie/Digest/x-apikey/token chars, V2 read guard, strict allowRemoteHttps, hyphenated secrets, DAG/cycle safety, and hygiene CLI', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0058', async (t) => {
   // B-1 & B-2: Matrix semicolon / %3B before ? or without ?, plus %3D and %26 symmetry
   const matrixAndPctUrls = [
     'https://openrouter.ai/api/v1;api_key=SEMI_PATH_SEC',
@@ -1359,11 +1374,12 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
   assert.throws(() => parseCliArgs(['--kind', 'bogus']), /ERR_INVALID_HYGIENE_KIND/);
   assert.throws(() => parseCliArgs(['--unknown-flag']), /ERR_UNKNOWN_CLI_ARG/);
   assert.ok(scanPublicText('fix: Secret-Redactor.js and BOOTSTRAP.js', { kind: 'commit' }).length >= 2);
-  withIsolatedCleanGitRepo((tmpGitDir, gitHead) => {
+  const ranGit = withIsolatedCleanGitRepo((tmpGitDir, gitHead) => {
     const forcePushRes = scanPushRange('f'.repeat(40), gitHead, { cwd: tmpGitDir });
     assert.ok(forcePushRes.scanned >= 1);
     assert.equal(forcePushRes.violations.length, 0);
   });
+  if (!ranGit) t.skip('git binary not available in PATH');
 
   // NB-6: Windows DOS device names rejected as pluginId even without entry.rendererBundle
   const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v4.json'));
@@ -1388,17 +1404,8 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
   }
 
   // 2) runHygieneCheck --before-sha/--after-sha in an isolated git repo without origin/main
-  const tmpGitRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-hyg-git-'));
-  const gitBin = process.platform === 'win32' ? 'C:\\Program Files\\Git\\cmd\\git.exe' : '/usr/bin/git';
-  try {
+  const ranPushGit = withIsolatedCleanGitRepo((tmpGitRepo, headSha) => {
     const { execFileSync } = require('node:child_process');
-    execFileSync(gitBin, ['init'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    execFileSync(gitBin, ['config', 'user.email', 'test@example.com'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    execFileSync(gitBin, ['config', 'user.name', 'Test'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    fs.writeFileSync(path.join(tmpGitRepo, 'a.txt'), 'ok\n', 'utf8');
-    execFileSync(gitBin, ['add', 'a.txt'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    execFileSync(gitBin, ['commit', '-m', 'chore: clean test commit'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    const headSha = execFileSync(gitBin, ['rev-parse', 'HEAD'], { cwd: tmpGitRepo, encoding: 'utf8' }).trim();
     const cleanPush = runHygieneCheck(
       { beforeSha: 'f'.repeat(40), afterSha: headSha },
       { repoRoot: tmpGitRepo }
@@ -1407,18 +1414,17 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
     assert.equal(cleanPush.scanned, 1);
 
     fs.writeFileSync(path.join(tmpGitRepo, 'b.txt'), 'ok2\n', 'utf8');
-    execFileSync(gitBin, ['add', 'b.txt'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    execFileSync(gitBin, ['commit', '-m', 'fix: I-0136 leaked audit id'], { cwd: tmpGitRepo, stdio: 'pipe' });
-    const badHead = execFileSync(gitBin, ['rev-parse', 'HEAD'], { cwd: tmpGitRepo, encoding: 'utf8' }).trim();
+    execFileSync('git', ['add', 'b.txt'], { cwd: tmpGitRepo, stdio: 'pipe' });
+    execFileSync('git', ['commit', '-m', 'fix: I-0136 leaked audit id'], { cwd: tmpGitRepo, stdio: 'pipe' });
+    const badHead = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tmpGitRepo, encoding: 'utf8' }).trim();
     const badPush = runHygieneCheck(
       { beforeSha: '0'.repeat(40), afterSha: badHead },
       { repoRoot: tmpGitRepo }
     );
     assert.equal(badPush.ok, false);
     assert.ok(badPush.violations.some((v) => v.rule === 'internal-audit-id'));
-  } finally {
-    fs.rmSync(tmpGitRepo, { recursive: true, force: true });
-  }
+  });
+  if (!ranPushGit) t.skip('git binary not available in PATH');
 
   // 3) validateStrictHostSettingsSnapshot non-object data & whitespace/uppercase provider normalization
   const badDataMock = createNativeV3Mock();
@@ -1489,4 +1495,4 @@ test('Adversarial hardening: path matrix ;/%3B, %3D/%26 redaction, mixed quotes,
     assert.equal(sanitized.safeSummary.includes('ESC_DIGEST_SEC_999'), false);
     assert.equal(sanitized.safeSummary.includes('BS_DIGEST_SEC_777'), false);
   }
-});
+}));

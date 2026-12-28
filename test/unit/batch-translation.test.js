@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const { Window } = require('happy-dom');
 
@@ -38,7 +40,7 @@ function createMemStorage(seed = {}) {
   };
 }
 
-test('llm-batch-protocol: parses JSON object, fenced JSON, raw array, prose-wrapped JSON, ignores <think>, and rejects mismatched counts or malformed payloads', () => {
+test('llm-batch-protocol: parses JSON object, fenced JSON, raw array, prose-wrapped JSON, ignores <think>, and rejects mismatched counts or malformed payloads', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0001', () => {
   assert.match(LLM_BATCH_SYSTEM_PROMPT, /translations/);
   const norm = normalizeLlmTranslationInput('Check (using ⟦C0⟧) per ⟦T0⟧.');
   assert.equal(norm.normalizedInput, 'Check using ⟦C0⟧ according to ⟦T0⟧.');
@@ -132,9 +134,9 @@ test('llm-batch-protocol: parses JSON object, fenced JSON, raw array, prose-wrap
   });
   assert.equal(regSingleProv.maxBatchItems, 1);
   assert.equal(regSingleProv.translateBatch, null);
-});
+}));
 
-test('CloudApiAdapter.translateBatch sends 1 HTTP request for multi-item batches across Anthropic, OpenAI, Gemini, and OpenAI-compat with HTTP 400 temperature retry', async () => {
+test('CloudApiAdapter.translateBatch sends 1 HTTP request for multi-item batches across Anthropic, OpenAI, Gemini, and OpenAI-compat with HTTP 400 temperature retry', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0002', async () => {
   const requests = [];
   let currentCfg = {
     preset: 'anthropic',
@@ -294,9 +296,9 @@ test('CloudApiAdapter.translateBatch sends 1 HTTP request for multi-item batches
   const singleDelegated = await adapter.translateBatch(['Single delegated text.']);
   assert.equal(singleDelegated.length, 1);
   assert.equal(requests.length, 6);
-});
+}));
 
-test('LocalLlmAdapter.translateBatch sends 1 chat request for Ollama and OpenAI-compat local endpoints', async () => {
+test('LocalLlmAdapter.translateBatch sends 1 chat request for Ollama and OpenAI-compat local endpoints', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0003', async () => {
   const calls = [];
   let apiFormat = 'ollama';
   const adapter = createLocalLlmAdapter({
@@ -372,9 +374,9 @@ test('LocalLlmAdapter.translateBatch sends 1 chat request for Ollama and OpenAI-
     },
   });
   assert.equal(await badJsonAdapter.translateBatch(['Alpha one.', 'Beta two.']), null);
-});
+}));
 
-test('TranslationService batch coalescing: groups concurrent calls, deduplicates duplicates, chunks by maxBatchItems/maxBatchChars, keeps 1-item on single path, and caches results', async () => {
+test('TranslationService batch coalescing: groups concurrent calls, deduplicates duplicates, chunks by maxBatchItems/maxBatchChars, keeps 1-item on single path, and caches results', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0004', async () => {
   const registry = createProviderRegistry();
   const batchCalls = [];
   const singleCalls = [];
@@ -456,9 +458,9 @@ test('TranslationService batch coalescing: groups concurrent calls, deduplicates
   } finally {
     svc.dispose();
   }
-});
+}));
 
-test('TranslationService batch resilience: partial invalid slot falls back to single only for failed slot, parse mismatch falls back cleanly, and HTTP/429 error does NOT amplify into N single calls', async () => {
+test('TranslationService batch resilience: partial invalid slot falls back to single only for failed slot, parse mismatch falls back cleanly, and HTTP/429 error does NOT amplify into N single calls', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0005', async () => {
   const registry = createProviderRegistry();
   const errors = [];
   let mode = 'partial';
@@ -531,9 +533,9 @@ test('TranslationService batch resilience: partial invalid slot falls back to si
   } finally {
     svc.dispose();
   }
-});
+}));
 
-test('TranslationService batch cancellation & epoch fencing: aborting 1 of 2 callers keeps batch alive, aborting all cancels upstream signal, and epoch bump discards stale batch results', async () => {
+test('TranslationService batch cancellation & epoch fencing: aborting 1 of 2 callers keeps batch alive, aborting all cancels upstream signal, and epoch bump discards stale batch results', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0006', async () => {
   const registry = createProviderRegistry();
   let lastBatchSignal = null;
   let releaseBatch = null;
@@ -687,9 +689,9 @@ test('TranslationService batch cancellation & epoch fencing: aborting 1 of 2 cal
   } finally {
     svc.dispose();
   }
-});
+}));
 
-test('End-to-end ThinkingTranslator + TranslationService + CloudApiAdapter: multi-paragraph & list Thinking block sends 1 single Claude API call instead of 5', async () => {
+test('End-to-end ThinkingTranslator + TranslationService + CloudApiAdapter: multi-paragraph & list Thinking block sends 1 single Claude API call instead of 5', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0007', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -789,4 +791,4 @@ test('End-to-end ThinkingTranslator + TranslationService + CloudApiAdapter: mult
   } finally {
     win.happyDOM.close();
   }
-});
+}));

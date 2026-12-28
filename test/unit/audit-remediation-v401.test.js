@@ -14,13 +14,16 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { Window } = require('happy-dom');
+const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
+const { findNodeById } = require('./_declarative-ui-helper');
 
 const {
   hasForbiddenSecretUrlParam,
@@ -67,9 +70,9 @@ function copyDirSync(srcDir, dstDir) {
 }
 
 // ============================================================================
-// 1. Quoted bracket & triple percent-encoded secret URL params (I-0153, I-0164)
+// 1. Quoted bracket & triple percent-encoded secret URL params
 // ============================================================================
-test('v4.0.1: quoted bracket and triple percent-encoded secret URL params are rejected across all 7 settings validators (0-write) and redacted', async () => {
+test('v4.0.1: quoted bracket and triple percent-encoded secret URL params are rejected across all 7 settings validators (0-write) and redacted', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0071', async () => {
   const SEC = 'PLAIN_SEC_99999';
   const bypassUrls = [
     `https://api.example.com/v1?cfg['token']=${SEC}`,
@@ -241,15 +244,13 @@ test('v4.0.1: quoted bracket and triple percent-encoded secret URL params are re
         runtime.start();
         qs.start();
         qs.openModal();
-        const modalRoot = qs.getOpenModalRoot();
-        const urlInput = modalRoot.querySelector('[data-testid="ko-qs-llm-url"]');
-        const saveBtn = modalRoot.querySelector('[data-testid="ko-qs-save"]');
-        const feedback = modalRoot.querySelector('.ko-qs-feedback');
-        urlInput.value = badUrl;
-        saveBtn.click();
+        const handle = qs.getActiveOverlayHandle();
+        handle.triggerChange('llmBaseUrl', badUrl);
+        handle.triggerAction('save-settings');
         await new Promise((r) => setTimeout(r, 20));
-        assert.equal(feedback.getAttribute('data-kind'), 'err');
-        assert.match(feedback.textContent, /비밀 쿼리/);
+        const feedback = findNodeById(handle.getTree(), 'qs-feedback-alert');
+        assert.equal(feedback && feedback.variant, 'danger');
+        assert.match(String(feedback && feedback.text || ''), /비밀 쿼리/);
         assert.equal(hostWrites, 0);
         qs.dispose();
         runtime.dispose();
@@ -260,12 +261,12 @@ test('v4.0.1: quoted bracket and triple percent-encoded secret URL params are re
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // 2–4. v4.1.0 Fail-Closed Zero-Raw-Echo + lightweight O(N) redactor invariants
 // ============================================================================
-test('v4.1.0: lightweight redactor masks standard JSON/URL/header secrets in O(N) and sanitizeErrorLocal blocks all adversarial free-text payloads with Zero-Raw-Echo', () => {
+test('v4.1.0: lightweight redactor masks standard JSON/URL/header secrets in O(N) and sanitizeErrorLocal blocks all adversarial free-text payloads with Zero-Raw-Echo', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0072', () => {
   const SEC = 'PLAIN_SEC_99999';
   const TOP = 'TOP_SECRET_VAL_98765';
 
@@ -338,12 +339,12 @@ test('v4.1.0: lightweight redactor masks standard JSON/URL/header secrets in O(N
   assert.equal(bigPctOut.includes(SEC), false, 'redactSensitiveText must mask triple-encoded URL secret parameter');
   assert.equal(bigPctOut.includes('[REDACTED]'), true);
   assert.ok(msPct < 2000, `100KB triple-encoded stress exceeded linear budget: ${msPct}ms`);
-});
+}));
 
 // ============================================================================
-// 5. Strict SemVer 2.0.0 Node version guard parity (I-0160)
+// 5. Strict SemVer 2.0.0 Node version guard parity
 // ============================================================================
-test('v4.0.1: host/node-version-guard rejects <24.0.0 prereleases & malformed SemVer and matches addon-registry compareSemver', () => {
+test('v4.0.1: host/node-version-guard rejects <24.0.0 prereleases & malformed SemVer and matches addon-registry compareSemver', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0073', () => {
   // Prereleases strictly below 24.0.0 must fail closed
   for (const preVer of ['24.0.0-pre', '24.0.0-alpha.1', '24.0.0-rc.1', 'v24.0.0-rc.1']) {
     assert.equal(parseNodeMajor(preVer), 24);
@@ -386,12 +387,12 @@ test('v4.0.1: host/node-version-guard rejects <24.0.0 prereleases & malformed Se
   assert.equal(failRes, null);
   assert.equal(exitCode, 1);
   assert.match(stderrBuf, /\[test\] error: ERR_UNSUPPORTED_NODE_VERSION:/);
-});
+}));
 
 // ============================================================================
-// 6. All 6 CLI/script entrypoints fail fast BEFORE require() or disk I/O (I-0161)
+// 6. All 6 CLI/script entrypoints fail fast BEFORE require() or disk I/O
 // ============================================================================
-test('v4.0.1: all 6 CLI/script entrypoints fail fast with ERR_UNSUPPORTED_NODE_VERSION before third-party require() or disk I/O even without node_modules', () => {
+test('v4.0.1: all 6 CLI/script entrypoints fail fast with ERR_UNSUPPORTED_NODE_VERSION before third-party require() or disk I/O even without node_modules', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0074', () => {
   const tmpCopy = makeTempDir('ko-v401-nomod-');
   try {
     // Copy ONLY source files (NO node_modules!)
@@ -458,7 +459,7 @@ test('v4.0.1: all 6 CLI/script entrypoints fail fast with ERR_UNSUPPORTED_NODE_V
       encoding: 'utf8',
     });
     const parsedStatus = JSON.parse(statusJson);
-    assert.equal(parsedStatus.version, '6.0.0');
+    assert.equal(parsedStatus.version, '6.1.0');
     const helpOut = execFileSync(process.execPath, [path.join(REPO_ROOT, 'host', 'cli.js'), '--help'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
@@ -467,12 +468,12 @@ test('v4.0.1: all 6 CLI/script entrypoints fail fast with ERR_UNSUPPORTED_NODE_V
   } finally {
     fs.rmSync(tmpCopy, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
-// 7. ES2020 fallback when Array.prototype.toSorted is absent (I-0163)
+// 7. ES2020 fallback when Array.prototype.toSorted is absent
 // ============================================================================
-test('v4.0.1: translation-service hydrateCache restores durable cache on ES2020 runtimes lacking Array.prototype.toSorted (source + dist/renderer.js VM)', async () => {
+test('v4.0.1: translation-service hydrateCache restores durable cache on ES2020 runtimes lacking Array.prototype.toSorted (source + dist/renderer.js VM)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0075', async () => {
   // (a) Source unit verification with temporary removal of Array.prototype.toSorted
   const origToSorted = Array.prototype.toSorted;
   const cachedPayload = JSON.stringify({
@@ -520,58 +521,43 @@ test('v4.0.1: translation-service hydrateCache restores durable cache on ES2020 
     });
   }
 
-  // (b) Modular CJS bundle VM verification with Array.prototype.toSorted deleted in realm
-  const { emitModularBundleForBrowser } = require('../../scripts/build');
-  const bundleSrc = emitModularBundleForBrowser().source;
-  const vmWin = new Window({ url: 'https://antigravity.local/' });
-  try {
-    vmWin.localStorage.setItem(
-      'agy-ko-thought-cache-v15',
-      JSON.stringify({
-        'google-translate\u0000Alpha task done': '알파 작업 완료',
-        'google-translate\u0000Beta task done': '베타 작업 완료',
-      })
-    );
-    const ctx = vm.createContext({
-      console,
-      setTimeout,
-      clearTimeout,
-      URL,
-      AbortController,
-      AbortSignal,
-      __testWin: vmWin,
-      __testDoc: vmWin.document,
-    });
-    vm.runInContext('delete Array.prototype.toSorted;', ctx);
-    assert.equal(vm.runInContext('typeof [].toSorted', ctx), 'undefined');
-    vm.runInContext(bundleSrc, ctx);
-    const vmResult = vm.runInContext(
-      `
-      (() => {
-        const api = __agyKoTranslatorBundleExports;
+  // (b) Modular CJS bundle isolated subprocess verification with Array.prototype.toSorted deleted in realm
+  const vmResult = JSON.parse(
+    runModularBundleInSubprocess(`
+      const { Window } = require('happy-dom');
+      delete Array.prototype.toSorted;
+      if (typeof [].toSorted !== 'undefined') throw new Error('toSorted must be deleted');
+      const api = require(process.argv[2]);
+      const vmWin = new Window({ url: 'https://antigravity.local/' });
+      try {
+        vmWin.localStorage.setItem(
+          'agy-ko-thought-cache-v15',
+          JSON.stringify({
+            'google-translate\\u0000Alpha task done': '알파 작업 완료',
+            'google-translate\\u0000Beta task done': '베타 작업 완료',
+          })
+        );
         const rt = api.createKoTranslator({
-          win: __testWin,
-          doc: __testDoc,
+          win: vmWin,
+          doc: vmWin.document,
           settings: { schemaVersion: 1, enabled: true, provider: 'google-translate' },
           fetchFn: async () => { throw new Error('UNEXPECTED_NET'); },
         });
         const status = rt.getStatus();
         rt.dispose();
-        return { cacheSize: status.cacheSize };
-      })()
-      `,
-      ctx
-    );
-    assert.equal(vmResult.cacheSize, 2);
-  } finally {
-    vmWin.close();
-  }
-});
+        process.stdout.write(JSON.stringify({ cacheSize: status.cacheSize }));
+      } finally {
+        vmWin.happyDOM.close();
+      }
+    `)
+  );
+  assert.equal(vmResult.cacheSize, 2);
+}));
 
 // ============================================================================
-// 8. Standalone & bridge bootstrap saveSettings allowRemoteHttps boolean guard (I-0167)
+// 8. Standalone & bridge bootstrap saveSettings allowRemoteHttps boolean guard
 // ============================================================================
-test('v4.0.1: bootstrap saveSettings rejects non-boolean allowRemoteHttps with INVALID_ALLOW_REMOTE_HTTPS in both standalone and bridge modes (0-write)', async () => {
+test('v4.0.1: bootstrap saveSettings rejects non-boolean allowRemoteHttps with INVALID_ALLOW_REMOTE_HTTPS in both standalone and bridge modes (0-write)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0076', async () => {
   const win = new Window({ url: 'https://antigravity.local/' });
   try {
     // (a) Standalone mode (!hasHostSettingsBridge)
@@ -652,12 +638,12 @@ test('v4.0.1: bootstrap saveSettings rejects non-boolean allowRemoteHttps with I
   } finally {
     win.close();
   }
-});
+}));
 
 // ============================================================================
 // 9. Endpoint SSRF validator hardening (Zero-Raw-Echo, internal DNS TLDs, 6to4 2002::/16)
 // ============================================================================
-test('v4.0.1: endpoint-validator suppresses raw URL echo on malformed URLs and blocks internal TLDs and deprecated 6to4 2002::/16', () => {
+test('v4.0.1: endpoint-validator suppresses raw URL echo on malformed URLs and blocks internal TLDs and deprecated 6to4 2002::/16', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0077', () => {
   const SEC = 'MALFORMED_URL_SECRET_77777';
   assert.throws(
     () => validateTranslationEndpointUrl(`https://user:${SEC}@bad host/v1?api_key=${SEC}`, { allowRemoteHttps: true }),
@@ -692,4 +678,4 @@ test('v4.0.1: endpoint-validator suppresses raw URL echo on malformed URLs and b
       /ERR_ENDPOINT_PRIVATE_IP_FORBIDDEN/
     );
   }
-});
+}));

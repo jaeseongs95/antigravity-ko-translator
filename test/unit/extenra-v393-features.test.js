@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -29,7 +31,10 @@ const {
   createQuickSettingsUi,
   formatImportErrorMessage,
   MODAL_CSS,
+  QUICK_SETTINGS_NODE_IDS,
+  QUICK_SETTINGS_ACTION_IDS,
 } = require('../../src/adapters/antigravity/quick-settings-ui');
+const { createDeclarativeOverlayController } = require('./_declarative-ui-helper');
 const { redactSensitiveText, extractCloudApiErrorDetail } = require('../../src/adapters/translators/cloud-api');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -75,6 +80,7 @@ function createV3MockContext({
   const exportedFiles = [];
   const savedPayloads = [];
   const disposers = [];
+  const declUi = createDeclarativeOverlayController();
 
   const v3Ctx = {
     apiVersion: 3,
@@ -142,31 +148,14 @@ function createV3MockContext({
       registerStatusItem() {
         return { id: 'ko-translator', update() {}, dispose() {} };
       },
-      registerSettingsPage() {
-        return { id: 'ko-translator.quick-settings', open: () => null, update() {}, dispose() {} };
+      registerSettingsPage(spec) {
+        return declUi.registerSettingsPage(spec);
       },
       registerCommand() {
         return { update() {}, unregister() {}, dispose() {} };
       },
-      openModal({ onClose } = {}) {
-        const doc = globalThis.__testDoc;
-        const wrap = doc.createElement('div');
-        const bodyEl = doc.createElement('div');
-        wrap.appendChild(bodyEl);
-        doc.body.appendChild(wrap);
-        let closed = false;
-        return {
-          kind: 'modal',
-          element: wrap,
-          bodyEl,
-          close() {
-            if (closed) return false;
-            closed = true;
-            wrap.remove();
-            if (typeof onClose === 'function') onClose();
-            return true;
-          },
-        };
+      openModal(opts = {}) {
+        return declUi.openModal(opts);
       },
     },
     secrets: {
@@ -208,6 +197,7 @@ function createV3MockContext({
 
   return {
     v3Ctx,
+    declUi,
     injectedStyles,
     toasts,
     confirms,
@@ -234,7 +224,7 @@ function createV3MockContext({
   };
 }
 
-test('host-capability-adapter facades for theme, files, uiFeedback, and security handle valid, missing, and throwing hosts', async () => {
+test('host-capability-adapter facades for theme, files, uiFeedback, and security handle valid, missing, and throwing hosts', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0040', async () => {
   // Missing / unavailable fallbacks
   const noTheme = createThemeFacade(null);
   assert.equal(noTheme.available, false);
@@ -316,9 +306,9 @@ test('host-capability-adapter facades for theme, files, uiFeedback, and security
     null,
     'v5.0.0 must reject legacy V2 wrapper handles fail-closed'
   );
-});
+}));
 
-test('settings-backup validates exported payloads and fails closed on prototype pollution, secrets, SSRF, and malformed imports', () => {
+test('settings-backup validates exported payloads and fails closed on prototype pollution, secrets, SSRF, and malformed imports', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0041', () => {
   const exported = buildExportableSettingsPayload({
     enabled: true,
     translateThinking: true,
@@ -516,10 +506,10 @@ test('settings-backup validates exported payloads and fails closed on prototype 
   assert.match(formatImportErrorMessage('INVALID_PROVIDER_ID:bad'), /프로바이더/);
   assert.match(formatImportErrorMessage('ERR_OTHER_IMPORT'), /ERR_SETTINGS_IMPORT_FAILED/);
   assert.match(formatImportErrorMessage('OTHER_ERR'), /ERR_SETTINGS_IMPORT_FAILED/);
-});
+}));
 
-test('ctx.theme real-time synchronization updates Thinking overlay CSS and Quick Settings modal theme without leaks', () => {
-  assert.match(MODAL_CSS, /\.ko-qs-card\[data-theme="light"\]/);
+test('ctx.theme real-time synchronization updates Thinking overlay CSS and Quick Settings modal theme without leaks', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0042', () => {
+  assert.equal(MODAL_CSS, '', 'v6.1.0 Tier-2 Closed Shadow DOM owns overlay styling');
   assert.match(buildMinimalOverlayCss('light'), /color-scheme:\s*light/);
   assert.match(buildMinimalOverlayCss('dark'), /color-scheme:\s*dark/);
 
@@ -548,21 +538,14 @@ test('ctx.theme real-time synchronization updates Thinking overlay CSS and Quick
     assert.match(mock.injectedStyles.get('agy-ko-thought-localizer-style'), /color-scheme:\s*dark/);
 
     ui.openModal();
-    const root = ui.getOpenModalRoot();
-    const card = root.querySelector('[data-testid="ko-qs-card"]');
-    const tokenStyle = root.querySelector('style[data-ko-theme-tokens="1"]');
-    assert.equal(card.getAttribute('data-theme'), 'dark');
-    assert.match(tokenStyle.textContent, /#1a1e26/);
+    assert.equal(ui.isModalOpen(), true);
+    assert.equal(ui.getOpenModalRoot(), null);
 
-    // Switch host theme to light live
+    // Switch host theme to light live -> Thinking overlay CSS updates cleanly (host Closed Shadow DOM owns modal theme)
     mock.setThemeMode('light');
     assert.match(mock.injectedStyles.get('agy-ko-thought-localizer-style'), /color-scheme:\s*light/);
-    assert.equal(card.getAttribute('data-theme'), 'light');
-    const updatedTokenStyle = root.querySelector('style[data-ko-theme-tokens="1"]');
-    assert.ok(updatedTokenStyle, 'token style element must remain mounted after replaceChild');
-    assert.match(updatedTokenStyle.textContent, /#ffffff/);
 
-    // Close modal -> card theme listener unsubscribed
+    // Close modal -> zero leaked listeners
     ui.closeModal();
     assert.equal(mock.themeListeners.size, 1, 'only runtime bootstrap listener should remain after modal closes');
 
@@ -576,9 +559,9 @@ test('ctx.theme real-time synchronization updates Thinking overlay CSS and Quick
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));
 
-test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.security.redactText work end-to-end in Quick Settings', async () => {
+test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.security.redactText work end-to-end in Quick Settings', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0043', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   globalThis.__testDoc = doc;
@@ -608,13 +591,14 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
 
     // 2. Open modal -> backup bar visible -> Export settings succeeds with toast & zero API key
     ui.openModal();
-    const root = ui.getOpenModalRoot();
-    assert.equal(root.querySelector('[data-testid="ko-qs-backup-bar"]').hidden, false);
+    const modal = mock.declUi.getLatestModal();
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.exportBtn), true);
 
-    root.querySelector('[data-testid="ko-qs-export-settings"]').click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.exportSettings);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mock.exportedFiles.length, 1);
     assert.equal(mock.exportedFiles[0].filename, SETTINGS_BACKUP_FILENAME);
+    assert.equal(mock.exportedFiles[0].mimeType, 'application/json');
     const parsedExport = JSON.parse(mock.exportedFiles[0].content);
     assert.equal(parsedExport.provider, 'local-llm');
     assert.equal('apiKey' in parsedExport.cloudApiConfig, false);
@@ -622,24 +606,24 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
 
     // 3. Export failure shows error feedback and error toast
     mock.setExportResult({ ok: false, reason: 'ERR_DISK_FULL' });
-    root.querySelector('[data-testid="ko-qs-export-settings"]').click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.exportSettings);
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').getAttribute('data-kind'), 'err');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).variant, 'danger');
     assert.equal(mock.toasts.at(-1).variant, 'error');
 
     // 4. Import cancelled leaves settings untouched
     mock.setImportResult({ ok: false, cancelled: true });
     const prevSaves = mock.savedPayloads.length;
-    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.importSettings);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mock.savedPayloads.length, prevSaves);
-    assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /취소/);
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).text, /취소/);
 
     // 4b. Import host read failure shows error feedback and error toast
     mock.setImportResult({ ok: false, reason: 'ERR_FILE_READ_FAILED' });
-    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.importSettings);
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').getAttribute('data-kind'), 'err');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).variant, 'danger');
     assert.equal(mock.toasts.at(-1).variant, 'error');
 
     // 5. Import with plaintext secret key is blocked fail-closed
@@ -648,11 +632,11 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
       name: 'bad.json',
       text: JSON.stringify({ ...parsedExport, cloudApiConfig: { ...parsedExport.cloudApiConfig, apiKey: 'sk-secret-12345678' } }),
     });
-    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.importSettings);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mock.savedPayloads.length, prevSaves);
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').getAttribute('data-kind'), 'err');
-    assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /API 키/);
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).variant, 'danger');
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).text, /API 키/);
 
     // 6. Import valid JSON -> confirm denied -> not saved
     mock.setImportResult({
@@ -661,7 +645,7 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
       text: JSON.stringify({ ...parsedExport, provider: 'google-translate', showThinking: false }),
     });
     mock.setConfirmResult(false);
-    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.importSettings);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mock.confirms.length, 1);
     assert.equal(mock.savedPayloads.length, prevSaves);
@@ -669,17 +653,17 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
     // 6b. Import valid JSON -> confirm approved -> host save failure shows error feedback & error toast
     mock.setConfirmResult(true);
     mock.setSaveOk(false);
-    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.importSettings);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mock.savedPayloads.length, prevSaves);
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').getAttribute('data-kind'), 'err');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).variant, 'danger');
     assert.equal(mock.toasts.at(-1).variant, 'error');
     assert.equal(ui.isModalOpen(), true);
     mock.setSaveOk(true);
 
     // 7. Import valid JSON -> confirm approved -> saved, toast emitted, modal closed
     mock.setConfirmResult(true);
-    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.importSettings);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mock.savedPayloads.length, prevSaves + 1);
     assert.equal(mock.savedPayloads.at(-1).provider, 'google-translate');
@@ -700,14 +684,14 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
     await new Promise((r) => setTimeout(r, 80));
     assert.ok(translator.getStatus().cacheSize >= 1);
     ui.openModal();
-    const root2 = ui.getOpenModalRoot();
+    const modal2 = mock.declUi.getLatestModal();
     mock.setConfirmResult(false);
-    root2.querySelector('[data-testid="ko-qs-clear-cache"]').click();
+    modal2.triggerAction(QUICK_SETTINGS_ACTION_IDS.clearCache);
     await new Promise((r) => setTimeout(r, 20));
     assert.ok(translator.getStatus().cacheSize >= 1, 'declining confirm must preserve cache');
 
     mock.setConfirmResult(true);
-    root2.querySelector('[data-testid="ko-qs-clear-cache"]').click();
+    modal2.triggerAction(QUICK_SETTINGS_ACTION_IDS.clearCache);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(translator.getStatus().cacheSize, 0, 'approving confirm must clear cache');
     assert.match(mock.toasts.at(-1).message, /캐시/);
@@ -745,7 +729,7 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
     // Feedback error redacts host-level secrets
     ui.closeModal();
     ui.openModal({ initialError: 'failed token ghp_abcdefghij123456' });
-    const fbText = ui.getOpenModalRoot().querySelector('[data-testid="ko-qs-feedback"]').textContent;
+    const fbText = mock.declUi.getLatestModal().findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).text;
     assert.equal(fbText.includes('ghp_abcdefghij'), false);
     assert.match(fbText, /\[HOST_REDACTED\]/);
   } finally {
@@ -754,9 +738,9 @@ test('ctx.files export/import, ctx.ui.confirm, ctx.ui.showToast, and ctx.securit
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));
 
-test('corrupted settings recovery respects ctx.ui.confirm approval and cancellation', async () => {
+test('corrupted settings recovery respects ctx.ui.confirm approval and cancellation', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0044', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   globalThis.__testDoc = doc;
@@ -779,17 +763,17 @@ test('corrupted settings recovery respects ctx.ui.confirm approval and cancellat
     translator.start();
     ui.start();
     ui.openModal();
-    const root = ui.getOpenModalRoot();
+    const modal = mock.declUi.getLatestModal();
 
     // Cancel recovery -> not saved
-    root.querySelector('[data-testid="ko-qs-recover"]').click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.recoverDefaults);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mock.confirms.length, 1);
     assert.equal(mock.savedPayloads.length, 0);
 
     // Approve recovery -> resets to defaults & emits toast
     mock.setConfirmResult(true);
-    root.querySelector('[data-testid="ko-qs-recover"]').click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.recoverDefaults);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mock.savedPayloads.length, 1);
     assert.equal(mock.savedPayloads[0].enabled, true);
@@ -800,24 +784,24 @@ test('corrupted settings recovery respects ctx.ui.confirm approval and cancellat
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));
 
 test(
   'Real Extenra v3.9.3 SDK createTestHost verifies theme, files, toast/confirm, and security.redactText parity',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0045', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra repository is required to run real Extenra SDK parity tests in CI');
     }
   const sdk = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
   const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'addon-manifest.v4.json'), 'utf8'));
-  assert.equal(manifest.version, '6.0.0');
+  assert.equal(manifest.version, '6.1.0');
   assert.equal(manifest.permissions.ui.dialogs, true);
 
   const host = sdk.createTestHost({
     surface: 'desktop',
-    hostVersion: '6.0.0',
+    hostVersion: '6.1.0',
     themeMode: 'light',
     initialSettings: {
       'ko-thought-translator': {
@@ -860,9 +844,9 @@ test(
   assert.ok(safeStyle && typeof safeStyle === 'object');
 
   assert.equal(host.disposePlugin('ko-thought-translator'), true);
-});
+}));
 
-test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementSafe facades & Quick Settings UI integration', async () => {
+test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementSafe facades & Quick Settings UI integration', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0046', async () => {
   // 1. Missing / throwing / invalid URL boundary checks on facades
   const noBridge = createRemoteBridgeFacade(null);
   assert.equal(noBridge.available, false);
@@ -993,55 +977,47 @@ test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementS
     ui.openModal();
     await new Promise((r) => setTimeout(r, 30));
 
-    const root = ui.getOpenModalRoot();
-    const card = root.querySelector('[data-testid="ko-qs-card"]');
-    assert.equal(card.getAttribute('data-layout'), 'mobile');
-    assert.ok(safeStyleCalls >= 2, 'must use host createStyleElementSafe for token and modal styles');
-    assert.ok(root.querySelector('style[data-host-safe-style="1"]'));
+    const modal = mock.declUi.getLatestModal();
+    assert.equal(ui.getOpenModalRoot(), null);
 
     // Remote Bridge bar starts disconnected with connect button
-    const bridgeBar = root.querySelector('[data-testid="ko-qs-bridge-bar"]');
-    const bridgeStatus = root.querySelector('[data-testid="ko-qs-bridge-status"]');
-    const bridgeBtn = root.querySelector('[data-testid="ko-qs-bridge-connect"]');
-    assert.equal(bridgeBar.hidden, false);
-    assert.equal(bridgeStatus.getAttribute('data-state'), 'disconnected');
-    assert.equal(bridgeBtn.hidden, false);
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.bridgeSection), true);
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.bridgeStatus).variant, 'warning');
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.bridgeConnectBtn), true);
 
     // Click connect -> opens host bridge dialog
-    bridgeBtn.click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.openHostBridge);
     assert.equal(dialogOpenCount, 1);
 
     // Failed dialog open surfaces error toast & feedback
     dialogOk = false;
-    bridgeBtn.click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.openHostBridge);
     assert.equal(mock.toasts.at(-1).variant, 'error');
     dialogOk = true;
 
     // Live bridge connected event updates bar and hides connect button
     bridgeState = { available: true, connected: true, baseUrl: 'http://127.0.0.1:4243' };
     for (const cb of Array.from(bridgeListeners)) cb(bridgeState);
-    assert.equal(bridgeStatus.getAttribute('data-state'), 'connected');
-    assert.equal(bridgeBtn.hidden, true);
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.bridgeStatus).variant, 'success');
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.bridgeConnectBtn), false);
 
     // Release notes button opens HTTPS releaseUrl via ctx.env.openExternal
-    const releaseBtn = root.querySelector('[data-testid="ko-qs-update-release"]');
-    assert.equal(releaseBtn.hidden, false);
-    releaseBtn.click();
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateReleaseBtn), true);
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.openRelease);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(openedUrls.length, 1);
     assert.equal(openedUrls[0], 'https://github.com/jaeseongs95/antigravity-ko-translator/releases/tag/v3.11.0');
 
     // Failed openExternal emits error toast
     openExternalOk = false;
-    releaseBtn.click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.openRelease);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mock.toasts.at(-1).variant, 'error');
     openExternalOk = true;
 
     // Copy diagnostics via ctx.clipboard.writeText (redacted JSON, zero secrets)
-    const copyDiagBtn = root.querySelector('[data-testid="ko-qs-copy-diag"]');
-    assert.equal(copyDiagBtn.hidden, false);
-    copyDiagBtn.click();
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.copyDiagBtn), true);
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.copyDiagnostics);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(copiedTexts.length, 1);
     const diagJson = JSON.parse(copiedTexts[0]);
@@ -1051,9 +1027,9 @@ test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementS
 
     // Clipboard failure shows error toast & feedback
     clipboardOk = false;
-    copyDiagBtn.click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.copyDiagnostics);
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').getAttribute('data-kind'), 'err');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).variant, 'danger');
     assert.equal(mock.toasts.at(-1).variant, 'error');
 
     // Closing modal unsubscribes bridge listener cleanly
@@ -1065,4 +1041,4 @@ test('remoteBridge, openExternal, clipboard, layoutMode, and createStyleElementS
     delete globalThis.__testDoc;
     win.happyDOM.close();
   }
-});
+}));

@@ -5,12 +5,21 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 const { Window } = require('happy-dom');
+const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
+const {
+  createDeclarativeOverlayController,
+  walkUiNodes,
+  findNodeById,
+} = require('./_declarative-ui-helper');
+
+const { createPortableDirLinkSync } = require('../helpers/fs-links');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -53,7 +62,7 @@ const { scanPublicText, parseCliArgs, HYGIENE_TEXT_KIND } = require('../../scrip
 const { acquireExclusiveLock, releaseExclusiveLock, isPluginEnabled } = require('../../host/config-store');
 
 // 1. Linear-time inline backtick code span tokenization (ReDoS immunity)
-test('v5.0.1: text-tokenizer handles 64KB adversarial unclosed backticks in linear O(N) time', () => {
+test('v5.0.1: text-tokenizer handles 64KB adversarial unclosed backticks in linear O(N) time', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0078', () => {
   const payload = '`'.repeat(4) + 'a'.repeat(65536);
   const t0 = performance.now();
   const out = replaceInlineBacktickCodeSpans(payload, (m) => m);
@@ -66,14 +75,24 @@ test('v5.0.1: text-tokenizer handles 64KB adversarial unclosed backticks in line
   assert.equal(res2.savedTokens.length, 2);
   assert.equal(res2.savedTokens[0], '``code with `inner` tick``');
   assert.equal(res2.savedTokens[1], '`simple`');
-});
+}));
 
 // 2. Unlimited-length secret redaction, PEM blocks, sentinel idempotency, and Fail-Closed depth > 32
-test('v5.0.1: secret-redactor masks unlimited-length JWT/PEM/tokens, keeps sentinels idempotent, and fails closed above depth 32', () => {
+test('v5.0.1: secret-redactor masks unlimited-length JWT/PEM/tokens, keeps sentinels idempotent, and fails closed above depth 32', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0079', () => {
   const longJwt = `eyJ${'A'.repeat(400)}.eyJ${'B'.repeat(400)}.${'C'.repeat(400)}`;
   const maskedJwt = redactSensitiveText(`token=${longJwt}`);
   assert.equal(maskedJwt.includes('A'.repeat(20)), false);
   assert.ok(maskedJwt.includes('[REDACTED]') || maskedJwt.includes('REDACTED'));
+
+  // Standalone bare JWT without key/scheme prefix (verifies JWT_LINEAR_RE directly)
+  const bareJwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123def456';
+  const bareMasked1 = redactSensitiveText(`debug log: ${bareJwt} end`);
+  assert.equal(bareMasked1, 'debug log: [REDACTED] end');
+  assert.equal(redactSensitiveText(bareMasked1), bareMasked1, 'bare JWT redaction must be idempotent');
+  const bareLongMasked = redactSensitiveText(`prefix\n${longJwt}-tail`);
+  assert.equal(bareLongMasked.includes('A'.repeat(20)), false);
+  assert.equal(bareLongMasked.includes('C'.repeat(20)), false);
+  assert.ok(bareLongMasked.includes('[REDACTED]'));
 
   const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA1234567890SECRETBODY\n-----END RSA PRIVATE KEY-----';
   const maskedPem = redactSensitiveText(`leak: ${pem}`);
@@ -119,10 +138,10 @@ test('v5.0.1: secret-redactor masks unlimited-length JWT/PEM/tokens, keeps senti
   const sanDom = sanitizeErrorLocal(fakeDomErr);
   assert.equal(sanDom.code, 'ERR_NET_ABORTED');
   assert.equal(sanDom.reason, 'ERR_NET_ABORTED');
-});
+}));
 
 // 3. Closed diagnostic allowlist & Zero-Raw-Echo across adapters and fetches
-test('v5.0.1: closed ALLOWED_DIAGNOSTIC_CODE_SET rejects unlisted codes and enforces Zero-Raw-Echo', async () => {
+test('v5.0.1: closed ALLOWED_DIAGNOSTIC_CODE_SET rejects unlisted codes and enforces Zero-Raw-Echo', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0080', async () => {
   assert.ok(ALLOWED_DIAGNOSTIC_CODE_SET.size >= 50);
   assert.equal(isAllowedDiagnosticCode('ERR_NET_TIMEOUT'), true);
   assert.equal(isAllowedDiagnosticCode('ERR_FORGED_CUSTOM_999'), false);
@@ -174,33 +193,27 @@ test('v5.0.1: closed ALLOWED_DIAGNOSTIC_CODE_SET rejects unlisted codes and enfo
       ),
     /FORBIDDEN_SECRET_FIELD_IN_SETTINGS/
   );
-});
+}));
 
 // 4. Strict ES2020 VM execution (no Object.hasOwn or String.prototype.replaceAll in src/ modular bundle)
-test('v5.0.1: src/ modular bundle executes cleanly under a strict ES2020 environment without Object.hasOwn or replaceAll', () => {
+test('v5.0.1: src/ modular bundle executes cleanly under a strict ES2020 environment without Object.hasOwn or replaceAll', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0081', () => {
   const bundleCode = emitModularBundleForBrowser().source;
   assert.equal(/\bObject\.hasOwn\s*\(/.test(bundleCode), false, 'modular src/ bundle must not call Object.hasOwn');
   assert.equal(/\.replaceAll\s*\(/.test(bundleCode), false, 'modular src/ bundle must not call String.prototype.replaceAll');
 
-  const sandbox = {
-    console,
-    setTimeout,
-    clearTimeout,
-    URL,
-    TextEncoder,
-    TextDecoder,
-    AbortController,
-    window: undefined,
-    document: undefined,
-  };
-  sandbox.globalThis = sandbox;
-  const ctx = vm.createContext(sandbox);
-  vm.runInContext('delete Object.hasOwn; delete String.prototype.replaceAll;', ctx);
-  assert.doesNotThrow(() => vm.runInContext(bundleCode, ctx));
-});
+  const out = JSON.parse(
+    runModularBundleInSubprocess(`
+      delete Object.hasOwn;
+      delete String.prototype.replaceAll;
+      const exportsObj = require(process.argv[2]);
+      process.stdout.write(JSON.stringify({ ok: typeof exportsObj.createKoTranslator === 'function' }));
+    `)
+  );
+  assert.equal(out.ok, true);
+}));
 
 // 5. Frozen enums & null-prototype containers (prototype pollution immunity)
-test('v5.0.1: core enums are frozen and cloud-api request headers use null-prototype objects', async () => {
+test('v5.0.1: core enums are frozen and cloud-api request headers use null-prototype objects', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0082', async () => {
   for (const e of [
     BUILTIN_PROVIDER_ID,
     LOCAL_LLM_FORMAT,
@@ -240,16 +253,16 @@ test('v5.0.1: core enums are frozen and cloud-api request headers use null-proto
   await adapter.translate('hello');
   assert.equal(Object.getPrototypeOf(capturedInit.headers), null);
   assert.equal(Object.getPrototypeOf(capturedInit.secretHeaders), null);
-});
+}));
 
 // 6. M4b: packRelease rejects nested symlinks inside src/ & verifyBundle validates custom repoRoot
-test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyBundle validates custom repoRoot', () => {
+test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyBundle validates custom repoRoot', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0083', () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-pack-m4b-'));
   try {
     for (const file of ['package.json', 'package-lock.json', 'addon-manifest.v4.json', 'plugin.json', 'LICENSE', 'README.md']) {
       fs.copyFileSync(path.join(REPO_ROOT, file), path.join(tmpRoot, file));
     }
-    for (const dir of ['host', 'scripts', 'skills', 'src']) {
+    for (const dir of ['host', 'scripts', 'skills', 'src', 'vendor']) {
       fs.cpSync(path.join(REPO_ROOT, dir), path.join(tmpRoot, dir), { recursive: true });
     }
     const outDir = path.join(tmpRoot, 'release');
@@ -277,12 +290,12 @@ test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyB
     assert.equal(rebuilt.ok, true);
     assert.equal(buildBundle({ checkOnly: true, repoRoot: tmpRoot }).ok, true);
 
-    // Plant nested symlink inside src/core/ — packRelease MUST reject fail-closed (kills M4b)
+    // Plant nested symlink inside src/core/ — packRelease MUST reject fail-closed
     const externalDir = path.join(tmpRoot, 'outside-secret-dir');
     fs.mkdirSync(externalDir, { recursive: true });
     fs.writeFileSync(path.join(externalDir, 'secret.js'), 'module.exports = 1;', 'utf8');
     const nestedLink = path.join(tmpRoot, 'src', 'core', 'nested-escape-link');
-    fs.symlinkSync(externalDir, nestedLink, process.platform === 'win32' ? 'junction' : 'dir');
+    createPortableDirLinkSync(externalDir, nestedLink);
 
     assert.throws(
       () => packRelease({ repoRoot: tmpRoot, outDir: path.join(tmpRoot, 'release2'), verifyBundle: false, includeUserscript: false }),
@@ -291,10 +304,10 @@ test('v5.0.1: packRelease fails closed on nested symlink inside src/ and verifyB
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
-});
+}));
 
 // 7. Zero-dep native atomic lock & manifest canvas:false & decoupled addon-registry
-test('v5.0.1: proper-lockfile removed, native atomic lock works, canvas is false, and addon-registry decouples host profile', () => {
+test('v5.0.1: proper-lockfile removed, native atomic lock works, canvas is false, and addon-registry decouples host profile', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0084', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.dependencies && pkg.dependencies['proper-lockfile'], undefined);
   assert.equal(pkg.devDependencies && pkg.devDependencies['proper-lockfile'], undefined);
@@ -328,39 +341,38 @@ test('v5.0.1: proper-lockfile removed, native atomic lock works, canvas is false
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
-// 8. Quick Settings UI Accessibility: focus restore, aria-labelledby, label[for], radiogroup roving tabindex
-test('v5.0.1: Quick Settings modal enforces dialog aria-labelledby, focus save/restore, label-for linkage, and radiogroup keyboard navigation', async () => {
+// 8. Quick Settings UI Tier-2 Declarative Accessibility: accessible labels, segmented engine options, password inputType, zero raw DOM
+test('v5.0.1: Quick Settings Tier-2 declarative schema enforces accessible labels, segmented engine choices, password masking, and clean open/close lifecycle', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0085', async () => {
   const win = new Window({ url: 'http://localhost/' });
-  win.document.body.innerHTML = '<button id="opener-btn">Open</button>';
   const doc = win.document;
-  const openerBtn = doc.getElementById('opener-btn');
-  openerBtn.focus();
+  const overlayCtrl = createDeclarativeOverlayController();
 
   let statusbarClick = null;
   const v3Ctx = {
-    env: { surface: 'desktop', hostVersion: '5.0.0', layoutMode: 'desktop', capabilities: { hasSettingsBridge: true } },
+    apiVersion: 3,
+    env: { surface: 'desktop', hostVersion: '6.1.0', layoutMode: 'desktop', capabilities: { hasSettingsBridge: true } },
     settings: {
       get: async () => ({ status: 'ok', data: { schemaVersion: 1, enabled: true, provider: 'google-translate' } }),
       set: async () => ({ ok: true }),
       onChange: () => () => {},
     },
     ui: {
-      registerStatusBarItem: (_id, spec) => {
-        statusbarClick = spec && spec.onClick ? spec.onClick : _id && _id.onClick;
-        return () => {};
+      registerStatusItem: (spec) => {
+        statusbarClick = spec && spec.onClick;
+        return { update() {}, dispose() {} };
       },
+      registerSettingsPage: () => ({ update() {}, dispose() {} }),
+      registerCommand: () => ({ update() {}, dispose() {} }),
+      openModal: (opts) => overlayCtrl.openModal(opts),
       showToast: () => {},
       confirm: async () => true,
     },
-    theme: { get: () => ({ mode: 'dark' }), onChange: () => () => {} },
+    theme: { getMode: () => 'dark', onDidChange: () => () => {} },
     lifecycle: {
       signal: new AbortController().signal,
-      addManagedListener: (t, ev, fn, opts) => {
-        t.addEventListener(ev, fn, opts);
-        return () => t.removeEventListener(ev, fn, opts);
-      },
+      onDispose: () => {},
     },
   };
 
@@ -383,12 +395,12 @@ test('v5.0.1: Quick Settings modal enforces dialog aria-labelledby, focus save/r
     setEnabled: () => {},
     setProvider: () => {},
     clearCache: () => {},
+    retranslateNow: () => {},
   };
 
-  const ui = createQuickSettingsUi({ win, doc, translator: runtime, hostCapabilities: hostHandle });
+  const ui = createQuickSettingsUi({ win, doc, translator: runtime, hostCapability: hostHandle });
   ui.start();
 
-  openerBtn.focus();
   if (typeof statusbarClick === 'function') {
     statusbarClick({ shiftKey: false });
   } else {
@@ -396,54 +408,41 @@ test('v5.0.1: Quick Settings modal enforces dialog aria-labelledby, focus save/r
   }
   await new Promise((r) => setTimeout(r, 20));
 
-  const dialog = doc.querySelector('dialog');
-  assert.ok(dialog, 'fallback modal must render a <dialog> element');
-  assert.equal(dialog.getAttribute('aria-labelledby'), 'ko-qs-modal-title');
-  const titleEl = doc.getElementById('ko-qs-modal-title');
-  assert.ok(titleEl, 'dialog aria-labelledby target must exist in light DOM');
+  assert.equal(ui.isModalOpen(), true);
+  assert.equal(ui.getOpenModalRoot(), null, 'Tier-2 Closed Shadow DOM overlay must never expose raw DOM');
+  assert.equal(overlayCtrl.getLastOpts().title, '한국어 번역 설정');
 
-  const shadowRoot = Array.from(dialog.querySelectorAll('*')).find((el) => el.shadowRoot)?.shadowRoot || dialog.shadowRoot;
-  assert.ok(shadowRoot, 'modal card must mount inside Shadow DOM');
-
-  // Every <label> inside the card must have a matching htmlFor -> #id control
-  const labels = Array.from(shadowRoot.querySelectorAll('label'));
-  assert.ok(labels.length >= 6);
-  for (const lbl of labels) {
-    const hasFor = Boolean(lbl.htmlFor && shadowRoot.getElementById(lbl.htmlFor));
-    const hasWrapped = Boolean(lbl.querySelector('input, select, textarea'));
-    assert.ok(hasFor || hasWrapped, `label "${lbl.textContent.trim()}" must be linked via htmlFor->#id or wrap its control`);
+  // Every interactive field node (input/select/toggle/segmented) must declare a non-empty accessible label
+  const tree = overlayCtrl.getTree();
+  const fieldNodes = walkUiNodes(tree).filter((n) => ['input', 'select', 'toggle', 'segmented'].includes(n.type));
+  assert.ok(fieldNodes.length >= 10);
+  for (const node of fieldNodes) {
+    assert.ok(typeof node.label === 'string' && node.label.trim().length > 0, `node ${node.id} must declare accessible label`);
   }
 
-  // Radiogroup roving tabindex & ArrowRight / Home / End navigation
-  const radioGroup = shadowRoot.querySelector('[role="radiogroup"]');
-  assert.ok(radioGroup);
-  const radios = Array.from(radioGroup.querySelectorAll('[role="radio"]'));
-  assert.ok(radios.length >= 3);
-  assert.equal(radios.filter((r) => r.tabIndex === 0).length, 1, 'exactly one radio must have tabindex=0');
+  // Engine segmented control has >= 3 choices and switches state cleanly
+  const engineSeg = findNodeById(tree, 'qs-engine-segmented');
+  assert.ok(engineSeg && Array.isArray(engineSeg.options) && engineSeg.options.length >= 3);
+  overlayCtrl.triggerChange('provider', 'local-llm');
+  assert.equal(overlayCtrl.getState().provider, 'local-llm');
+  overlayCtrl.triggerChange('provider', 'cloud-api');
+  assert.equal(overlayCtrl.getState().provider, 'cloud-api');
 
-  radios[0].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-  assert.equal(radios[1].getAttribute('aria-checked'), 'true');
-  assert.equal(radios[1].tabIndex, 0);
-  assert.equal(radios[0].tabIndex, -1);
+  // Cloud API key input enforces password inputType
+  const keyNode = findNodeById(tree, 'qs-cloud-api-key');
+  assert.equal(keyNode.inputType, 'password');
 
-  radios[1].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
-  assert.equal(radios[radios.length - 1].getAttribute('aria-checked'), 'true');
-
-  radios[radios.length - 1].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
-  assert.equal(radios[0].getAttribute('aria-checked'), 'true');
-
-  // Close modal -> focus restores to openerBtn
-  const closeBtn = shadowRoot.querySelector('[data-testid="ko-qs-close"]');
-  closeBtn.click();
+  // Close modal via declarative action updates modal open state
+  overlayCtrl.triggerAction('close-modal');
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(doc.activeElement, openerBtn, 'closing modal must restore focus to opener button');
+  assert.equal(ui.isModalOpen(), false);
 
   ui.dispose();
   await win.happyDOM.close();
-});
+}));
 
 // 9. Percent-encoded whitespace delimiters (%09/%0A/%0D), attached curl -u<user>:<pass>, M11 URL redaction, and depth JSDoc parity
-test('v5.0.2: secret-redactor masks %09/%0A/%0D URL params, attached -uuser:pass, and keeps JSDoc depth parity', () => {
+test('v5.0.2: secret-redactor masks %09/%0A/%0D URL params, attached -uuser:pass, and keeps JSDoc depth parity', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0086', () => {
   for (const delim of ['%09', '%0A', '%0D', '%2509']) {
     const raw = `https://ex.com/path${delim}api_key=sec_tab_999`;
     const out = redactSensitiveText(raw);
@@ -467,10 +466,10 @@ test('v5.0.2: secret-redactor masks %09/%0A/%0D URL params, attached -uuser:pass
   const redactorSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'core', 'secret-redactor.js'), 'utf8');
   assert.equal(redactorSrc.includes('Fail-Closed on depth > 32'), true);
   assert.equal(redactorSrc.includes('Fail-Closed on depth > 16'), false);
-});
+}));
 
 // 10. Zero-Raw-Echo companion diagnostic fields (category/safeSummary) and host fallbackCode preservation
-test('v5.0.2: diagnostic companion fields are strictly allowlisted/static and host ERR_UNKNOWN preserves fallbackCode', async () => {
+test('v5.0.2: diagnostic companion fields are strictly allowlisted/static and host ERR_UNKNOWN preserves fallbackCode', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0087', async () => {
   assert.equal(Object.isFrozen(DIAGNOSTIC_CATEGORY), true);
 
   // sanitizeDiagnosticObject rejects spoofed category and never echoes untrusted safeSummary
@@ -545,10 +544,10 @@ test('v5.0.2: diagnostic companion fields are strictly allowlisted/static and ho
   });
   assert.equal(fallbackDiag.code, 'ERR_SETTINGS_IMPORT_FAILED');
   assert.equal(fallbackDiag.safeSummary.includes('TOP_SECRET_SEC_456'), false);
-});
+}));
 
 // 11. Sync gm-fetch error sanitization, bootstrap saveSettings reason sanitization, and null-prototype headers
-test('v5.0.2: gm-fetch sync throw & bootstrap saveSettings sanitize errors; models & custom-provider headers use null-prototype', async () => {
+test('v5.0.2: gm-fetch sync throw & bootstrap saveSettings sanitize errors; models & custom-provider headers use null-prototype', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0088', async () => {
   // gm-fetch sync throw must not leak raw secret message
   const gmFetch = createUserscriptFetch({
     gmXhr() {
@@ -621,10 +620,10 @@ test('v5.0.2: gm-fetch sync throw & bootstrap saveSettings sanitize errors; mode
   assert.equal(Object.getPrototypeOf(customInit.headers), null);
   assert.equal(customInit.headers['Content-Type'], 'application/json');
   assert.equal(customInit.headers['X-Custom-Mode'], 'fast');
-});
+}));
 
-// 12. Hygiene checker rules (space-separated IDs, R8/R9 markers, dead code removal, parseArgs) & dead hostRedactFn removal
-test('v5.0.2: hygiene checker blocks spaced IDs and R8/R9 markers, uses parseArgs, and dead hostRedactFn is removed', () => {
+// 12. Hygiene checker rules (space-separated IDs, round markers, dead code removal, parseArgs) & dead hostRedactFn removal
+test('v5.0.2: hygiene checker blocks spaced IDs and round markers, uses parseArgs, and dead hostRedactFn is removed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0089', () => {
   const vSpaced = scanPublicText('Fixed I - 0123 and D - 0042', { kind: HYGIENE_TEXT_KIND.COMMIT });
   assert.equal(vSpaced.some((v) => v.rule === 'internal-audit-id'), true);
 
@@ -647,10 +646,10 @@ test('v5.0.2: hygiene checker blocks spaced IDs and R8/R9 markers, uses parseArg
   const bootstrapSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'runtime', 'bootstrap.js'), 'utf8');
   assert.equal(defaultProvSrc.includes('hostRedactFn'), false);
   assert.equal(bootstrapSrc.includes('hostRedactFn'), false);
-});
+}));
 
 // 13. v5.0.1 patch: attached -H CLI header redaction, R<n>: hygiene rule, enums parity, and secret-redactor branch coverage
-test('v5.0.1: redactSensitiveText masks attached -H CLI headers without false positives', () => {
+test('v5.0.1: redactSensitiveText masks attached -H CLI headers without false positives', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0090', () => {
   const attachedApiKey = redactSensitiveText('curl -Hx-api-key:sk_attached_13 https://example.com');
   assert.equal(attachedApiKey.includes('sk_attached_13'), false);
   assert.equal(attachedApiKey, 'curl -H[REDACTED] https://example.com');
@@ -663,9 +662,9 @@ test('v5.0.1: redactSensitiveText masks attached -H CLI headers without false po
 
   // Non-secret flags must remain untouched
   assert.equal(redactSensitiveText('curl -help -host:8080 https://example.com'), 'curl -help -host:8080 https://example.com');
-});
+}));
 
-test('v5.0.1: public text hygiene detects R<n>: colon wave references', () => {
+test('v5.0.1: public text hygiene detects R<n>: colon wave references', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0091', () => {
   const { scanPublicText } = require('../../scripts/check-public-text-hygiene');
   const v1 = scanPublicText('R8: fixed in patch', { kind: 'commit', source: 'test' });
   assert.equal(v1.some((x) => x.rule === 'internal-wave-ref' || x.id === 'internal-wave-ref'), true);
@@ -679,9 +678,9 @@ test('v5.0.1: public text hygiene detects R<n>: colon wave references', () => {
   // Normal benign text must pass
   const ok = scanPublicText('Antigravity 2.0 번역 캐시 개선', { kind: 'commit', source: 'test' });
   assert.equal(ok.length, 0);
-});
+}));
 
-test('v5.0.1: extended enums (CLOUD_API_PRESET, LOCAL_LLM_FORMAT_ALIAS, UI_DATA_STATE) are frozen', () => {
+test('v5.0.1: extended enums (CLOUD_API_PRESET, LOCAL_LLM_FORMAT_ALIAS, UI_DATA_STATE) are frozen', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0092', () => {
   const enums = require('../../src/core/enums');
   for (const e of [enums.CLOUD_API_PRESET, enums.LOCAL_LLM_FORMAT_ALIAS, enums.UI_DATA_STATE]) {
     assert.equal(Object.isFrozen(e), true);
@@ -689,9 +688,9 @@ test('v5.0.1: extended enums (CLOUD_API_PRESET, LOCAL_LLM_FORMAT_ALIAS, UI_DATA_
   assert.equal(enums.CLOUD_API_PRESET.OPENAI_COMPAT, 'openai-compat');
   assert.equal(enums.LOCAL_LLM_FORMAT_ALIAS.OPENAI_COMPAT, 'openai-compat');
   assert.equal(enums.UI_DATA_STATE.NONE, 'none');
-});
+}));
 
-test('v5.0.1: secret-redactor handles encoded URL userinfo, escaped whitespace boundaries, CLI basic user flags, and custom auth', () => {
+test('v5.0.1: secret-redactor handles encoded URL userinfo, escaped whitespace boundaries, CLI basic user flags, and custom auth', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0093', () => {
   // Percent-encoded and double-encoded URL scheme + userinfo
   const enc1 = redactSensitiveText('redirect=https%3A%2F%2Falice%3AsecretPass1%40example.com%2Fapi');
   assert.equal(enc1.includes('secretPass1'), false);
@@ -763,10 +762,10 @@ test('v5.0.1: secret-redactor handles encoded URL userinfo, escaped whitespace b
 
   const rDigestEsc = redactSensitiveText('Authorization: Digest username="u", response="sec_dig_1\\n" next=ok');
   assert.equal(rDigestEsc.includes('sec_dig_1'), false);
-});
+}));
 
 // 14. v5.0.2 patch: CLI -b / --cookie redaction, -H / --header / Authorization / Cookie trailing-URL preservation, and repo-wide enum parity
-test('v5.0.2: redactSensitiveText masks attached and spaced -b / --cookie CLI flags and preserves trailing URLs on -H / Authorization', () => {
+test('v5.0.2: redactSensitiveText masks attached and spaced -b / --cookie CLI flags and preserves trailing URLs on -H / Authorization', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0094', () => {
   // Attached & spaced -b cookie flags
   assert.equal(
     redactSensitiveText('curl -bsession=sec_28 https://example.com'),
@@ -853,9 +852,9 @@ test('v5.0.2: redactSensitiveText masks attached and spaced -b / --cookie CLI fl
   assert.equal(redactSensitiveText('curl -b'), 'curl -b');
   assert.equal(redactSensitiveText('curl -b[REDACTED] https://example.com'), 'curl -b[REDACTED] https://example.com');
   assert.equal(redactSensitiveText('curl -b"[REDACTED]" https://example.com'), 'curl -b"[REDACTED]" https://example.com');
-});
+}));
 
-test('v5.0.2: SECRETS_PERSISTENCE_MODE includes REMOTE_BRIDGE and closed-set enums are used across modules', () => {
+test('v5.0.2: SECRETS_PERSISTENCE_MODE includes REMOTE_BRIDGE and closed-set enums are used across modules', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0095', () => {
   const enums = require('../../src/core/enums');
   assert.equal(enums.SECRETS_PERSISTENCE_MODE.REMOTE_BRIDGE, 'remote-bridge');
   assert.equal(enums.SECRETS_PERSISTENCE_MODE.SESSION_MEMORY, 'session-memory');
@@ -867,4 +866,4 @@ test('v5.0.2: SECRETS_PERSISTENCE_MODE includes REMOTE_BRIDGE and closed-set enu
     .readFileSync(path.join(REPO_ROOT, 'src', 'core', 'secret-redactor.js'), 'utf8')
     .split('const DIAGNOSTIC_CATEGORY_RULES')[1];
   assert.equal(/category:\s*'/.test(redactorTail), false);
-});
+}));

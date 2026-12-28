@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('CLI');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -46,7 +48,7 @@ function makeTempEnv() {
   };
 }
 
-test('config-store persists settings atomically to ko_translator_settings.json and fails closed on busy lock', () => {
+test('config-store persists settings atomically to ko_translator_settings.json and fails closed on busy lock', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0016', () => {
   const { dir, paths } = makeTempEnv();
   try {
     const saved = saveTranslatorSettings(
@@ -123,9 +125,9 @@ test('config-store persists settings atomically to ko_translator_settings.json a
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('isPluginEnabled reads config.json read-only without mutating it', () => {
+test('isPluginEnabled reads config.json read-only without mutating it', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0017', () => {
   const { dir, paths } = makeTempEnv();
   try {
     assert.equal(isPluginEnabled(paths.CONFIG_JSON_PATH), true);
@@ -142,31 +144,31 @@ test('isPluginEnabled reads config.json read-only without mutating it', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('host CLI --status is 100% read-only and --install/--uninstall/--rollback manage AddonManifest.v4 cleanly without touching app.asar', async () => {
+test('host CLI --status is 100% read-only and --install/--uninstall/--rollback manage AddonManifest.v4 cleanly without touching app.asar', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-CLI-0018', async () => {
   const { dir, pluginDir, paths } = makeTempEnv();
   try {
     const before = buildStatusReport(paths);
-    assert.equal(before.version, '6.0.0');
+    assert.equal(before.version, '6.1.0');
     assert.equal(before.manifestSchema, 'AddonManifest.v4');
     assert.equal(before.manifestRegistered, false);
     assert.equal(before.addonHostInstalled, false);
     assert.equal(fs.existsSync(paths.MANIFEST_PATH), false);
 
-    // Simulate installed shared host loader with older vs compatible hostVersion (Extenra v6.0.0)
-    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"5.0.0"};\n', 'utf8');
+    // Simulate installed shared host loader with older vs compatible hostVersion (Extenra v6.1.0)
+    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.0.0"};\n', 'utf8');
     const oldStatus = buildStatusReport(paths);
     assert.equal(oldStatus.addonHostInstalled, true);
-    assert.equal(oldStatus.addonHostVersion, '5.0.0');
+    assert.equal(oldStatus.addonHostVersion, '6.0.0');
     assert.equal(oldStatus.addonHostCompatible, false);
 
-    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.0.0"};\n', 'utf8');
+    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.1.0"};\n', 'utf8');
 
     const inst = await runCli(['--install'], paths);
     assert.equal(inst.status, 'INSTALLED');
     assert.equal(inst.addonHostInstalled, true);
-    assert.equal(inst.addonHostVersion, '6.0.0');
+    assert.equal(inst.addonHostVersion, '6.1.0');
     assert.equal(inst.addonHostCompatible, true);
     assert.equal(inst.settingsInitialized, true);
     assert.equal(fs.existsSync(paths.MANIFEST_PATH), true);
@@ -209,4 +211,4 @@ test('host CLI --status is 100% read-only and --install/--uninstall/--rollback m
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));

@@ -1,11 +1,14 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { createPortableDirLinkSync } = require('../helpers/fs-links');
 
 const { packRelease, buildDeterministicTarGz } = require('../../scripts/pack-release');
 const {
@@ -24,14 +27,14 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 
 function makeLiveJunctionOrDirSymlink(targetDir, linkPath) {
-  fs.symlinkSync(targetDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+  createPortableDirLinkSync(targetDir, linkPath);
   assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true);
 }
 
 function makeDanglingJunctionOrDirSymlink(linkPath, tmpDir) {
   const missingTarget = path.join(tmpDir, `dangling-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   fs.mkdirSync(missingTarget, { recursive: true });
-  fs.symlinkSync(missingTarget, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+  createPortableDirLinkSync(missingTarget, linkPath);
   fs.rmdirSync(missingTarget);
   assert.equal(fs.existsSync(linkPath), false, 'fixture must be dangling so existsSync returns false');
   assert.equal(fs.lstatSync(linkPath).isSymbolicLink(), true);
@@ -82,7 +85,7 @@ function createFakeUserscriptExtenraBin(binPath, mode = 'ok') {
   fs.writeFileSync(binPath, lines.join('\n') + '\n', 'utf8');
 }
 
-test('packRelease blocks symlink/NTFS junction write escapes on outDir, ancestor dirs, output files, and repoRoot', () => {
+test('packRelease blocks symlink/NTFS junction write escapes on outDir, ancestor dirs, output files, and repoRoot', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0136', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v343-pack-sym-'));
   try {
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
@@ -173,9 +176,9 @@ test('packRelease blocks symlink/NTFS junction write escapes on outDir, ancestor
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('buildUserscript blocks symlink/NTFS junction escapes on outDir, ancestor dirs, output files, inputs, and sibling outputs', () => {
+test('buildUserscript blocks symlink/NTFS junction escapes on outDir, ancestor dirs, output files, inputs, and sibling outputs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0137', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v343-us-sym-'));
   try {
     const outsideDir = path.join(dir, 'outside');
@@ -297,9 +300,9 @@ test('buildUserscript blocks symlink/NTFS junction escapes on outDir, ancestor d
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('packRelease and buildUserscript reject Windows UNC, mixed-slash UNC, device paths, drive-relative, reserved names, ADS, and NUL', () => {
+test('packRelease and buildUserscript reject Windows UNC, mixed-slash UNC, device paths, drive-relative, reserved names, ADS, and NUL', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0138', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v343-unc-'));
   try {
     const safeOut = path.join(dir, 'safe-out');
@@ -367,9 +370,9 @@ test('packRelease and buildUserscript reject Windows UNC, mixed-slash UNC, devic
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
-test('buildDeterministicTarGz and packRelease pin GZIP header OS byte (0x03) and MTIME (0) for cross-OS determinism', () => {
+test('buildDeterministicTarGz and packRelease pin GZIP header OS byte (0x03) and MTIME (0) for cross-OS determinism', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0139', () => {
   const gz = buildDeterministicTarGz([
     { name: 'pkg/hello.txt', content: 'deterministic-content' },
     { name: 'pkg/empty.txt', content: '' },
@@ -396,4 +399,4 @@ test('buildDeterministicTarGz and packRelease pin GZIP header OS byte (0x03) and
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
-});
+}));

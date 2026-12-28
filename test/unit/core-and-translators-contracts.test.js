@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UNIT');
 const assert = require('node:assert/strict');
 
 const endpointValidator = require('../../src/adapters/translators/endpoint-validator');
@@ -50,7 +52,7 @@ function makeMemoryStorage(initial = {}) {
  * 1. src/adapters/translators/endpoint-validator.js
  * ============================================================================ */
 
-test('endpoint-validator: string helpers and IPv4/IPv6 parsers', () => {
+test('endpoint-validator: string helpers and IPv4/IPv6 parsers', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0020', () => {
   assert.equal(endpointValidator.stripTrailingSlashes(''), '');
   assert.equal(endpointValidator.stripTrailingSlashes(null), '');
   assert.equal(endpointValidator.stripTrailingSlashes('https://example.com'), 'https://example.com');
@@ -71,9 +73,9 @@ test('endpoint-validator: string helpers and IPv4/IPv6 parsers', () => {
   assert.equal(endpointValidator.parseIpv6Groups('gggg::1'), null);
   assert.deepEqual(endpointValidator.parseIpv6Groups('::1'), [0, 0, 0, 0, 0, 0, 0, 1]);
   assert.deepEqual(endpointValidator.parseIpv6Groups('fe80::1%eth0'), [0xfe80, 0, 0, 0, 0, 0, 0, 1]);
-});
+}));
 
-test('endpoint-validator: extractEmbeddedIpv4FromIpv6, isForbiddenIpv4Uint32, isForbiddenIp', () => {
+test('endpoint-validator: extractEmbeddedIpv4FromIpv6, isForbiddenIpv4Uint32, isForbiddenIp', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0021', () => {
   // IPv4-mapped ::ffff:127.0.0.1
   assert.equal(
     endpointValidator.extractEmbeddedIpv4FromIpv6([0, 0, 0, 0, 0, 0xffff, 0x7f00, 0x0001]),
@@ -142,9 +144,9 @@ test('endpoint-validator: extractEmbeddedIpv4FromIpv6, isForbiddenIpv4Uint32, is
   assert.equal(endpointValidator.isForbiddenIp('[64:ff9b:1::10.0.0.1]'), true);
   assert.equal(endpointValidator.isForbiddenIp('[64:ff9b:1::8.8.8.8]'), true);
   assert.equal(endpointValidator.isForbiddenIp('[2606:4700:4700::1111]'), false);
-});
+}));
 
-test('endpoint-validator: validateTranslationEndpointUrl and loopback/https helpers', () => {
+test('endpoint-validator: validateTranslationEndpointUrl and loopback/https helpers', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0022', () => {
   assert.equal(endpointValidator.isCanonicalLoopbackHost('127.0.0.1'), true);
   assert.equal(endpointValidator.isCanonicalLoopbackHost('LOCALHOST.'), true);
   assert.equal(endpointValidator.isCanonicalLoopbackHost('[::1]'), true);
@@ -205,13 +207,13 @@ test('endpoint-validator: validateTranslationEndpointUrl and loopback/https help
     endpointValidator.validateTranslationEndpointUrl('https://api.openai.com/v1', { allowRemoteHttps: true }).hostname,
     'api.openai.com'
   );
-});
+}));
 
 /* ============================================================================
  * 2. src/adapters/translators/cloud-api.js
  * ============================================================================ */
 
-test('cloud-api: preset normalization, config validation, and URL/request builders', () => {
+test('cloud-api: preset normalization, config validation, and URL/request builders', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0023', () => {
   assert.equal(cloudApi.normalizeCloudPresetId(null), 'openai');
   assert.equal(cloudApi.normalizeCloudPresetId('CLAUDE'), 'anthropic');
   assert.equal(cloudApi.normalizeCloudPresetId('google-gemini'), 'gemini');
@@ -336,9 +338,9 @@ test('cloud-api: preset normalization, config validation, and URL/request builde
   const parsedCompat = JSON.parse(reqCompat.body);
   assert.equal(parsedCompat.temperature, 0);
   assert.equal(parsedCompat.max_tokens, 1024);
-});
+}));
 
-test('cloud-api: response extraction, error detail parsing, formatting, and models parsing', async () => {
+test('cloud-api: response extraction, error detail parsing, formatting, and models parsing', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0024', async () => {
   // extractCloudApiResponseText
   assert.equal(cloudApi.extractCloudApiResponseText('openai', null), '');
   assert.equal(cloudApi.extractCloudApiResponseText('anthropic', { content: 'not-array' }), '');
@@ -485,9 +487,9 @@ test('cloud-api: response extraction, error detail parsing, formatting, and mode
     openaiDatedOnly.map((m) => m.id),
     ['gpt-4o-mini-2024-07-18', 'gpt-4o-2024-11-20']
   );
-});
+}));
 
-test('cloud-api: fetchCloudApiModels, probeCloudApiConnection, and createCloudApiAdapter', async () => {
+test('cloud-api: fetchCloudApiModels, probeCloudApiConnection, and createCloudApiAdapter', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0025', async () => {
   // fetchCloudApiModels
   const noFetchRes = await cloudApi.fetchCloudApiModels({ config: { preset: 'openai' } });
   assert.equal(noFetchRes.ok, false);
@@ -688,13 +690,13 @@ test('cloud-api: fetchCloudApiModels, probeCloudApiConnection, and createCloudAp
     () => adapter.translate('Check abort'),
     (err) => err && err.name === 'AbortError'
   );
-});
+}));
 
 /* ============================================================================
  * 3. src/core/translation-service.js
  * ============================================================================ */
 
-test('translation-service: constructor validation, storage init, hydration, cache eviction, and flush', async () => {
+test('translation-service: constructor validation, storage init, hydration, cache eviction, and flush', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0026', async () => {
   assert.throws(() => createTranslationService({}), TypeError);
   const reg = providerRegistry.createProviderRegistry();
   assert.throws(() => createTranslationService({ registry: reg, defaultProviderId: '___' }), RangeError);
@@ -786,9 +788,9 @@ test('translation-service: constructor validation, storage init, hydration, cach
   assert.equal(storage.getItem('test-cache'), beforeFlush);
   // Idempotent dispose
   svc.dispose();
-});
+}));
 
-test('translation-service: provider switching, remote sync, queue abort, inflight dedup, and errors', async () => {
+test('translation-service: provider switching, remote sync, queue abort, inflight dedup, and errors', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0027', async () => {
   const reg = providerRegistry.createProviderRegistry();
   let deactivatedCount = 0;
   let resolveSlow = null;
@@ -945,13 +947,13 @@ test('translation-service: provider switching, remote sync, queue abort, infligh
 
   // Translate after dispose returns original text
   assert.equal(await svc.translateText('after dispose text'), 'after dispose text');
-});
+}));
 
 /* ============================================================================
  * 4. src/core/disposable-registry.js
  * ============================================================================ */
 
-test('disposable-registry: cleanup, timers, events, property/descriptor/method/accessor/ctor hooks', () => {
+test('disposable-registry: cleanup, timers, events, property/descriptor/method/accessor/ctor hooks', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0028', () => {
   const reg = createDisposableRegistry();
   const log = [];
 
@@ -1036,13 +1038,13 @@ test('disposable-registry: cleanup, timers, events, property/descriptor/method/a
   assert.ok(log.includes('cleanup'));
   assert.ok(log.includes('clearInterval:101'));
   assert.ok(log.includes('clearTimeout:201'));
-});
+}));
 
 /* ============================================================================
  * 5. src/core/text-tokenizer.js
  * ============================================================================ */
 
-test('text-tokenizer: Korean particles, English/Hangul/digit jongseong, and validation', () => {
+test('text-tokenizer: Korean particles, English/Hangul/digit jongseong, and validation', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0029', () => {
   // selectKoreanParticleByJongseong with null/undefined jongseong
   assert.equal(tokenizer.selectKoreanParticleByJongseong(null, '(과)와'), '와');
   assert.equal(tokenizer.selectKoreanParticleByJongseong(null, '(을)를'), '를');
@@ -1139,13 +1141,13 @@ test('text-tokenizer: Korean particles, English/Hangul/digit jongseong, and vali
   );
   assert.equal(segs.length, 3);
   assert.ok(segs[0].includes('⟦C0⟧'));
-});
+}));
 
 /* ============================================================================
  * 6. src/adapters/translators/local-llm.js
  * ============================================================================ */
 
-test('local-llm: sanitizeLlmOutput, buildChatUrl, adapter lifecycle, unload hint, and retry', async () => {
+test('local-llm: sanitizeLlmOutput, buildChatUrl, adapter lifecycle, unload hint, and retry', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0030', async () => {
   assert.equal(
     localLlm.sanitizeLlmOutput('<think>hmm</think>Translate to Korean: 主 ⟦C0⟧が 완료'),
     '주요 ⟦C0⟧가 완료'
@@ -1261,13 +1263,13 @@ test('local-llm: sanitizeLlmOutput, buildChatUrl, adapter lifecycle, unload hint
   adapter.onDeactivate();
   adapter.onDeactivate(); // no-op second call
   assert.equal(fetchCalls.filter((c) => c.url.endsWith('/api/generate')).length, 2);
-});
+}));
 
 /* ============================================================================
  * 7. src/adapters/translators/custom-provider.js
  * ============================================================================ */
 
-test('custom-provider: validation, template interpolation, response extraction, and adapter', async () => {
+test('custom-provider: validation, template interpolation, response extraction, and adapter', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0031', async () => {
   // sanitizeHeaders
   assert.deepEqual(customProvider.sanitizeHeaders(undefined), Object.create(null));
   assert.throws(() => customProvider.sanitizeHeaders(null), /INVALID_CUSTOM_PROVIDER_SPEC/);
@@ -1400,13 +1402,13 @@ test('custom-provider: validation, template interpolation, response extraction, 
   await assert.rejects(() => adapter.translate('Hi'), /HTTP 500/);
   mode = 'null';
   await assert.rejects(() => adapter.translate('Hi'), /HTTP ERR/);
-});
+}));
 
 /* ============================================================================
  * 8. src/adapters/translators/gm-fetch.js
  * ============================================================================ */
 
-test('gm-fetch: detectGmXhr and createUserscriptFetch full lifecycle', async () => {
+test('gm-fetch: detectGmXhr and createUserscriptFetch full lifecycle', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0032', async () => {
   // detectGmXhr via globalScope and globalThis (restored in finally)
   const dummyXhr = () => {};
   assert.equal(typeof gmFetch.detectGmXhr({ GM_xmlhttpRequest: dummyXhr }), 'function');
@@ -1544,13 +1546,13 @@ test('gm-fetch: detectGmXhr and createUserscriptFetch full lifecycle', async () 
     (err) => err && err.name === 'AbortError'
   );
   assert.equal(abortCalled, true);
-});
+}));
 
 /* ============================================================================
  * 9. src/core/dictionary-port.js
  * ============================================================================ */
 
-test('dictionary-port: catalog validation, exact/pattern lookup, LRU eviction, and accessors', () => {
+test('dictionary-port: catalog validation, exact/pattern lookup, LRU eviction, and accessors', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0033', () => {
   assert.throws(() => createDictionaryCatalog({ exactEntries: 'not-array' }), TypeError);
   assert.throws(() => createDictionaryCatalog({ exactEntries: [123] }), TypeError);
   assert.throws(
@@ -1612,13 +1614,13 @@ test('dictionary-port: catalog validation, exact/pattern lookup, LRU eviction, a
   // Without patternMatcher
   const exactOnly = createDictionaryCatalog({ exactEntries: [['OK', '확인']], maxCacheSize: 0 });
   assert.equal(exactOnly.translateSync('Unknown'), null);
-});
+}));
 
 /* ============================================================================
  * 10. src/core/provider-registry.js
  * ============================================================================ */
 
-test('provider-registry: normalization, registration validation, getters, unregister, and listeners', () => {
+test('provider-registry: normalization, registration validation, getters, unregister, and listeners', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0034', () => {
   assert.equal(providerRegistry.normalizeProviderId(null), null);
   assert.equal(providerRegistry.normalizeProviderId('  '), null);
   assert.equal(providerRegistry.normalizeProviderId('__proto__'), null);
@@ -1681,13 +1683,13 @@ test('provider-registry: normalization, registration validation, getters, unregi
   offBad();
   offGood();
   assert.equal(events.length, 3);
-});
+}));
 
 /* ============================================================================
  * 11. src/adapters/translators/default-providers.js
  * ============================================================================ */
 
-test('default-providers: bundle creation, signatures, cache variants, and retranslate check', () => {
+test('default-providers: bundle creation, signatures, cache variants, and retranslate check', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0035', () => {
   const bundle = defaultProviders.createDefaultProviderBundle();
   const fetchFn = async () => makeJsonResponse({});
   const llmConfigPort = { getLlmConfig: () => defaultProviders.DEFAULT_LLM_CONFIG };
@@ -1737,13 +1739,13 @@ test('default-providers: bundle creation, signatures, cache variants, and retran
   assert.equal(bundle.shouldRetranslateOnConfigChange('local-llm'), true);
   assert.equal(bundle.shouldRetranslateOnConfigChange('cloud-api'), true);
   assert.equal(bundle.shouldRetranslateOnConfigChange('google-translate'), false);
-});
+}));
 
 /* ============================================================================
  * 12. src/adapters/translators/google-translate.js
  * ============================================================================ */
 
-test('google-translate: createLinkedAbort and createGoogleTranslateAdapter edge cases', async () => {
+test('google-translate: createLinkedAbort and createGoogleTranslateAdapter edge cases', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0036', async () => {
   // createLinkedAbort with pre-aborted signal, live signal, and timer firing
   const preAborted = new AbortController();
   preAborted.abort();
@@ -1804,4 +1806,4 @@ test('google-translate: createLinkedAbort and createGoogleTranslateAdapter edge 
 
   mode = 'null';
   await assert.rejects(() => adapter.translate('Hello'), /HTTP ERR/);
-});
+}));

@@ -85,7 +85,10 @@ API 키는 `cloudApiConfig`에 저장되지 않으며, Extenra `ctx.secrets`(`al
 | `ERR_SETTINGS_UNSAFE_PATH` | 아니오 | 설정 경로가 비어 있거나 UNC·장치 경로·제어문자·예약 장치명 등 안전하지 않은 형식임 |
 | `ERR_SETTINGS_MUST_BE_OBJECT` | 아니오 | V3 설정 저장 입력이 일반 객체가 아님(`null`, 배열, 원시값 등) |
 | `ERR_SETTINGS_INVALID_JSON` | 아니오 | V3 설정 직렬화·병합 과정에서 유효한 설정 객체를 구성할 수 없음 |
+| `ERR_SETTINGS_BRIDGE_READ_FAILED` | 예 | V3 설정 브리지에서 설정 스냅샷을 읽는 중 호스트 읽기 오류가 발생함 |
 | `ERR_SETTINGS_WRITE_FAILED` | 예 | V3 설정 스토리지 쓰기 작업이 호스트 계층에서 실패함 |
+| `ERR_INSTANCE_DISPOSED` | 아니오 | 이미 정리(`dispose`)된 호스트 어댑터 인스턴스에서 설정 저장을 시도함 |
+| `ERR_NET_NON_STANDARD_HTTPS_PORT_FORBIDDEN` | 아니오 | Cloud API 등 HTTPS 전용 엔드포인트에서 표준 포트(`443`) 이외의 포트가 지정됨 |
 | `ERR_SETTINGS_IMPORT_EMPTY` | 아니오 | 설정 백업 가져오기 입력 텍스트가 비어 있음 |
 | `ERR_SETTINGS_IMPORT_TOO_LARGE` | 아니오 | 설정 백업 JSON 크기가 최대 한도(`65536`바이트)를 초과함 |
 | `ERR_SETTINGS_IMPORT_INVALID_JSON` | 아니오 | 설정 백업 문자열이 유효한 JSON 객체가 아님 |

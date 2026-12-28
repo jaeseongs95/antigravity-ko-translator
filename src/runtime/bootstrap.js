@@ -18,12 +18,11 @@ const { SNAPSHOT_STATUS, UI_THEME, HOST_SURFACE, DANGEROUS_PROTO_KEYS, hasOwn } 
  */
 
 const { createDisposableRegistry } = require('../core/disposable-registry');
-const { createProviderRegistry } = require('../core/provider-registry');
-const { createTranslationService } = require('../core/translation-service');
+const providerRegistryMod = require('../core/provider-registry');
+const translationServiceMod = require('../core/translation-service');
 const {
   isAllowedDiagnosticCode,
   sanitizeErrorLocal,
-  redactSensitiveText,
   isPlainRecordObject,
   hasDangerousProtoKey,
   findForbiddenSecretKey,
@@ -46,13 +45,7 @@ function resolveBooleanOption(overrideVal, fallback) {
  * @returns {string | null}
  */
 function canonicalizeProviderId(rawId, aliasMap = {}) {
-  if (typeof rawId !== 'string') return null;
-  const trimmed = rawId.trim().toLowerCase();
-  if (!trimmed || DANGEROUS_PROTO_KEYS.has(trimmed)) return null;
-  const aliasEntry =
-    aliasMap && typeof aliasMap === 'object' ? Object.entries(aliasMap).find(([k]) => k === trimmed) : null;
-  const mapped = aliasEntry ? aliasEntry[1] : trimmed;
-  return /^[a-z0-9][a-z0-9._:-]{0,63}$/.test(mapped) ? mapped : null;
+  return providerRegistryMod.normalizeProviderId(rawId, aliasMap);
 }
 
 function unwrapHostSettingsSnapshot(snapshot) {
@@ -114,7 +107,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '6.0.0',
+  version = '6.1.0',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -134,9 +127,9 @@ function createTranslatorRuntime({
     typeof fetchFn === 'function'
       ? fetchFn
       : typeof targetWin.fetch === 'function'
-        ? targetWin.fetch.bind(targetWin)
+        ? (url, init) => targetWin.fetch(url, init)
         : typeof fetch === 'function'
-          ? fetch.bind(globalThis)
+          ? (url, init) => fetch(url, init)
           : null;
 
   const storageKeys = hostAdapter.storageKeys || {};
@@ -160,7 +153,7 @@ function createTranslatorRuntime({
     let rawSnap = null;
     try {
       rawSnap = hostCapability.getSettings();
-    } catch (_err) {
+    } catch {
       rawSnap = { status: SNAPSHOT_STATUS.ERROR, reason: 'ERR_SETTINGS_BRIDGE_READ_FAILED', data: null };
     }
     const unwrapped = unwrapHostSettingsSnapshot(rawSnap);
@@ -204,15 +197,21 @@ function createTranslatorRuntime({
   const managedSetTimer =
     hostLifecycle && typeof hostLifecycle.setTimeout === 'function'
       ? hostLifecycle.setTimeout
-      : targetWin.setTimeout
-        ? targetWin.setTimeout.bind(targetWin)
-        : setTimeout;
+      : typeof targetWin.setTimeout === 'function'
+        ? (fn, ms) =>
+            targetWin.setTimeout(() => {
+              if (typeof fn === 'function') fn();
+            }, ms)
+        : (fn, ms) =>
+            setTimeout(() => {
+              if (typeof fn === 'function') fn();
+            }, ms);
   const managedClearTimer =
     hostLifecycle && typeof hostLifecycle.clearTimeout === 'function'
       ? hostLifecycle.clearTimeout
-      : targetWin.clearTimeout
-        ? targetWin.clearTimeout.bind(targetWin)
-        : clearTimeout;
+      : typeof targetWin.clearTimeout === 'function'
+        ? (id) => targetWin.clearTimeout(id)
+        : (id) => clearTimeout(id);
   const managedSetInterval =
     hostLifecycle && typeof hostLifecycle.setInterval === 'function'
       ? hostLifecycle.setInterval
@@ -283,12 +282,12 @@ function createTranslatorRuntime({
     const allowedKeys = defaultKeys.length > 0 ? defaultKeys : fallbackKeys;
     if (currentObj && typeof currentObj === 'object' && !Array.isArray(currentObj)) {
       for (const k of allowedKeys) {
-        if (currentObj[k] !== undefined) out[k] = currentObj[k];
+        if (hasOwn(currentObj, k) && currentObj[k] !== undefined) out[k] = currentObj[k];
       }
     }
     if (incomingObj && typeof incomingObj === 'object' && !Array.isArray(incomingObj)) {
       for (const k of allowedKeys) {
-        if (incomingObj[k] !== undefined) out[k] = incomingObj[k];
+        if (hasOwn(incomingObj, k) && incomingObj[k] !== undefined) out[k] = incomingObj[k];
       }
     }
     return out;
@@ -328,7 +327,7 @@ function createTranslatorRuntime({
   const disposables = createDisposableRegistry();
   const statusListeners = new Set();
   const catalog = hostAdapter.createDictionaryCatalog();
-  const providerRegistry = createProviderRegistry({ aliasMap });
+  const providerRegistry = providerRegistryMod.createProviderRegistry({ aliasMap });
   const customProviderSpecFingerprints = new Map();
   const imperativeCustomProviders = new Map();
   const llmConfigSubscribers = new Set();
@@ -338,7 +337,9 @@ function createTranslatorRuntime({
     for (const fn of Array.from(llmConfigSubscribers)) {
       try {
         fn(state.llmConfig);
-      } catch (_err) {}
+      } catch {
+        // Isolate throwing config subscriber from sibling listeners
+      }
     }
   }
 
@@ -346,7 +347,9 @@ function createTranslatorRuntime({
     for (const fn of Array.from(cloudApiConfigSubscribers)) {
       try {
         fn(state.cloudApiConfig);
-      } catch (_err) {}
+      } catch {
+        // Isolate throwing config subscriber from sibling listeners
+      }
     }
   }
 
@@ -453,7 +456,7 @@ function createTranslatorRuntime({
     state.customProviders = syncDeclarativeCustomProviders(state.customProviders);
   }
 
-  translationService = createTranslationService({
+  translationService = translationServiceMod.createTranslationService({
     registry: providerRegistry,
     storage,
     defaultProviderId,
@@ -493,7 +496,8 @@ function createTranslatorRuntime({
           try {
             return Boolean(hostCapability.isElementInsideIgnored(el));
           } catch (_err) {
-            return false;
+            // Fail-closed: if host ignore boundary throws, treat element as ignored to protect host DOM.
+            return true;
           }
         }
       : null;
@@ -503,7 +507,7 @@ function createTranslatorRuntime({
       ? (anchorKey) => {
           try {
             return hostCapability.queryAnchor(anchorKey);
-          } catch (_err) {
+          } catch {
             return null;
           }
         }
@@ -558,12 +562,16 @@ function createTranslatorRuntime({
     if (typeof onStatus === 'function') {
       try {
         onStatus(snap);
-      } catch (_err) {}
+      } catch {
+        // Isolate throwing external status callback
+      }
     }
     for (const fn of Array.from(statusListeners)) {
       try {
         fn(snap);
-      } catch (_err) {}
+      } catch {
+        // Isolate throwing status subscriber from sibling listeners
+      }
     }
   }
 
@@ -593,7 +601,9 @@ function createTranslatorRuntime({
         if (diag && typeof diag.code === 'string' && isAllowedDiagnosticCode(diag.code)) {
           return diag.code;
         }
-      } catch (_err) {}
+      } catch {
+        // Fall back to local error redactor when host sanitizer throws
+      }
     }
     return sanitizeErrorLocal(raw, { fallbackCode: 'ERR_UNKNOWN' }).code;
   }
@@ -619,12 +629,12 @@ function createTranslatorRuntime({
       }
       return;
     }
-    const parent = targetDoc.head || targetDoc.documentElement;
-    if (!parent || typeof targetDoc.createElement !== 'function') return;
+    const styleParent = targetDoc.head || targetDoc.documentElement;
+    if (!styleParent || typeof targetDoc.createElement !== 'function') return;
     const styleEl = targetDoc.createElement('style');
     styleEl.id = hostAdapter.styleId;
     styleEl.textContent = cachedOverlayCss;
-    parent.appendChild(styleEl);
+    styleParent.appendChild(styleEl);
   }
 
   function restoreThoughtBlocks() {
@@ -786,7 +796,9 @@ function createTranslatorRuntime({
       if (typeof unsubscribeSettings === 'function') {
         disposables.register(unsubscribeSettings);
       }
-    } catch (_err) {}
+    } catch {
+      applyFailClosed('ERR_SETTINGS_BRIDGE_READ_FAILED', { corrupted: false });
+    }
   }
 
   if (hostLifecycleSignal && typeof hostLifecycleSignal.addEventListener === 'function') {
@@ -801,10 +813,14 @@ function createTranslatorRuntime({
         if (typeof hostLifecycleSignal.removeEventListener === 'function') {
           try {
             hostLifecycleSignal.removeEventListener('abort', onLifecycleAbort);
-          } catch (_err) {}
+          } catch {
+            // Best-effort abort listener cleanup
+          }
         }
       });
-    } catch (_err) {}
+    } catch {
+      scanError = 'ERR_LIFECYCLE_ABORT_SUBSCRIBE_FAILED';
+    }
   }
 
   function start() {
@@ -835,7 +851,9 @@ function createTranslatorRuntime({
         if (typeof unsubTheme === 'function') {
           disposables.register(unsubTheme);
         }
-      } catch (_err) {}
+      } catch {
+        scanError = 'ERR_THEME_SUBSCRIBE_FAILED';
+      }
     }
 
     if (state.enabled) {
@@ -904,11 +922,14 @@ function createTranslatorRuntime({
     }
     let customProvidersChanged = false;
     if (Array.isArray(next.customProviders)) {
-      customProvidersChanged = true;
-      state.customProviders =
+      const prevCustomSig = JSON.stringify(state.customProviders || []);
+      const syncedCustom =
         typeof providerBundle.createCustomProvider === 'function'
           ? syncDeclarativeCustomProviders(next.customProviders)
           : next.customProviders;
+      const nextCustomSig = JSON.stringify(syncedCustom || []);
+      state.customProviders = syncedCustom;
+      customProvidersChanged = nextCustomSig !== prevCustomSig;
       if (state.provider && !providerRegistry.hasProvider(state.provider)) {
         translationService.syncDesiredProviderFromExternal(state.provider);
       }
@@ -941,21 +962,26 @@ function createTranslatorRuntime({
     } else if (state.enabled && started) {
       if (!runtimeActive) {
         activateRuntime();
-      } else if (
-        state.provider !== prevProvider ||
-        next.clearCache === true ||
-        customProvidersChanged ||
-        ((llmConfigChanged || cloudConfigChanged) &&
-          (typeof providerBundle.shouldRetranslateOnConfigChange === 'function'
-            ? providerBundle.shouldRetranslateOnConfigChange(state.provider)
-            : true))
-      ) {
-        translationService.bumpEpoch();
-        thinkingTranslator.retranslateVisibleThoughts(false);
-      } else if (state.translateThinking !== prevTranslateThinking || state.translateStaticUi !== prevTranslateStaticUi) {
-        scanAll();
       } else {
-        triggerController.scanTriggerButtonsSync(false);
+        const toggleChanged =
+          state.translateThinking !== prevTranslateThinking || state.translateStaticUi !== prevTranslateStaticUi;
+        const needsRetranslate =
+          state.provider !== prevProvider ||
+          next.clearCache === true ||
+          customProvidersChanged ||
+          ((llmConfigChanged || cloudConfigChanged) &&
+            (typeof providerBundle.shouldRetranslateOnConfigChange === 'function'
+              ? providerBundle.shouldRetranslateOnConfigChange(state.provider)
+              : true));
+        if (toggleChanged) {
+          scanAll();
+        }
+        if (needsRetranslate) {
+          translationService.bumpEpoch();
+          thinkingTranslator.retranslateVisibleThoughts(false);
+        } else if (!toggleChanged) {
+          triggerController.scanTriggerButtonsSync(false);
+        }
       }
     }
 
@@ -967,14 +993,19 @@ function createTranslatorRuntime({
     if (disposed) return;
     disposed = true;
     started = false;
-    disposables.disposeAll(true);
+    const disposeErrors = disposables.disposeAll(true);
+    if (Array.isArray(disposeErrors) && disposeErrors.length > 0 && !scanError && !customProviderError && !translationError) {
+      translationError = 'ERR_DISPOSE_CLEANUP_FAILED';
+    }
     restoreThoughtBlocks();
     uiLocalizer.restoreAllMutatedNodes();
     triggerController.restoreTriggerButtons();
     if (hostAdapter.styleId && hostCapability && typeof hostCapability.removeStyle === 'function') {
       try {
         hostCapability.removeStyle(hostAdapter.styleId);
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort host style teardown during dispose
+      }
     }
     hostStyleInjected = false;
     const styleEl = hostAdapter.styleId && targetDoc.getElementById && targetDoc.getElementById(hostAdapter.styleId);
@@ -983,6 +1014,8 @@ function createTranslatorRuntime({
     }
     emitStatus();
     statusListeners.clear();
+    llmConfigSubscribers.clear();
+    cloudApiConfigSubscribers.clear();
   }
 
   function getStatus() {
@@ -1149,31 +1182,27 @@ function createTranslatorRuntime({
       };
     }
 
-    const pickLlm = (src) => {
+    const pickByKeys = (src, keys) => {
       const out = {};
       if (!src || typeof src !== 'object') return out;
-      for (const k of ['baseUrl', 'model', 'apiFormat', 'allowRemoteHttps', 'timeoutMs']) {
-        if (src[k] !== undefined) out[k] = src[k];
-      }
-      return out;
-    };
-    const pickCloud = (src) => {
-      const out = {};
-      if (!src || typeof src !== 'object') return out;
-      for (const k of ['preset', 'baseUrl', 'model', 'timeoutMs']) {
-        if (src[k] !== undefined) out[k] = src[k];
+      for (const k of keys) {
+        if (hasOwn(src, k) && src[k] !== undefined) out[k] = src[k];
       }
       return out;
     };
     const nextLlmConfig =
       patch.llmConfig !== undefined
-        ? { ...defaultLlmConfig, ...pickLlm(state.llmConfig), ...pickLlm(patch.llmConfig) }
-        : { ...defaultLlmConfig, ...pickLlm(state.llmConfig) };
+        ? { ...defaultLlmConfig, ...pickByKeys(state.llmConfig, LLM_CONFIG_KEYS), ...pickByKeys(patch.llmConfig, LLM_CONFIG_KEYS) }
+        : { ...defaultLlmConfig, ...pickByKeys(state.llmConfig, LLM_CONFIG_KEYS) };
 
     const nextCloudApiConfig =
       patch.cloudApiConfig !== undefined
-        ? { ...defaultCloudApiConfig, ...pickCloud(state.cloudApiConfig), ...pickCloud(patch.cloudApiConfig) }
-        : { ...defaultCloudApiConfig, ...pickCloud(state.cloudApiConfig) };
+        ? {
+            ...defaultCloudApiConfig,
+            ...pickByKeys(state.cloudApiConfig, CLOUD_API_CONFIG_KEYS),
+            ...pickByKeys(patch.cloudApiConfig, CLOUD_API_CONFIG_KEYS),
+          }
+        : { ...defaultCloudApiConfig, ...pickByKeys(state.cloudApiConfig, CLOUD_API_CONFIG_KEYS) };
 
     const nextSettings = {
       schemaVersion: 1,
@@ -1287,7 +1316,7 @@ function createTranslatorRuntime({
   };
 }
 
-module.exports = {
+module.exports = Object.freeze({
   canonicalizeProviderId,
   createTranslatorRuntime,
-};
+});

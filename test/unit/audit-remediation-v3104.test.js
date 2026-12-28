@@ -19,11 +19,14 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
+const { findNodeById, isNodeDisabled } = require('./_declarative-ui-helper');
 
 const {
   createKoTranslator,
@@ -73,7 +76,7 @@ function resolveExtenraRoot() {
   );
 }
 
-test('createSafeStyleElement fails closed when host createStyleElementSafe rejects malicious CSS (unit + real Extenra v3.9.5)', async () => {
+test('createSafeStyleElement fails closed when host createStyleElementSafe rejects malicious CSS (unit + real Extenra v3.9.5)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0024', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
 
@@ -147,26 +150,18 @@ test('createSafeStyleElement fails closed when host createStyleElementSafe rejec
   try {
     translator.start();
     ui.start();
-    ui.openModal();
-
-    const root = ui.getOpenModalRoot();
-    assert.match(root.querySelector('style[data-ko-theme-tokens="1"]').textContent, /#1a1e26/);
-
-    // Switch to malicious CSS -> host rejects -> must FAIL CLOSED with empty <style>, NEVER injecting @import
-    currentTokenCss = evilCss;
-    for (const cb of themeListeners) cb({ mode: 'light', tokens: {} });
-
-    const tokenStyleAfter = root.querySelector('style[data-ko-theme-tokens="1"]');
-    assert.ok(tokenStyleAfter);
-    assert.equal(tokenStyleAfter.textContent, '', 'rejected CSS must never fall back to raw <style>.textContent');
-    assert.equal(tokenStyleAfter.textContent.includes('@import'), false);
+    assert.equal(ui.openModal(), true);
+    assert.equal(ui.getOpenModalRoot(), null, 'Tier-2 declarative modal must never expose raw DOM');
+    assert.equal(doc.querySelectorAll('style').length, 0, 'Tier-2 declarative modal must never inject raw <style>');
+    assert.equal(adapted.hasHostSafeStyle, true);
+    assert.throws(() => v3Ctx.ui.createStyleElementSafe(evilCss), /ERR_UNSAFE_CSS_CONSTRUCT/);
   } finally {
     ui.dispose();
     translator.dispose();
     win.happyDOM.close();
   }
 
-  // Real Extenra v3.9.5 createTestHost probe
+  // Real Extenra v6.1.0 createTestHost probe
   const extenraRoot = resolveExtenraRoot();
   if (!extenraRoot && process.env.CI === 'true') {
     assert.fail('Extenra sibling repository is required in CI (fail-closed)');
@@ -176,7 +171,7 @@ test('createSafeStyleElement fails closed when host createStyleElementSafe rejec
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       initialSettings: {
         'ko-thought-translator': {
           status: 'ok',
@@ -192,21 +187,13 @@ test('createSafeStyleElement fails closed when host createStyleElementSafe rejec
     try {
       assert.throws(() => realCtx.ui.createStyleElementSafe(evilCss), /ERR_UNSAFE_CSS_CONSTRUCT/);
       const realAdapted = createHostCapabilityAdapter(realCtx);
-      const patchedCtx = {
-        ...realAdapted,
-        theme: { ...realAdapted.theme, getTokenCss: () => evilCss },
-      };
-      const t2 = createKoTranslator({ win: host.win, doc: host.doc, hostCapability: patchedCtx, fetchFn: async () => ({ ok: true, json: async () => [[['ok']]] }) });
-      const u2 = createQuickSettingsUi({ win: host.win, doc: host.doc, translator: t2, hostCapability: patchedCtx });
+      const t2 = createKoTranslator({ win: host.win, doc: host.doc, hostCapability: realAdapted, fetchFn: async () => ({ ok: true, json: async () => [[['ok']]] }) });
+      const u2 = createQuickSettingsUi({ win: host.win, doc: host.doc, translator: t2, hostCapability: realAdapted });
       try {
         t2.start();
         u2.start();
-        u2.openModal();
-        const r2 = u2.getOpenModalRoot();
-        const st2 = r2.querySelector('style[data-ko-theme-tokens="1"]');
-        assert.ok(st2);
-        assert.equal(st2.textContent, '');
-        assert.equal(st2.textContent.includes('@import'), false);
+        assert.equal(u2.openModal(), true);
+        assert.equal(u2.getOpenModalRoot(), null);
       } finally {
         u2.dispose();
         t2.dispose();
@@ -215,9 +202,9 @@ test('createSafeStyleElement fails closed when host createStyleElementSafe rejec
       host.disposePlugin('ko-thought-translator');
     }
   }
-});
+}));
 
-test('abortAllPending(customReason) never leaks cancellations to lastError or post-dispose onStatus, and aborts active inflightMap fetches', async () => {
+test('abortAllPending(customReason) never leaks cancellations to lastError or post-dispose onStatus, and aborts active inflightMap fetches', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0025', async () => {
   // 1. Direct TranslationService test: signal-less single & batch inflight requests abort immediately on abortAllPending/dispose
   {
     const registry = createProviderRegistry();
@@ -375,9 +362,9 @@ test('abortAllPending(customReason) never leaks cancellations to lastError or po
       win.happyDOM.close();
     }
   }
-});
+}));
 
-test('quick-settings-ui shares a single instance-level saveInProgress lock across toggleEngineQuick and modal card saves', async () => {
+test('quick-settings-ui shares a single instance-level saveInProgress lock across toggleEngineQuick and modal card saves', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0026', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
 
@@ -423,10 +410,10 @@ test('quick-settings-ui shares a single instance-level saveInProgress lock acros
   try {
     ui.start();
     ui.openModal();
-    const root = ui.getOpenModalRoot();
+    const handle1 = ui.getActiveOverlayHandle();
 
     // Start card save (blocks on firstSaveGate), then immediately invoke toggleEngineQuick
-    root.querySelector('[data-testid="ko-qs-save"]').click();
+    handle1.triggerAction('save-settings');
     await new Promise((r) => setTimeout(r, 10));
     const concurrentToggleRes = await ui.toggleEngineQuick();
     assert.equal(concurrentToggleRes, null, 'toggleEngineQuick must be rejected while card handleSave holds lock');
@@ -453,11 +440,11 @@ test('quick-settings-ui shares a single instance-level saveInProgress lock acros
     };
 
     ui.openModal();
-    const root2 = ui.getOpenModalRoot();
+    const handle2 = ui.getActiveOverlayHandle();
     const togglePromise = ui.toggleEngineQuick();
     await new Promise((r) => setTimeout(r, 10));
-    assert.equal(root2.querySelector('[data-testid="ko-qs-save"]').disabled, true);
-    root2.querySelector('[data-testid="ko-qs-save"]').click();
+    assert.equal(isNodeDisabled(findNodeById(handle2.getTree(), 'qs-save-btn'), handle2.getState()), true);
+    handle2.triggerAction('save-settings');
     await new Promise((r) => setTimeout(r, 10));
 
     releaseToggle();
@@ -467,9 +454,9 @@ test('quick-settings-ui shares a single instance-level saveInProgress lock acros
     ui.dispose();
     win.happyDOM.close();
   }
-});
+}));
 
-test('host/config-store strict mode and settings-backup reject plaintext secrets (including customProviders & bodyTemplate), control chars, non-strings, and unknown presets', () => {
+test('host/config-store strict mode and settings-backup reject plaintext secrets (including customProviders & bodyTemplate), control chars, non-strings, and unknown presets', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0027', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-cfg-strict-'));
   const paths = {
     SETTINGS_PATH: path.join(tmpDir, 'ko_translator_settings.json'),
@@ -576,9 +563,9 @@ test('host/config-store strict mode and settings-backup reject plaintext secrets
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
-test('secret-redactor masks JSON-quoted header keys and URL fragment secret parameters', () => {
+test('secret-redactor masks JSON-quoted header keys and URL fragment secret parameters', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0028', () => {
   const jsonHeaders = '{"x-api-key": "my_custom_key_12345678", "x-goog-api-key": "goog_secret_987654", \'authorization\': \'raw_tok_abcdef\'}';
   const redactedHeaders = redactSensitiveText(jsonHeaders);
   assert.equal(redactedHeaders.includes('my_custom_key_12345678'), false);
@@ -590,9 +577,9 @@ test('secret-redactor masks JSON-quoted header keys and URL fragment secret para
   assert.equal(redactedFrag.includes('frag_secret_987654'), false);
   assert.equal(redactedFrag.includes('frag_key_222'), false);
   assert.match(redactedFrag, /#access_token=\[REDACTED\]&api_key=\[REDACTED\]&ok=1/);
-});
+}));
 
-test('endpoint-validator rejects empty raw authority userinfo (https://@host and https://:@host)', () => {
+test('endpoint-validator rejects empty raw authority userinfo (https://@host and https://:@host)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0029', () => {
   for (const bad of [
     'https://@api.openai.com/v1',
     'https://:@api.openai.com/v1',
@@ -605,9 +592,9 @@ test('endpoint-validator rejects empty raw authority userinfo (https://@host and
     () => validateCloudApiConfig({ preset: 'openai', baseUrl: 'https://@api.openai.com/v1', model: 'gpt-4o-mini' }),
     RangeError
   );
-});
+}));
 
-test('build-userscript blocks loopback/private/single-label updateBaseUrl and normalizes uppercase hostnames across build & verify', () => {
+test('build-userscript blocks loopback/private/single-label updateBaseUrl and normalizes uppercase hostnames across build & verify', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0030', () => {
   for (const badUrl of [
     'https://127.0.0.1/releases',
     'https://10.0.0.1/releases',
@@ -645,9 +632,9 @@ test('build-userscript blocks loopback/private/single-label updateBaseUrl and no
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
-test('storage-port accounts for JSON double-escaping and preserves >= SETTINGS_RESERVE_BYTES on real Extenra v3.9.5 64KB bucket', async () => {
+test('storage-port accounts for JSON double-escaping and preserves >= SETTINGS_RESERVE_BYTES on real Extenra v3.9.5 64KB bucket', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0031', async () => {
   // 1. Direct doubleEncoded budget invariant with heavy quotes & backslashes
   const heavyEntries = [];
   for (let i = 0; i < 600; i += 1) {
@@ -705,4 +692,4 @@ test('storage-port accounts for JSON double-escaping and preserves >= SETTINGS_R
       port.dispose();
     }
   }
-});
+}));

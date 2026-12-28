@@ -2,10 +2,12 @@
 
 /**
  * Comprehensive regression, boundary, adversarial, and tarball-CLI smoke tests
- * for v3.10.8 remediation (I-0113, I-0119, I-0120, I-0129..I-0132, I-0142..I-0152).
+ * for v3.10.8 remediation.
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -171,10 +173,10 @@ function extractUstarTarGz(tarGzPath, destDir) {
 }
 
 /* ============================================================================
- * 1. Quote-phase integrity & nested JSON / trailing Bearer/KV (I-0130, I-0142)
+ * 1. Quote-phase integrity & nested JSON / trailing Bearer/KV
  * ============================================================================ */
 
-test('v3.10.8 / v4.1.0: lightweight redactor masks standard JSON/KV/headers and sanitizeErrorLocal guarantees Zero-Raw-Echo on adversarial quote-desync payloads', () => {
+test('v3.10.8 / v4.1.0: lightweight redactor masks standard JSON/KV/headers and sanitizeErrorLocal guarantees Zero-Raw-Echo on adversarial quote-desync payloads', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0059', () => {
   const redactorCases = [
     ['nested-obj-single-quote', JSON.stringify({ "x 'token':": { password: 'SUPER_SECRET_VALUE_987654321' } }), 'SUPER_SECRET_VALUE_987654321'],
     ['nested-arr-single-quote', '{"x \'token\':":[{"password":"SUPER_SECRET_VALUE_987654321"}]}', 'SUPER_SECRET_VALUE_987654321'],
@@ -212,13 +214,13 @@ test('v3.10.8 / v4.1.0: lightweight redactor masks standard JSON/KV/headers and 
   assert.equal(redactSensitiveText('Authorization: Bearer [REDACTED]'), 'Authorization: Bearer [REDACTED]');
   assert.equal(redactSensitiveText('password="REDACTED"'), 'password="REDACTED"');
   assert.equal(redactSensitiveText('api_key=••••••••'), 'api_key=••••••••');
-});
+}));
 
 /* ============================================================================
  * 2. JSON-escaped whitespace & CLI secret flags (Fail-Closed Allowlist + lightweight redactor)
  * ============================================================================ */
 
-test('v3.10.8 / v4.1.0: redactSensitiveText handles standard prefixes/KV and sanitizeErrorLocal blocks CLI/escaped secret errors with Zero-Raw-Echo', () => {
+test('v3.10.8 / v4.1.0: redactSensitiveText handles standard prefixes/KV and sanitizeErrorLocal blocks CLI/escaped secret errors with Zero-Raw-Echo', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0060', () => {
   const samples = [
     ['json-nl-password', JSON.stringify({ log: 'line1\npassword=SUPER_SECRET_01\nline3' }), 'SUPER_SECRET_01'],
     ['json-nl-token', JSON.stringify({ log: 'line1\ntoken: SUPER_SECRET_02\nline3' }), 'SUPER_SECRET_02'],
@@ -242,13 +244,13 @@ test('v3.10.8 / v4.1.0: redactSensitiveText handles standard prefixes/KV and san
 
   // Flag followed by another flag must not swallow the next flag
   assert.equal(redactSensitiveText('cli --password --help'), 'cli --password --help');
-});
+}));
 
 /* ============================================================================
  * 3. Auth schemes & early-delimiter API keys (v4.1.0 lightweight + Zero-Raw-Echo)
  * ============================================================================ */
 
-test('v3.10.8 / v4.1.0: redactSensitiveText masks early-delimiter API keys & standard headers and sanitizeErrorLocal blocks custom auth error strings', () => {
+test('v3.10.8 / v4.1.0: redactSensitiveText masks early-delimiter API keys & standard headers and sanitizeErrorLocal blocks custom auth error strings', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0061', () => {
   const redactorSamples = [
     ['auth-aws', 'Authorization: AWS AKIAIOSFODNN7EXAMPLE:AWS_SECRET_999', 'AWS_SECRET_999'],
     ['auth-custom-single', 'Authorization: CustomScheme CUSTOM_SECRET_999', 'CUSTOM_SECRET_999'],
@@ -276,13 +278,13 @@ test('v3.10.8 / v4.1.0: redactSensitiveText masks early-delimiter API keys & sta
     assert.equal(sanitized.safeSummary.includes('SECRET'), false);
     assert.equal(sanitized.safeSummary.includes('999'), false);
   }
-});
+}));
 
 /* ============================================================================
  * 4. Backslash depth error payloads (v4.1.0 Fail-Closed Allowlist)
  * ============================================================================ */
 
-test('v3.10.8 / v4.1.0: sanitizeErrorLocal blocks multi-backslash escaped JSON error payloads with Zero-Raw-Echo', () => {
+test('v3.10.8 / v4.1.0: sanitizeErrorLocal blocks multi-backslash escaped JSON error payloads with Zero-Raw-Echo', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0062', () => {
   const samples = [
     ['odd-bs-1-literal', JSON.stringify({ err: 'path\\"password":"TOP_SECRET_BS1"' }), 'TOP_SECRET_BS1'],
     ['odd-bs-3-literal', JSON.stringify({ err: 'path\\\\\\"password":"TOP_SECRET_BS3"' }), 'TOP_SECRET_BS3'],
@@ -295,13 +297,13 @@ test('v3.10.8 / v4.1.0: sanitizeErrorLocal blocks multi-backslash escaped JSON e
     assert.equal(sanitized.code, 'ERR_UNKNOWN', `${label} must fail closed`);
     assert.equal(sanitized.safeSummary.includes(secret), false, `${label} leaked secret`);
   }
-});
+}));
 
 /* ============================================================================
- * 5. RFC 3986 URL userinfo credential redaction (I-0120, I-0132, I-0146)
+ * 5. RFC 3986 URL userinfo credential redaction
  * ============================================================================ */
 
-test('v3.10.8 / v4.1.0: redactSensitiveText masks RFC 3986 URL userinfo without false-positiving emails or path @', () => {
+test('v3.10.8 / v4.1.0: redactSensitiveText masks RFC 3986 URL userinfo without false-positiving emails or path @', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0063', () => {
   const secretUrls = [
     ['https-user-pass', 'https://alice:SUPER_SECRET_U1@api.example.com/v1/translate', 'SUPER_SECRET_U1'],
     ['https-token-only', 'https://SUPER_SECRET_U2@api.example.com/v1/translate', 'SUPER_SECRET_U2'],
@@ -330,13 +332,13 @@ test('v3.10.8 / v4.1.0: redactSensitiveText masks RFC 3986 URL userinfo without 
     '[https://example.com][alice@bob.com]'
   );
   assert.equal(redactSensitiveText('https://@example.com/v1'), 'https://@example.com/v1');
-});
+}));
 
 /* ============================================================================
  * 6. Encoded delimiters (%3F/%23/%253B), %09 tab keys, & all 6 settings validators (100% preserved)
  * ============================================================================ */
 
-test('v3.10.8: URL secret detector blocks %3F/%23/%09/%253B across all 6 settings validators and UI fail-closed', async () => {
+test('v3.10.8: URL secret detector blocks %3F/%23/%09/%253B across all 6 settings validators and UI fail-closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0064', async () => {
   const bypassUrls = [
     'http://127.0.0.1:11434/v1?redirect=http://evil%3Fpassword%3DSECRET_V1',
     'http://127.0.0.1:11434/v1?redirect=http://evil%23token%3DSECRET_V2',
@@ -469,11 +471,9 @@ test('v3.10.8: URL secret detector blocks %3F/%23/%09/%253B across all 6 setting
         },
       });
       ui.openModal();
-      const root = ui.getOpenModalRoot();
-      const baseInput = root.querySelector('[data-testid="ko-qs-llm-url"]');
-      const saveBtn = root.querySelector('[data-testid="ko-qs-save"]');
-      baseInput.value = 'http://127.0.0.1:11434/v1?%09password=UI_SECRET';
-      saveBtn.click();
+      const handle = ui.getActiveOverlayHandle();
+      handle.triggerChange('llmBaseUrl', 'http://127.0.0.1:11434/v1?%09password=UI_SECRET');
+      handle.triggerAction('save-settings');
       await new Promise((r) => setTimeout(r, 10));
       assert.equal(saveCalls.length, 0, 'Quick Settings UI must reject %09password URL before calling saveSettings');
       ui.dispose();
@@ -483,9 +483,9 @@ test('v3.10.8: URL secret detector blocks %3F/%23/%09/%253B across all 6 setting
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
-test('v3.10.8: secret-redactor maintains linear O(N) performance on 256KB adversarial inputs', () => {
+test('v3.10.8: secret-redactor maintains linear O(N) performance on 256KB adversarial inputs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0065', () => {
   const adversarial = [
     'https://' + 'a'.repeat(262144),
     'https://user:' + 'a'.repeat(262144) + '@api.example.com/v1',
@@ -507,13 +507,13 @@ test('v3.10.8: secret-redactor maintains linear O(N) performance on 256KB advers
     const elapsed = performance.now() - t0;
     assert.ok(elapsed < 2000, `256KB adversarial input exceeded linear budget: ${elapsed.toFixed(1)}ms`);
   }
-});
+}));
 
 /* ============================================================================
- * 7. Release tarball includes src/ and extracted CLI runs cleanly (I-0148)
+ * 7. Release tarball includes src/ and extracted CLI runs cleanly
  * ============================================================================ */
 
-test('v3.10.8: packed release tarball includes src/ and extracted host/cli.js + ensure_ko_thought_patch.js run without MODULE_NOT_FOUND', () => {
+test('v3.10.8: packed release tarball includes src/ and extracted host/cli.js + ensure_ko_thought_patch.js run without MODULE_NOT_FOUND', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0066', () => {
   assert.equal(STATIC_DIRS.includes('src'), true, 'STATIC_DIRS must include src');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v3108-tar-smoke-'));
   try {
@@ -580,13 +580,13 @@ test('v3.10.8: packed release tarball includes src/ and extracted host/cli.js + 
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 /* ============================================================================
- * 8. Non-object customProviders[].headers Fail-Closed (I-0149)
+ * 8. Non-object customProviders[].headers Fail-Closed
  * ============================================================================ */
 
-test('v3.10.8: non-object customProviders[].headers is rejected fail-closed (0-write) across all validators', async () => {
+test('v3.10.8: non-object customProviders[].headers is rejected fail-closed (0-write) across all validators', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0067', async () => {
   const badHeadersList = [
     ['Authorization: Bearer SECRET_IN_ARRAY'],
     null,
@@ -662,13 +662,13 @@ test('v3.10.8: non-object customProviders[].headers is rejected fail-closed (0-w
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 /* ============================================================================
- * 9. bootstrap.js saveSettings & sanitizeBodyTemplate Fail-Closed (I-0150)
+ * 9. bootstrap.js saveSettings & sanitizeBodyTemplate Fail-Closed
  * ============================================================================ */
 
-test('v3.10.8: bootstrap saveSettings rejects top-level secrets & proto keys (0-write) and sanitizeBodyTemplate rejects proto keys', async () => {
+test('v3.10.8: bootstrap saveSettings rejects top-level secrets & proto keys (0-write) and sanitizeBodyTemplate rejects proto keys', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0068', async () => {
   // 1. Direct sanitizeBodyTemplate & validateCustomProviderSpec proto-key rejection
   const jsonProtoTpl = JSON.parse('{"q":"{{text}}","__proto__":{"polluted":true}}');
   assert.throws(() => sanitizeBodyTemplate(jsonProtoTpl), /ERR_UNSAFE_JSON_PROTO_KEY/);
@@ -742,13 +742,13 @@ test('v3.10.8: bootstrap saveSettings rejects top-level secrets & proto keys (0-
   } finally {
     happyWin.close();
   }
-});
+}));
 
 /* ============================================================================
- * 10. Release-note hygiene rules (I-0151) & configuration.md parity (I-0152)
+ * 10. Release-note hygiene rules & configuration.md parity
  * ============================================================================ */
 
-test('v3.10.8: check-public-text-hygiene release-note profile detects SonarQube and raw CRITICAL/HIGH severity', () => {
+test('v3.10.8: check-public-text-hygiene release-note profile detects SonarQube and raw CRITICAL/HIGH severity', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0069', () => {
   assert.ok(Array.isArray(RELEASE_NOTE_ONLY_RULES) && RELEASE_NOTE_ONLY_RULES.length >= 2);
 
   const probe = scanPublicText('SonarQube QG OK and CRITICAL bypass', { kind: 'release-note' });
@@ -793,9 +793,9 @@ test('v3.10.8: check-public-text-hygiene release-note profile detects SonarQube 
   const repoResult = runHygieneCheck({ releaseNotes: true, publicDocs: true }, { repoRoot: REPO_ROOT });
   assert.equal(repoResult.ok, true, `Hygiene violations found: ${JSON.stringify(repoResult.violations)}`);
   assert.equal(repoResult.violationCount, 0);
-});
+}));
 
-test('v3.10.8: docs/reference/configuration.md documents customProviders[].allowRemoteHttps strict boolean and header/proto contracts', () => {
+test('v3.10.8: docs/reference/configuration.md documents customProviders[].allowRemoteHttps strict boolean and header/proto contracts', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0070', () => {
   const cfgDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'reference', 'configuration.md'), 'utf8');
   const lines = cfgDoc.split(/\r?\n/);
   const customAllowRow = lines.find((l) => l.includes('| `allowRemoteHttps` | boolean | 아니오 | `false` |'));
@@ -825,4 +825,4 @@ test('v3.10.8: docs/reference/configuration.md documents customProviders[].allow
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));

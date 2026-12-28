@@ -1,12 +1,15 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { Window } = require('happy-dom');
+const { findNodeById } = require('./_declarative-ui-helper');
 
 const {
   CANONICAL_SECRET_KEY_NAMES,
@@ -145,7 +148,7 @@ function createMockFallbackV3StorageHost({ conflictOnce = false } = {}) {
   return { v3Ctx, store, getWriteCount: () => writes };
 }
 
-test('I-0110 & I-0117: native V3 settingsBridge saveSettings enforces strict validation before host save (0 calls on forbidden payloads) and whitelists fields', async () => {
+test('native V3 settingsBridge saveSettings enforces strict validation before host save (0 calls on forbidden payloads) and whitelists fields', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0039', async () => {
   const mock = createMockNativeV3BridgeHost();
   const adapted = createHostCapabilityAdapter(mock.v3Ctx);
 
@@ -375,9 +378,9 @@ test('I-0110 & I-0117: native V3 settingsBridge saveSettings enforces strict val
   });
   assert.equal(deepProtoRes.ok, false);
   assert.equal(deepProtoRes.reason, 'ERR_UNSAFE_JSON_PROTO_KEY');
-});
+}));
 
-test('I-0123: V3 fallback storage saveSettings rejects secret-query baseUrl and invalid customProviders with strict config-store parity error codes and 0 writes', async () => {
+test('V3 fallback storage saveSettings rejects secret-query baseUrl and invalid customProviders with strict config-store parity error codes and 0 writes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0040', async () => {
   const mock = createMockFallbackV3StorageHost();
   const adapted = createHostCapabilityAdapter(mock.v3Ctx);
 
@@ -448,9 +451,9 @@ test('I-0123: V3 fallback storage saveSettings rejects secret-query baseUrl and 
   const casOk = await casAdapted.saveSettings({ customProviders: [validCp] });
   assert.equal(casOk.ok, true);
   assert.equal(casMock.getWriteCount(), 1);
-});
+}));
 
-test('I-0119: all 6 settings persistence validators reject all 9 canonical secret query names (+ auth) across ?, &, and # separators case-insensitively', async () => {
+test('all 6 settings persistence validators reject all 9 canonical secret query names (+ auth) across ?, &, and # separators case-insensitively', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0041', async () => {
   const separators = ['?', '&', '#'];
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-qsecret-'));
   const nativeMock = createMockNativeV3BridgeHost();
@@ -571,19 +574,17 @@ test('I-0119: all 6 settings persistence validators reject all 9 canonical secre
       });
       try {
         ui.openModal();
-        const root = ui.getOpenModalRoot();
-        const urlInput = root.querySelector('[data-testid="ko-qs-llm-url"]');
-        const saveBtn = root.querySelector('[data-testid="ko-qs-save"]');
-        const feedback = root.querySelector('[data-testid="ko-qs-feedback"]');
-        assert.ok(urlInput && saveBtn && feedback);
+        const handle = ui.getActiveOverlayHandle();
+        assert.ok(handle);
 
         for (const name of SECRET_QUERY_PARAM_NAMES) {
           for (const sep of separators) {
             const prefix = sep === '&' ? '?a=1&' : sep;
-            urlInput.value = `http://127.0.0.1:11434/v1${prefix}${name}=plainUISECRET`;
-            saveBtn.click();
+            handle.triggerChange('llmBaseUrl', `http://127.0.0.1:11434/v1${prefix}${name}=plainUISECRET`);
+            handle.triggerAction('save-settings');
             await new Promise((r) => setTimeout(r, 0));
-            assert.equal(feedback.getAttribute('data-kind'), 'err', `Quick Settings UI must reject ${sep}${name}=`);
+            const feedback = findNodeById(handle.getTree(), 'qs-feedback-alert');
+            assert.equal(feedback && feedback.variant, 'danger', `Quick Settings UI must reject ${sep}${name}=`);
           }
         }
         assert.equal(uiSaveCalls, 0, 'Quick Settings UI must never call runtime.saveSettings for secret query URLs');
@@ -596,9 +597,9 @@ test('I-0119: all 6 settings persistence validators reject all 9 canonical secre
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
-test('I-0113 & I-0120: secret-redactor masks multi-escaped JSON headers, RFC 6750 ~ chars, short values, and all 9 canonical secrets in query + JSON in linear time', () => {
+test('secret-redactor masks multi-escaped JSON headers, RFC 6750 ~ chars, short values, and all 9 canonical secrets in query + JSON in linear time', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0042', () => {
   // 1. All 8 secret header names across unquoted short (<6), RFC 6750 ~, plain JSON, single/double-escaped JSON, truncated
   for (const header of SECRET_HEADER_NAMES) {
     const cases = [
@@ -709,9 +710,9 @@ test('I-0113 & I-0120: secret-redactor masks multi-escaped JSON headers, RFC 675
     assert.ok(elapsed < 250, `secret-redactor exceeded linear time budget (${elapsed}ms)`);
     assert.ok(out.includes('[REDACTED]'));
   }
-});
+}));
 
-test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADDONS_DIR NTFS junction and dangling symlinks fail-closed', async () => {
+test('host/addon-registry eliminates existsSync and rejects ADDONS_DIR NTFS junction and dangling symlinks fail-closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0043', async () => {
   // 1. Static source invariant: ZERO fs.existsSync across all host/*.js files
   for (const fileName of ['addon-registry.js', 'config-store.js', 'cli.js', 'paths.js']) {
     const src = fs.readFileSync(path.join(REPO_ROOT, 'host', fileName), 'utf8');
@@ -722,20 +723,30 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
   const outsideDir = path.join(tmpBase, 'outside-victim');
   const junctionAddonsDir = path.join(tmpBase, 'addons.d');
   const danglingManifest = path.join(tmpBase, 'addons-dangling', 'ko-thought-translator.json');
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  function symlinkDirPortable(target, linkPath) {
+    try {
+      fs.symlinkSync(target, linkPath, 'dir');
+    } catch (err) {
+      if (err && (err.code === 'EPERM' || err.code === 'EACCES')) {
+        fs.symlinkSync(target, linkPath, 'junction');
+      } else {
+        throw err;
+      }
+    }
+  }
 
   fs.mkdirSync(outsideDir, { recursive: true });
   fs.mkdirSync(path.dirname(danglingManifest), { recursive: true });
   const victimFile = path.join(outsideDir, 'ko-thought-translator.json');
   fs.writeFileSync(victimFile, JSON.stringify({ victim: true }), 'utf8');
 
-  // Create live NTFS junction at ADDONS_DIR pointing outside
-  fs.symlinkSync(outsideDir, junctionAddonsDir, linkType);
+  // Create live directory symlink/NTFS junction at ADDONS_DIR pointing outside
+  symlinkDirPortable(outsideDir, junctionAddonsDir);
 
-  // Create dangling junction directly at MANIFEST_PATH (existsSync === false, lstatSync.isSymbolicLink() === true)
+  // Create dangling symlink/junction directly at MANIFEST_PATH (existsSync === false, lstatSync.isSymbolicLink() === true)
   const missingTarget = path.join(tmpBase, 'gone-target');
   fs.mkdirSync(missingTarget, { recursive: true });
-  fs.symlinkSync(missingTarget, danglingManifest, linkType);
+  symlinkDirPortable(missingTarget, danglingManifest);
   fs.rmdirSync(missingTarget);
   assert.equal(fs.existsSync(danglingManifest), false);
   assert.equal(fs.lstatSync(danglingManifest).isSymbolicLink(), true);
@@ -845,7 +856,7 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
     const danglingEntry = path.join(pluginDir, 'src', 'index.js');
     const goneEntryDir = path.join(tmpBase, 'gone-entry');
     fs.mkdirSync(goneEntryDir, { recursive: true });
-    fs.symlinkSync(goneEntryDir, danglingEntry, linkType);
+    symlinkDirPortable(goneEntryDir, danglingEntry);
     fs.rmdirSync(goneEntryDir);
 
     const srcManifest = loadSourceAddonManifest(path.join(REPO_ROOT, 'addon-manifest.v4.json'));
@@ -874,15 +885,13 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
     const junctionPluginsRoot = path.join(tmpBase, 'junction-plugins-root');
     const realPluginsRoot = path.join(tmpBase, 'real-plugins-root');
     fs.cpSync(path.join(REPO_ROOT, 'src'), path.join(realPluginsRoot, 'ko-thought-translator', 'src'), { recursive: true });
-    fs.symlinkSync(realPluginsRoot, junctionPluginsRoot, linkType);
+    symlinkDirPortable(realPluginsRoot, junctionPluginsRoot);
     try {
       const rootLinkRes = validateAddonManifestContract(srcManifest, junctionPluginsRoot, { checkFilesExist: true });
       assert.equal(rootLinkRes.ok, false);
       assert.equal(rootLinkRes.reason, 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE');
     } finally {
-      try {
-        fs.unlinkSync(junctionPluginsRoot);
-      } catch (_err) {}
+      fs.rmSync(junctionPluginsRoot, { force: true });
     }
 
     // Also ensure registerAddonManifest fails closed if ADDONS_DIR is a junction
@@ -902,15 +911,13 @@ test('I-0114 & I-0118: host/addon-registry eliminates existsSync and rejects ADD
     assert.match(String(regFail.threw || regFail.reason), /ERR_SETTINGS_SYMLINK_FORBIDDEN/);
   } finally {
     for (const p of [danglingManifest, junctionAddonsDir]) {
-      try {
-        fs.unlinkSync(p);
-      } catch (_err) {}
+      fs.rmSync(p, { force: true });
     }
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
-});
+}));
 
-test('I-0121: enqueueBatchGroup outer catch enforces epoch & effectiveId guard (reports active unexpected error, suppresses stale error)', async () => {
+test('enqueueBatchGroup outer catch enforces epoch & effectiveId guard (reports active unexpected error, suppresses stale error)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0044', async () => {
   const reportedErrors = [];
   let resolveBatch = null;
   let throwOnCacheSet = false;
@@ -991,9 +998,9 @@ test('I-0121: enqueueBatchGroup outer catch enforces epoch & effectiveId guard (
   } finally {
     svc.dispose();
   }
-});
+}));
 
-test('I-0122: translation-service immediately aborts active single and batch requests on EVERY effective provider change path without bootstrap', async () => {
+test('translation-service immediately aborts active single and batch requests on EVERY effective provider change path without bootstrap', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0045', async () => {
   const deactivated = [];
   let activeSingleSignal = null;
   let activeBatchSignal = null;
@@ -1168,9 +1175,9 @@ test('I-0122: translation-service immediately aborts active single and batch req
   } finally {
     svc.dispose();
   }
-});
+}));
 
-test('I-0126: scripts/check-public-text-hygiene.js detects vulnerable symbols, paths, bypass syntax, audit IDs, and unfinished PR verification', () => {
+test('scripts/check-public-text-hygiene.js detects vulnerable symbols, paths, bypass syntax, audit IDs, and unfinished PR verification', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0046', (t) => {
   // 1. Detects all forbidden disclosure classes in commit / PR / release-note text
   const dirtySamples = [
     { kind: 'commit', text: 'fix: reject raw @ userinfo and non-canonical slashes in endpoint-validator', expectedRule: 'internal-module-name' },
@@ -1214,6 +1221,14 @@ test('I-0126: scripts/check-public-text-hygiene.js detects vulnerable symbols, p
   assert.deepEqual(relRes.violations, []);
 
   // 5. Isolated synthetic git repo tests scanCommitRange (shallow-clone & tarball safe) + parseCliArgs + runHygieneCheck + CLI subprocess
+  const gitProbe = require('node:child_process').spawnSync('git', ['--version'], { stdio: 'ignore' });
+  if (gitProbe.error && gitProbe.error.code === 'ENOENT') {
+    if (process.env.CI === 'true') {
+      assert.fail('git binary is required in CI');
+    }
+    t.skip('git binary not available in PATH');
+    return;
+  }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-hygiene-'));
   try {
     const gitRepoDir = path.join(tmpDir, 'synthetic-repo');
@@ -1296,4 +1311,4 @@ test('I-0126: scripts/check-public-text-hygiene.js detects vulnerable symbols, p
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));

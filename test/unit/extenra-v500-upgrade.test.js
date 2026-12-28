@@ -21,13 +21,16 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const { Window } = require('happy-dom');
+const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
+const { createDeclarativeOverlayController, collectUiText } = require('./_declarative-ui-helper');
 
 const { loadSourceAddonManifest, validateAddonManifestContract } = require('../../host/addon-registry');
 const { buildStatusReport } = require('../../host/cli');
@@ -57,7 +60,7 @@ const { emitModularBundleForBrowser } = require('../../scripts/build');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V601_SHA = '10842a10cba5e2a33b1b8fde147fe561f3c4cf2b';
+const EXTENRA_V610_SHA = '3449efd94fbc5254d774ec5e8c118b2b2bc58f83';
 
 function resolveExtenraRoot() {
   const dir = path.resolve(REPO_ROOT, '..', 'extenra');
@@ -71,20 +74,20 @@ function resolveExtenraRoot() {
 // ============================================================================
 // TC-V500-01: AddonManifest.v3-only schema & Extenra >= 5.0.0 contract
 // ============================================================================
-test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v4-only schema and Extenra >= 6.0.0', () => {
-  assert.equal(PLUGIN_VERSION, '6.0.0');
+test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v4-only schema and Extenra >= 6.1.0', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0064', () => {
+  assert.equal(PLUGIN_VERSION, '6.1.0');
 
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
   assert.equal(manifest.schemaVersion, 4);
   assert.equal(manifest.apiVersion, 3);
-  assert.equal(manifest.version, '6.0.0');
-  assert.equal(manifest.compatibility.minHostVersion, '6.0.0');
+  assert.equal(manifest.version, '6.1.0');
+  assert.equal(manifest.compatibility.minHostVersion, '6.1.0');
   assert.equal(manifest.settingsBridge.rejectSecrets, true);
 
   // Every schemaVersion !== 4 fails closed with ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION
   for (const badSchema of [1, 2, 3, 5, '4', null, undefined]) {
     const res = validateAddonManifestContract({ ...manifest, schemaVersion: badSchema }, null, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, false, `Expected schemaVersion=${String(badSchema)} to be rejected`);
@@ -95,7 +98,7 @@ test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v4-only sche
   const mainHookRes = validateAddonManifestContract(
     { ...manifest, entry: { ...manifest.entry, mainHookBundle: { rootDir: 'main', entryFile: 'index.js', format: 'cjs' } } },
     null,
-    { hostVersion: '6.0.0', checkFilesExist: false }
+    { hostVersion: '6.1.0', checkFilesExist: false }
   );
   assert.equal(mainHookRes.ok, false);
   assert.equal(mainHookRes.reason, 'ERR_MAIN_HOOK_FORBIDDEN_IN_V4_PLUGIN');
@@ -103,26 +106,26 @@ test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v4-only sche
   const mainHookCapRes = validateAddonManifestContract(
     { ...manifest, capabilities: ['renderer', 'mainHook'] },
     null,
-    { hostVersion: '6.0.0', checkFilesExist: false }
+    { hostVersion: '6.1.0', checkFilesExist: false }
   );
   assert.equal(mainHookCapRes.ok, false);
   assert.equal(mainHookCapRes.reason, 'ERR_MAIN_HOOK_FORBIDDEN_IN_V4_PLUGIN');
 
-  // Extenra 5.0.0 is rejected; 6.0.0 is accepted
+  // Extenra 6.0.1 is rejected; 6.1.0 is accepted
   assert.equal(
-    validateAddonManifestContract(manifest, null, { hostVersion: '5.0.0', checkFilesExist: false }).reason,
+    validateAddonManifestContract(manifest, null, { hostVersion: '6.0.1', checkFilesExist: false }).reason,
     'ERR_HOST_VERSION_TOO_OLD'
   );
   assert.equal(
-    validateAddonManifestContract(manifest, null, { hostVersion: '6.0.0', checkFilesExist: false }).ok,
+    validateAddonManifestContract(manifest, null, { hostVersion: '6.1.0', checkFilesExist: false }).ok,
     true
   );
 
-  // host/cli buildStatusReport always reports AddonManifest.v4 and checks >= 6.0.0
+  // host/cli buildStatusReport always reports AddonManifest.v4 and checks >= 6.1.0
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ko-v500-cli-'));
   try {
     const loaderPath = path.join(tmpDir, 'loader.js');
-    fs.writeFileSync(loaderPath, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"5.0.0"};\n', 'utf8');
+    fs.writeFileSync(loaderPath, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.0.1"};\n', 'utf8');
     const overrides = {
       MANIFEST_PATH: path.join(tmpDir, 'manifest.json'),
       LOADER_SCRIPT_PATH: loaderPath,
@@ -131,22 +134,22 @@ test('TC-V500-01: addon-registry and host CLI enforce AddonManifest.v4-only sche
       SETTINGS_PATH: path.join(tmpDir, 'settings.json'),
     };
     const oldReport = buildStatusReport(overrides);
-    assert.equal(oldReport.version, '6.0.0');
+    assert.equal(oldReport.version, '6.1.0');
     assert.equal(oldReport.manifestSchema, 'AddonManifest.v4');
     assert.equal(oldReport.addonHostCompatible, false);
 
-    fs.writeFileSync(loaderPath, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.0.0"};\n', 'utf8');
+    fs.writeFileSync(loaderPath, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.1.0"};\n', 'utf8');
     const okReport = buildStatusReport(overrides);
     assert.equal(okReport.addonHostCompatible, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // TC-V500-02: Pure AddonContextV3 fail-closed & null-prototype request headers
 // ============================================================================
-test('TC-V500-02: createHostCapabilityAdapter rejects legacy v2 handles and sanitizeRequestHeaders returns null-prototype objects', async () => {
+test('TC-V500-02: createHostCapabilityAdapter rejects legacy v2 handles and sanitizeRequestHeaders returns null-prototype objects', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0065', async () => {
   const validV3Ctx = {
     apiVersion: 3,
     meta: { pluginId: 'ko-thought-translator', version: '5.0.0' },
@@ -226,12 +229,12 @@ test('TC-V500-02: createHostCapabilityAdapter rejects legacy v2 handles and sani
   assert.equal(capturedFbHeaders.length, 1);
   assert.equal(Object.getPrototypeOf(capturedFbHeaders[0]), null);
   assert.deepEqual({ ...capturedFbHeaders[0] }, { 'X-Safe': 'yes' });
-});
+}));
 
 // ============================================================================
 // TC-V500-03: Quick Settings UI legacy v2 path retirement & Pure V3 lifecycle
 // ============================================================================
-test('TC-V500-03: quick-settings-ui ignores legacy statusbar globals/events/timers and runs purely on AddonContextV3', () => {
+test('TC-V500-03: quick-settings-ui ignores legacy statusbar globals/events/timers and runs purely on AddonContextV3', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0066', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
   let intervalCalls = 0;
@@ -303,10 +306,11 @@ test('TC-V500-03: quick-settings-ui ignores legacy statusbar globals/events/time
     const settingsPages = [];
     const commands = new Map();
     const serviceUnsubs = [];
+    const overlayCtrl = createDeclarativeOverlayController();
     const v3Ctx = {
       apiVersion: 3,
-      meta: { pluginId: 'ko-thought-translator', version: '5.0.0' },
-      env: { surface: 'desktop', hostVersion: '5.0.0', capabilities: {} },
+      meta: { pluginId: 'ko-thought-translator', version: '6.1.0' },
+      env: { surface: 'desktop', hostVersion: '6.1.0', capabilities: {} },
       services: {
         onDidChange(name, cb) {
           serviceUnsubs.push({ name, cb, unsubbed: false });
@@ -331,7 +335,7 @@ test('TC-V500-03: quick-settings-ui ignores legacy statusbar globals/events/time
           commands.set(id, cmd);
           return cmd;
         },
-        openModal: () => ({ element: doc.createElement('div'), bodyEl: doc.createElement('div'), close() {} }),
+        openModal: (opts) => overlayCtrl.openModal(opts),
         injectStyle() {},
         removeStyle() {},
       },
@@ -358,12 +362,12 @@ test('TC-V500-03: quick-settings-ui ignores legacy statusbar globals/events/time
     assert.equal(commands.get(HOST_ACTION_IDS.toggleEngine).disposed, true);
     assert.equal(serviceUnsubs[0].unsubbed, true);
 
-    // 3. UI modal guidance references Extenra v6.0.0 when secrets vault is unavailable
+    // 3. UI modal guidance references Extenra v6.1.0 when secrets vault is unavailable
     const noSecretUi = createQuickSettingsUi({ win, doc, translator, hostCapability: createHostCapabilityAdapter(v3Ctx) });
     try {
       noSecretUi.openModal();
-      const modalText = noSecretUi.getOpenModalRoot().textContent;
-      assert.match(modalText, /Extenra v6\.0\.0/);
+      const modalText = collectUiText(overlayCtrl.getTree());
+      assert.match(modalText, /Extenra v6\.1\.0/);
     } finally {
       noSecretUi.dispose();
     }
@@ -371,12 +375,12 @@ test('TC-V500-03: quick-settings-ui ignores legacy statusbar globals/events/time
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
 // ============================================================================
 // TC-V500-04: Lazy UTF-8 byte measurement (TextEncoder + VM sandbox fallback)
 // ============================================================================
-test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payloads accurately and work in TextEncoder-less VM sandboxes', () => {
+test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payloads accurately and work in TextEncoder-less VM sandboxes', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0067', () => {
   // 1. Multi-byte Korean JSON import exceeding SETTINGS_BACKUP_MAX_BYTES by UTF-8 bytes (even if char length < limit)
   const koreanChunk = '한'.repeat(Math.ceil((SETTINGS_BACKUP_MAX_BYTES + 300) / 3));
   assert.ok(koreanChunk.length < SETTINGS_BACKUP_MAX_BYTES, 'char length is below byte limit');
@@ -414,47 +418,40 @@ test('TC-V500-04: storage-port and settings-backup measure UTF-8 multi-byte payl
   port.setJson(STORAGE_KEYS.cache, { 'google-translate||Hello': '안녕하세요' });
   assert.deepEqual(port.getJson(STORAGE_KEYS.cache), { 'google-translate||Hello': '안녕하세요' });
 
-  // 3. Modular src/ bundle loads and executes cleanly inside minimal VM without TextEncoder global
-  const bundleCode = emitModularBundleForBrowser().source;
-  const mod = { exports: {} };
-  const minimalScope = {
-    module: mod,
-    exports: mod.exports,
-    console,
-    URL,
-    AbortController,
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval,
-  };
-  minimalScope.globalThis = minimalScope;
-  const minimalCtx = vm.createContext(minimalScope);
-  assert.equal(minimalCtx.TextEncoder, undefined);
-  vm.runInContext(bundleCode, minimalCtx, { filename: 'src/index.js' });
-  assert.equal(mod.exports.PLUGIN_VERSION, '6.0.0');
-  const vmWin = new Window({ url: 'http://127.0.0.1:4242/' });
-  try {
-    const vmTranslator = mod.exports.createKoTranslator({
-      win: vmWin,
-      doc: vmWin.document,
-      settings: { enabled: true, translateStaticUi: true, translateThinking: true, showThinking: true, provider: 'google-translate' },
-      fetchFn: async () => ({ ok: true, json: async () => [[['안녕하세요']]] }),
-    });
-    assert.equal(vmTranslator.start().version, '6.0.0');
-    vmTranslator.dispose();
-  } finally {
-    vmWin.happyDOM.close();
-  }
-});
+  // 3. Modular src/ bundle loads and executes cleanly inside isolated subprocess without TextEncoder global
+  const subOut = JSON.parse(
+    runModularBundleInSubprocess(`
+      const { Window } = require('happy-dom');
+      delete globalThis.TextEncoder;
+      const exportsObj = require(process.argv[2]);
+      const vmWin = new Window({ url: 'http://127.0.0.1:4242/' });
+      try {
+        const vmTranslator = exportsObj.createKoTranslator({
+          win: vmWin,
+          doc: vmWin.document,
+          settings: { enabled: true, translateStaticUi: true, translateThinking: true, showThinking: true, provider: 'google-translate' },
+          fetchFn: async () => ({ ok: true, json: async () => [[['안녕하세요']]] }),
+        });
+        const startedVersion = vmTranslator.start().version;
+        vmTranslator.dispose();
+        process.stdout.write(JSON.stringify({ pluginVersion: exportsObj.PLUGIN_VERSION, startedVersion, noTextEncoder: typeof globalThis.TextEncoder === 'undefined' }));
+      } finally {
+        vmWin.happyDOM.close();
+      }
+    `)
+  );
+  assert.equal(subOut.noTextEncoder, true);
+  assert.equal(subOut.pluginVersion, '6.1.0');
+  assert.equal(subOut.startedVersion, '6.1.0');
+}));
 
 // ============================================================================
 // TC-V500-05: CI workflow v5.0.0 SHA + ag-addon check & build-userscript alignment
 // ============================================================================
-test('TC-V500-05: CI pins Extenra v6.0.1 SHA + ag-addon check and build-userscript retires antigravity-addons alias & blocks internal TLDs', () => {
+test('TC-V500-05: CI pins Extenra v6.1.0 SHA + ag-addon check and build-userscript retires antigravity-addons alias & blocks internal TLDs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0068', () => {
   const ciYml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
-  assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V601_SHA}\\b`));
-  assert.match(ciYml, /Extenra v6\.0\.1/);
+  assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V610_SHA}\\b`));
+  assert.match(ciYml, /Extenra v6\.1\.0/);
   assert.match(ciYml, /ag-addon\.js\s+check\s+--manifest\s+addon-manifest\.v4\.json/);
   assert.doesNotMatch(ciYml, /persist-credentials:\s*true/);
 
@@ -478,7 +475,7 @@ test('TC-V500-05: CI pins Extenra v6.0.1 SHA + ag-addon check and build-userscri
       `Expected internal TLD update URL to be rejected: ${internalUrl}`
     );
   }
-});
+}));
 
 // ============================================================================
 // TC-V500-06: Real Extenra v5.0.0 SDK E2E (Acorn 8.19, Default-Deny, DOMException)
@@ -486,7 +483,7 @@ test('TC-V500-05: CI pins Extenra v6.0.1 SHA + ag-addon check and build-userscri
 test(
   'TC-V500-06: Real Extenra v5.0.0 SDK E2E verifies ag-addon check (bundled Acorn), manifest validator, settingsBridge Default-Deny, and DOMException sanitization',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra v5.0.0 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0069', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra v5.0.0 repository is required in CI');
@@ -502,20 +499,20 @@ test(
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
 
     for (const hostProfileId of ['antigravity-desktop', 'antigravity-remote-web']) {
-      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '5.0.0', checkFilesExist: false });
+      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.0.1', checkFilesExist: false });
       assert.equal(oldRes.ok, false);
       assert.equal(oldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
 
-      const v6Res = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.0.0', checkFilesExist: false });
-      assert.equal(v6Res.ok, true, `Extenra v6.0.1 manifest validation failed on ${hostProfileId}: ${JSON.stringify(v6Res)}`);
+      const v6Res = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.1.0', checkFilesExist: false });
+      assert.equal(v6Res.ok, true, `Extenra v6.1.0 manifest validation failed on ${hostProfileId}: ${JSON.stringify(v6Res)}`);
       assert.equal(v6Res.sourceSchemaVersion, 4);
     }
 
-    // 3. Real Extenra v6.0.1 createTestHost Desktop & Remote Web parity
+    // 3. Real Extenra v6.1.0 createTestHost Desktop & Remote Web parity
     for (const surface of ['desktop', 'remote-web']) {
       const host = createTestHost({
         surface,
-        hostVersion: '6.0.0',
+        hostVersion: '6.1.0',
         themeMode: 'dark',
         initialSettings:
           surface === 'desktop'
@@ -563,7 +560,7 @@ test(
       });
 
       try {
-        assert.equal(mountedCtx.env.hostVersion, '6.0.0');
+        assert.equal(mountedCtx.env.hostVersion, '6.1.0');
         assert.equal(mountedCtx.env.capabilities.hasStructuredDiagnostics, true);
 
         // DOMException prototype getter Zero-Raw-Echo via Extenra v5.0.0 ctx.security.sanitizeError
@@ -601,5 +598,5 @@ test(
         host.disposePlugin('ko-thought-translator');
       }
     }
-  }
+  })
 );

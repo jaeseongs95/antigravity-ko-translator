@@ -20,10 +20,12 @@ const {
   LOCAL_LLM_FORMAT,
   LOCAL_LLM_FORMAT_ALIAS,
   DANGEROUS_PROTO_KEYS,
+  createFrozenMembershipSet,
   hasOwn,
 } = require('../src/core/enums');
 const {
   lstatNoFollow,
+  lstatNoFollowBigInt,
   assertSafeLocalPath,
   assertNoSymlinkAncestors,
   ensureSafeDirectorySync,
@@ -61,7 +63,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   customProviders: Object.freeze([]),
 });
 
-const TRANSIENT_FS_ERROR_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const TRANSIENT_FS_ERROR_CODES = createFrozenMembershipSet(['EPERM', 'EBUSY', 'EACCES']);
+const LOCK_OWNER_FILE = 'owner.token';
 const RENAME_RETRY_DELAYS_MS = Object.freeze([30, 60, 120, 240]);
 const DANGEROUS_JSON_KEYS = DANGEROUS_PROTO_KEYS;
 
@@ -94,10 +97,24 @@ function parseSafeJson(rawText) {
   return parsed;
 }
 
+function createSettingsError(code, message, options) {
+  const err = options ? new Error(message || code, options) : new Error(message || code);
+  err.code = code;
+  return err;
+}
+
 function mapSettingsFsError(err) {
+  const rawCode = err && typeof err.code === 'string' ? err.code : '';
   const msg = err && typeof err.message === 'string' ? err.message : '';
+  if (rawCode.startsWith('ERR_RELEASE_')) {
+    const mappedCode = rawCode.replace(/^ERR_RELEASE_/, 'ERR_SETTINGS_');
+    const mappedMsg = msg.startsWith('ERR_RELEASE_') ? msg.replace(/^ERR_RELEASE_/, 'ERR_SETTINGS_') : mappedCode;
+    return createSettingsError(mappedCode, mappedMsg, { cause: err });
+  }
   if (msg.startsWith('ERR_RELEASE_')) {
-    return new Error(msg.replace(/^ERR_RELEASE_/, 'ERR_SETTINGS_'));
+    const mapped = msg.replace(/^ERR_RELEASE_/, 'ERR_SETTINGS_');
+    const codeEnd = mapped.indexOf(':');
+    return createSettingsError(codeEnd > 0 ? mapped.slice(0, codeEnd) : mapped, mapped, { cause: err });
   }
   return err;
 }
@@ -121,6 +138,200 @@ function ensureSafeSettingsDirSync(rawDirPath, label = 'settingsDir') {
   }
 }
 
+function writeLockOwnerToken(lockPath, token) {
+  const ownerPath = path.join(lockPath, LOCK_OWNER_FILE);
+  const flags =
+    fs.constants.O_WRONLY |
+    fs.constants.O_CREAT |
+    fs.constants.O_EXCL |
+    (fs.constants.O_NOFOLLOW || 0);
+  const fd = fs.openSync(ownerPath, flags, 0o600);
+  try {
+    fs.writeFileSync(fd, token, 'utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function readLockOwnerToken(lockPath) {
+  const ownerPath = path.join(lockPath, LOCK_OWNER_FILE);
+  const ownerStat = lstatNoFollow(ownerPath);
+  if (!ownerStat || ownerStat.isSymbolicLink() || !ownerStat.isFile()) return null;
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+  const fd = fs.openSync(ownerPath, flags);
+  try {
+    return fs.readFileSync(fd, 'utf8').trim();
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function removeLockEntryStrict(lockPath, lockStat) {
+  if (lockStat.isFile()) {
+    fs.unlinkSync(lockPath);
+  } else if (lockStat.isDirectory()) {
+    fs.rmSync(lockPath, { recursive: true, force: false });
+  } else {
+    return false;
+  }
+  return true;
+}
+
+function releaseReclaimGuard(reclaimPath, reclaimToken) {
+  if (!reclaimToken) return;
+  try {
+    const st = lstatNoFollow(reclaimPath);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) return;
+    if (readLockOwnerToken(reclaimPath) !== reclaimToken) return;
+    const ownerPath = path.join(reclaimPath, LOCK_OWNER_FILE);
+    fs.unlinkSync(ownerPath);
+    fs.rmSync(reclaimPath, { recursive: true, force: false });
+  } catch (_err) {
+    // Best-effort reclaim guard release; never mask the primary lock operation outcome.
+  }
+}
+
+function acquireReclaimGuard(reclaimPath, staleMs, { maxRetries = 8, retryDelayMs = 15 } = {}) {
+  const reclaimStaleMs = Math.max(staleMs * 2, 4000);
+  for (let i = 0; i <= maxRetries; i += 1) {
+    try {
+      const existing = lstatNoFollow(reclaimPath);
+      if (existing) {
+        if (existing.isSymbolicLink()) return null;
+        if (Date.now() - existing.mtimeMs > reclaimStaleMs && existing.isDirectory()) {
+          const tombstone = `${reclaimPath}.tomb.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+          try {
+            fs.renameSync(reclaimPath, tombstone);
+            fs.rmSync(tombstone, { recursive: true, force: false });
+          } catch (_tombErr) {
+            // Another process already moved or cleared the expired reclaim guard; retry.
+          }
+        } else {
+          if (i < maxRetries) syncSleepMs(retryDelayMs * (i + 1));
+          continue;
+        }
+      }
+      fs.mkdirSync(reclaimPath, { mode: 0o700 });
+      const reclaimToken = crypto.randomBytes(12).toString('hex');
+      try {
+        writeLockOwnerToken(reclaimPath, reclaimToken);
+      } catch (writeErr) {
+        try {
+          fs.rmSync(reclaimPath, { recursive: true, force: false });
+        } catch (_rmErr) {
+          // Preserve writeErr as the primary failure after best-effort reclaim guard cleanup.
+        }
+        throw writeErr;
+      }
+      return reclaimToken;
+    } catch (err) {
+      const retryable =
+        err &&
+        (err.code === 'EEXIST' ||
+          err.code === 'ENOENT' ||
+          (typeof err.code === 'string' && TRANSIENT_FS_ERROR_CODES.has(err.code)));
+      if (retryable && i < maxRetries) {
+        syncSleepMs(retryDelayMs * (i + 1));
+        continue;
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+function finalizeAcquiredLock(lockPath, token) {
+  const release = () => {
+    releaseOwnedLockDir(lockPath, token);
+  };
+  activeLockReleases.set(token, { lockPath, release });
+  return token;
+}
+
+function createLockDirWithOwner(lockPath) {
+  fs.mkdirSync(lockPath, { mode: 0o700 });
+  const token = crypto.randomBytes(12).toString('hex');
+  try {
+    writeLockOwnerToken(lockPath, token);
+  } catch (writeErr) {
+    try {
+      fs.rmSync(lockPath, { recursive: true, force: false });
+    } catch (_rmErr) {
+      // Preserve writeErr as the primary failure after best-effort dir cleanup.
+    }
+    throw writeErr;
+  }
+  return token;
+}
+
+function removeLockDirWithRetry(lockPath, maxAttempts = 5) {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      fs.rmSync(lockPath, { recursive: true, force: false });
+      return true;
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return true;
+      const retryable =
+        err &&
+        typeof err.code === 'string' &&
+        (TRANSIENT_FS_ERROR_CODES.has(err.code) || err.code === 'ENOTEMPTY');
+      if (retryable && attempt + 1 < maxAttempts) {
+        syncSleepMs(15 * (attempt + 1));
+        continue;
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
+function releaseOwnedLockDir(lockPath, token) {
+  const reclaimPath = `${lockPath}.reclaim`;
+  const reclaimToken = acquireReclaimGuard(reclaimPath, 15000, { maxRetries: 12, retryDelayMs: 15 });
+  if (!reclaimToken) return false;
+  try {
+    const st = lstatNoFollow(lockPath);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) return true;
+    const stored = readLockOwnerToken(lockPath);
+    if (stored !== token) return true;
+    const ownerPath = path.join(lockPath, LOCK_OWNER_FILE);
+    // Remove the directory recursively only after verifying ownership while holding the reclaim guard,
+    // retrying transient Windows EBUSY/EPERM without leaving an ownerless orphan lock directory behind.
+    if (removeLockDirWithRetry(lockPath)) {
+      return true;
+    }
+    try {
+      fs.unlinkSync(ownerPath);
+    } catch (_unlinkErr) {
+      // Owner file already absent or locked; fall through to final rm retry.
+    }
+    return removeLockDirWithRetry(lockPath, 3);
+  } finally {
+    releaseReclaimGuard(reclaimPath, reclaimToken);
+  }
+}
+
+function tryReclaimStaleAndAcquire(lockPath, observedBigStat, effectiveStaleMs) {
+  const reclaimPath = `${lockPath}.reclaim`;
+  const reclaimToken = acquireReclaimGuard(reclaimPath, effectiveStaleMs);
+  if (!reclaimToken) return null;
+  try {
+    const rechecked = lstatNoFollowBigInt(lockPath);
+    if (rechecked) {
+      if (rechecked.isSymbolicLink()) return null;
+      const stillStale = Date.now() - Number(rechecked.mtimeMs) > effectiveStaleMs;
+      if (!stillStale || rechecked.ino !== observedBigStat.ino || rechecked.dev !== observedBigStat.dev) {
+        return null;
+      }
+      if (!removeLockEntryStrict(lockPath, rechecked)) return null;
+    }
+    const token = createLockDirWithOwner(lockPath);
+    return finalizeAcquiredLock(lockPath, token);
+  } finally {
+    releaseReclaimGuard(reclaimPath, reclaimToken);
+  }
+}
+
 function acquireExclusiveLock(lockPath, staleMs = 15000, { maxRetries = 4, retryDelayMs = 40 } = {}) {
   if (!lockPath) return null;
   const effectiveStaleMs = Math.max(Number(staleMs) || 15000, 2000);
@@ -133,12 +344,10 @@ function acquireExclusiveLock(lockPath, staleMs = 15000, { maxRetries = 4, retry
       if (sentinelStat && (sentinelStat.isSymbolicLink() || sentinelStat.isDirectory())) {
         return null;
       }
-      const lockStat = lstatNoFollow(lockPath);
+      const lockStat = lstatNoFollowBigInt(lockPath);
       if (lockStat) {
-        if (lockStat.isSymbolicLink()) {
-          return null;
-        }
-        const isStale = Date.now() - lockStat.mtimeMs > effectiveStaleMs;
+        if (lockStat.isSymbolicLink()) return null;
+        const isStale = Date.now() - Number(lockStat.mtimeMs) > effectiveStaleMs;
         if (!isStale) {
           if (attempt + 1 < attempts) {
             syncSleepMs(retryDelayMs * (attempt + 1));
@@ -146,27 +355,24 @@ function acquireExclusiveLock(lockPath, staleMs = 15000, { maxRetries = 4, retry
           }
           return null;
         }
-        if (lockStat.isFile()) {
-          fs.unlinkSync(lockPath);
-        } else if (lockStat.isDirectory()) {
-          fs.rmSync(lockPath, { recursive: true, force: false });
-        } else {
-          return null;
+        const reclaimedToken = tryReclaimStaleAndAcquire(lockPath, lockStat, effectiveStaleMs);
+        if (reclaimedToken) return reclaimedToken;
+        if (attempt + 1 < attempts) {
+          syncSleepMs(retryDelayMs * (attempt + 1));
+          continue;
         }
+        return null;
       }
       // Atomic directory creation (POSIX & Windows NTFS) — fails with EEXIST if another process raced us.
-      fs.mkdirSync(lockPath, { mode: 0o700 });
-      const token = crypto.randomBytes(12).toString('hex');
-      const release = () => {
-        const st = lstatNoFollow(lockPath);
-        if (st && !st.isSymbolicLink() && st.isDirectory()) {
-          fs.rmSync(lockPath, { recursive: true, force: false });
-        }
-      };
-      activeLockReleases.set(token, { lockPath, release });
-      return token;
-    } catch (_err) {
-      if (attempt + 1 < attempts) {
+      const token = createLockDirWithOwner(lockPath);
+      return finalizeAcquiredLock(lockPath, token);
+    } catch (err) {
+      const code = err && typeof err.code === 'string' ? err.code : '';
+      const isRetryable =
+        err &&
+        !code.startsWith('ERR_SETTINGS_') &&
+        (code === 'EEXIST' || (code !== '' && TRANSIENT_FS_ERROR_CODES.has(code)));
+      if (isRetryable && attempt + 1 < attempts) {
         syncSleepMs(retryDelayMs * (attempt + 1));
         continue;
       }
@@ -181,16 +387,22 @@ function releaseExclusiveLock(lockPath, token) {
   const entry = activeLockReleases.get(token);
   if (!entry) return;
   if (lockPath && entry.lockPath !== lockPath) return;
-  activeLockReleases.delete(token);
+  let released = false;
   try {
-    entry.release();
-  } catch (_err) {}
+    released = Boolean(entry.release());
+  } catch (_err) {
+    // Best-effort lock release during finally teardown; never mask the primary operation result/error.
+    released = false;
+  }
+  if (released) {
+    activeLockReleases.delete(token);
+  }
 }
 
 function writeFileAtomicSync(targetPath, content) {
   const { resolved, stat: existingStat } = inspectSafeSettingsPath(targetPath, 'settings');
   if (existingStat && !existingStat.isFile()) {
-    throw new Error(`ERR_SETTINGS_NON_REGULAR_FILE:${resolved}`);
+    throw createSettingsError('ERR_SETTINGS_NON_REGULAR_FILE', `ERR_SETTINGS_NON_REGULAR_FILE:${resolved}`);
   }
   ensureSafeSettingsDirSync(path.dirname(resolved), 'settingsDir');
   const tmpPath = `${resolved}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
@@ -211,7 +423,7 @@ function writeFileAtomicSync(targetPath, content) {
       try {
         const recheckStat = lstatNoFollow(resolved);
         if (recheckStat && (recheckStat.isSymbolicLink() || !recheckStat.isFile())) {
-          throw new Error(`ERR_SETTINGS_SYMLINK_FORBIDDEN:${resolved}`);
+          throw createSettingsError('ERR_SETTINGS_SYMLINK_FORBIDDEN', `ERR_SETTINGS_SYMLINK_FORBIDDEN:${resolved}`);
         }
         fs.renameSync(tmpPath, resolved);
         lastRenameErr = null;
@@ -236,7 +448,9 @@ function writeFileAtomicSync(targetPath, content) {
     if (tmpStat && !tmpStat.isSymbolicLink() && tmpStat.isFile()) {
       try {
         fs.unlinkSync(tmpPath);
-      } catch (_err) {}
+      } catch (_err) {
+        // Best-effort temp file cleanup inside finally block.
+      }
     }
   }
 }
@@ -543,11 +757,11 @@ function readTranslatorSettings(pathOverrides = null, { strict = false } = {}) {
       };
     }
     if (!stat.isFile()) {
-      throw new Error('SETTINGS_FILE_CORRUPTED');
+      throw createSettingsError('SETTINGS_FILE_CORRUPTED', 'SETTINGS_FILE_CORRUPTED');
     }
     const parsed = parseSafeJson(fs.readFileSync(resolved, 'utf8'));
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('SETTINGS_FILE_CORRUPTED');
+      throw createSettingsError('SETTINGS_FILE_CORRUPTED', 'SETTINGS_FILE_CORRUPTED');
     }
     if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 1) {
       throw new Error(`UNSUPPORTED_SETTINGS_SCHEMA_VERSION:${parsed.schemaVersion}`);
@@ -579,7 +793,11 @@ function readTranslatorSettings(pathOverrides = null, { strict = false } = {}) {
     };
   } catch (err) {
     if (strict) {
-      throw new Error(`SETTINGS_FILE_CORRUPTED: ${err && err.message ? err.message : String(err)}`);
+      throw createSettingsError(
+        'SETTINGS_FILE_CORRUPTED',
+        `SETTINGS_FILE_CORRUPTED: ${err && err.message ? err.message : String(err)}`,
+        { cause: err }
+      );
     }
     return {
       ...DEFAULT_SETTINGS,
@@ -623,7 +841,7 @@ function saveTranslatorSettings(patch, pathOverrides = null, { allowCorruptedRec
     try {
       current = readTranslatorSettings(p, { strict: true });
     } catch (readErr) {
-      if (allowCorruptedRecovery && readErr && String(readErr.message || '').startsWith('SETTINGS_FILE_CORRUPTED')) {
+      if (allowCorruptedRecovery && readErr && readErr.code === 'SETTINGS_FILE_CORRUPTED') {
         current = {
           ...DEFAULT_SETTINGS,
           llmConfig: { ...DEFAULT_LLM_CONFIG },
@@ -685,7 +903,7 @@ function removeTranslatorSettings(pathOverrides = null) {
     const { resolved, stat } = inspectSafeSettingsPath(p.SETTINGS_PATH, 'settings');
     if (stat) {
       if (!stat.isFile()) {
-        throw new Error(`ERR_SETTINGS_NON_REGULAR_FILE:${resolved}`);
+        throw createSettingsError('ERR_SETTINGS_NON_REGULAR_FILE', `ERR_SETTINGS_NON_REGULAR_FILE:${resolved}`);
       }
       fs.unlinkSync(resolved);
       return true;

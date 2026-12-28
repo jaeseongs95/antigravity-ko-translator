@@ -3,7 +3,7 @@
 
 /**
  * Reproducible Public HTTPS SRI-Pinned Modular Userscript Builder
- * (`ko-thought-translator.user.js` + `.meta.js` — Extenra v6.0.0+ / `AddonManifest.v4`).
+ * (`ko-thought-translator.user.js` + `.meta.js` — Extenra v6.1.0+ / `AddonManifest.v4`).
  *
  * Reads all declared `permissions.net.httpsHosts` from `addon-manifest.v4.json` and invokes
  * Extenra's `addon-host --build-addon-userscript` with `--grant-xhr`, every declared `--connect` host,
@@ -34,6 +34,7 @@ const {
   isCanonicalLoopbackHost,
   isForbiddenInternalHostname,
   isForbiddenIp,
+  safeParseUrl,
 } = require('../src/adapters/translators/endpoint-validator');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -41,9 +42,9 @@ const DEFAULT_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const DEFAULT_UPDATE_BASE_URL =
   'https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download';
 const DEFAULT_HOST_LIB_URL =
-  'https://github.com/jaeseongs95/extenra/releases/download/v6.0.1/antigravity-remote-host.lib.js';
+  'https://github.com/jaeseongs95/extenra/releases/download/v6.1.0/antigravity-remote-host.lib.js';
 const DEFAULT_HOST_LIB_SHA256 =
-  '2e8297ef8281167b5b547691e64012f21283233fc827d9207ebf64db4aa32359';
+  '5ae561fcc73a8e09ac5b8e0307d59f648c54e0865bd7c4740b04bd549d3d7a44';
 
 const RFC_HOST_LABEL_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
 const CONTROL_OR_WHITESPACE_RE = /[\s\u0000-\u001f\u007f]/;
@@ -110,7 +111,7 @@ function validateHttpsPublicUrl(rawUrl) {
   if (!rawAuthority || rawAuthority.includes('@')) {
     return null;
   }
-  const parsed = URL.parse(rawUrl);
+  const parsed = safeParseUrl(rawUrl);
   if (
     !parsed ||
     parsed.protocol !== 'https:' ||
@@ -270,23 +271,39 @@ function verifyUserscriptUrlsAndSri(label, content, expectations) {
   }
 }
 
-function verifySingleUserscriptHeader(label, content, expectations) {
-  if (typeof content !== 'string' || !content.includes('// ==UserScript==')) {
+function extractStrictUserscriptHeaderBlock(label, content) {
+  if (typeof content !== 'string') {
     throw new Error(`ERR_INVALID_USERSCRIPT_HEADER:${label}`);
   }
-  if (!new RegExp(`^// @version\\s+${RegExp.escape(String(expectations.version))}$`, 'm').test(content)) {
+  const normalized = content.replace(/\r\n/g, '\n');
+  const openMatches = Array.from(normalized.matchAll(/^\/\/ ==UserScript==$/gm));
+  const closeMatches = Array.from(normalized.matchAll(/^\/\/ ==\/UserScript==$/gm));
+  if (openMatches.length !== 1 || closeMatches.length !== 1) {
+    throw new Error(`ERR_INVALID_USERSCRIPT_HEADER:${label}`);
+  }
+  const openIdx = openMatches[0].index;
+  const closeIdx = closeMatches[0].index;
+  if (openIdx !== 0 || closeIdx <= openIdx) {
+    throw new Error(`ERR_INVALID_USERSCRIPT_HEADER:${label}`);
+  }
+  return normalized.slice(openIdx, closeIdx + '// ==/UserScript=='.length);
+}
+
+function verifySingleUserscriptHeader(label, content, expectations) {
+  const headerBlock = extractStrictUserscriptHeaderBlock(label, content);
+  if (!new RegExp(`^// @version\\s+${RegExp.escape(String(expectations.version))}$`, 'm').test(headerBlock)) {
     throw new Error(`ERR_USERSCRIPT_VERSION_MISMATCH:${label}`);
   }
-  if (!/^\/\/ @grant\s+GM_xmlhttpRequest$/m.test(content)) {
+  if (!/^\/\/ @grant\s+GM_xmlhttpRequest$/m.test(headerBlock)) {
     throw new Error(`ERR_MISSING_GRANT_GM_XHR:${label}`);
   }
   for (const host of expectations.httpsHosts) {
     const escapedHost = RegExp.escape(String(host));
-    if (!new RegExp(`^// @connect\\s+${escapedHost}$`, 'm').test(content)) {
+    if (!new RegExp(`^// @connect\\s+${escapedHost}$`, 'm').test(headerBlock)) {
       throw new Error(`ERR_MISSING_CONNECT_HOST:${label}:${host}`);
     }
   }
-  verifyUserscriptUrlsAndSri(label, content, expectations);
+  verifyUserscriptUrlsAndSri(label, headerBlock, expectations);
 }
 
 function verifyUserscriptMetadata({
@@ -358,7 +375,7 @@ function buildUserscript({
     throw new Error(`ERR_EXTENRA_BIN_NOT_FOUND:${binPath}`);
   }
 
-  const { manifest } = buildUserscriptArgs({
+  const prepared = buildUserscriptArgs({
     manifestPath,
     outDir,
     updateBaseUrl,
@@ -366,6 +383,7 @@ function buildUserscript({
     hostLibSha256,
     hostLibFile,
   });
+  const { manifest, normalizedUpdateBaseUrl, normalizedHostLibUrl, normalizedHostLibSha256 } = prepared;
   const safeOutDir = ensureSafeDirectorySync(outDir, { label: 'outDir' });
   const metaFileName = `${manifest.pluginId}.meta.js`;
   const userFileName = `${manifest.pluginId}.user.js`;
@@ -375,16 +393,12 @@ function buildUserscript({
   // Build inside a fresh isolated staging subdirectory so external tooling can never overwrite pre-existing hardlinks/symlinks in outDir.
   const stageDir = fs.mkdtempSync(path.join(safeOutDir, '.userscript-stage-'));
   try {
-    const { args, normalizedUpdateBaseUrl, normalizedHostLibUrl, normalizedHostLibSha256 } = buildUserscriptArgs({
-      manifestPath,
-      outDir: stageDir,
-      updateBaseUrl,
-      hostLibUrl,
-      hostLibSha256,
-      hostLibFile,
-      manifestObj: manifest,
-    });
-    const stdout = execFileSync(process.execPath, [binPath, ...args], {
+    const stageArgs = prepared.args.slice();
+    const outDirFlagIdx = stageArgs.indexOf('--out-dir');
+    if (outDirFlagIdx >= 0 && outDirFlagIdx + 1 < stageArgs.length) {
+      stageArgs[outDirFlagIdx + 1] = stageDir;
+    }
+    const stdout = execFileSync(process.execPath, [binPath, ...stageArgs], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     });

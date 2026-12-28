@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const { Window } = require('happy-dom');
 
@@ -63,7 +65,7 @@ function createDeferred() {
   return { promise, resolve, reject };
 }
 
-test('ThinkingTranslator streaming-safe slot preservation: never aborts unchanged in-flight paragraph while tail streams and uses adaptive debounce', async () => {
+test('ThinkingTranslator streaming-safe slot preservation: never aborts unchanged in-flight paragraph while tail streams and uses adaptive debounce', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0096', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -144,7 +146,7 @@ test('ThinkingTranslator streaming-safe slot preservation: never aborts unchange
     await secondBatchPromise;
     assert.equal(wrap.children[1].textContent, '토큰이 추가된 꼬리 문단입니다.');
     assert.equal(
-      edit.__agyLastSnapshot,
+      translator.getHostState(edit).lastSnapshot,
       'First finalized paragraph.\n\nStreaming tail two with more tokens.'
     );
 
@@ -162,9 +164,9 @@ test('ThinkingTranslator streaming-safe slot preservation: never aborts unchange
     deferredByText.get('Second turn paragraph.').resolve('두 번째 턴 문단입니다.');
     await turn2Promise;
     assert.equal(edit.querySelector('.agy-ko-thought-wrap').children[0].textContent, '두 번째 턴 문단입니다.');
-    assert.equal(edit.__agyLastSnapshot, 'Second turn paragraph.\n\n이미 한국어 문단');
+    assert.equal(translator.getHostState(edit).lastSnapshot, 'Second turn paragraph.\n\n이미 한국어 문단');
 
-    // 4) Explicit host __agyAbortCtrl.abort() cancels both surviving and newly added slot jobs
+    // 4) Explicit host abortCtrl.abort() cancels both surviving and newly added slot jobs
     edit.querySelector('div').innerHTML = '<p>Keep slot A.</p><p>Tail slot B.</p>';
     translator.processCursorEdit(edit);
     const pA = timers.flushAll();
@@ -173,8 +175,8 @@ test('ThinkingTranslator streaming-safe slot preservation: never aborts unchange
     translator.processCursorEdit(edit);
     const pB = timers.flushAll();
     await Promise.resolve();
-    assert.ok(edit.__agyAbortCtrl);
-    edit.__agyAbortCtrl.abort();
+    assert.ok(translator.getHostState(edit).abortCtrl);
+    translator.getHostState(edit).abortCtrl.abort();
     assert.equal(signalsByText.get('Keep slot A.').aborted, true);
     assert.equal(signalsByText.get('Tail slot B updated.').aborted, true);
     deferredByText.get('Keep slot A.').resolve('중단A');
@@ -186,9 +188,9 @@ test('ThinkingTranslator streaming-safe slot preservation: never aborts unchange
   } finally {
     win.happyDOM.close();
   }
-});
+}));
 
-test('TranslationService runs batch fallback items in bounded parallel concurrency and optimizes internal flushCache', async () => {
+test('TranslationService runs batch fallback items in bounded parallel concurrency and optimizes internal flushCache', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0097', async () => {
   const registry = createProviderRegistry();
   let activeFallback = 0;
   let peakFallback = 0;
@@ -277,9 +279,9 @@ test('TranslationService runs batch fallback items in bounded parallel concurren
   assert.equal(extParsed['parallel-fallback\u0000Good text.'], '정상 번역입니다.');
   assert.equal('parallel-fallback\u0000Bad text.' in extParsed, false);
   extSvc.dispose();
-});
+}));
 
-test('CloudApiAdapter optimizes reasoning_effort/thinkingConfig/JSON mode, raises maxConcurrency=4, and auto-caches HTTP 400 param fallbacks (bounded)', async () => {
+test('CloudApiAdapter optimizes reasoning_effort/thinkingConfig/JSON mode, raises maxConcurrency=4, and auto-caches HTTP 400 param fallbacks (bounded)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0098', async () => {
   // 1) Request payload optimizations across OpenAI & Gemini models
   const gpt5BatchReq = buildCloudApiRequest(
     validateCloudApiConfig({ preset: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5-mini' }),
@@ -445,9 +447,9 @@ test('CloudApiAdapter optimizes reasoning_effort/thinkingConfig/JSON mode, raise
   });
   assert.equal(exhaustProbe.ok, false);
   assert.equal(exhaustProbe.status, 500);
-});
+}));
 
-test('Security hardening: oversized response DoS cap, prompt-injection amplification guard, prototype guard, and expanded secret redaction', async () => {
+test('Security hardening: oversized response DoS cap, prompt-injection amplification guard, prototype guard, and expanded secret redaction', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0099', async () => {
   // S1: Oversized response (> MAX_LLM_RESPONSE_CHARS) fails closed
   const oversized = '가'.repeat(MAX_LLM_RESPONSE_CHARS + 10);
   assert.equal(sanitizeLlmOutput(oversized), '');
@@ -531,9 +533,9 @@ test('Security hardening: oversized response DoS cap, prompt-injection amplifica
   assert.equal(redactedProbe.reason.includes('rawSecretVal99'), false);
   assert.equal(redactedProbe.reason.includes('Rejected'), false);
   assert.match(redactedProbe.reason, /API 인증 실패 \(HTTP 401\)/);
-});
+}));
 
-test('ObserverScheduler throttles default full-document scanAll to 120ms while keeping fastPass immediate', async () => {
+test('ObserverScheduler throttles default full-document scanAll to 120ms while keeping fastPass immediate', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0100', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   try {
     const doc = win.document;
@@ -573,4 +575,4 @@ test('ObserverScheduler throttles default full-document scanAll to 120ms while k
   } finally {
     win.happyDOM.close();
   }
-});
+}));

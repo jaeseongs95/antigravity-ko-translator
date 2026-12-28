@@ -5,7 +5,7 @@
  *
  * Zero `app.asar` patching metadata and zero `mainHook`: `app.asar` authority and
  * unidirectional read-only `settingsBridge` delivery belong exclusively to
- * Extenra (`>= v6.0.0`).
+ * Extenra (`>= v6.1.0`).
  */
 
 const PATCH_MARKER = 'ADDON_HOST_LOADER_V2';

@@ -6,6 +6,8 @@
  */
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('INT');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -67,7 +69,7 @@ const {
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V601_SHA = '10842a10cba5e2a33b1b8fde147fe561f3c4cf2b';
+const EXTENRA_V610_SHA = '3449efd94fbc5254d774ec5e8c118b2b2bc58f83';
 
 function resolveExtenraRoot() {
   const dir = path.resolve(REPO_ROOT, '..', 'extenra');
@@ -97,24 +99,24 @@ function assertDeeplyFrozen(value, label, seen = new Set()) {
 // ============================================================================
 // TC-V600-01: AddonManifest.v4 contract, Merkle integrity, forbidden IDs, zero deps
 // ============================================================================
-test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity, forbidden host IDs, data/ isolation, and zero runtime deps', () => {
-  assert.equal(PLUGIN_VERSION, '6.0.0');
+test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity, forbidden host IDs, data/ isolation, and zero runtime deps', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0070', () => {
+  assert.equal(PLUGIN_VERSION, '6.1.0');
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '6.0.0');
-  assert.equal(Object.keys(pkg.dependencies || {}).length, 0, 'v6.0.0 must have zero runtime dependencies');
+  assert.equal(pkg.version, '6.1.0');
+  assert.equal(Object.keys(pkg.dependencies || {}).length, 0, 'v6.1.0 must have zero runtime dependencies');
   assert.equal(Boolean(pkg.devDependencies && pkg.devDependencies.esbuild), false, 'esbuild must be removed');
 
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
   assert.equal(manifest.schemaVersion, 4);
   assert.equal(manifest.apiVersion, 3);
-  assert.equal(manifest.compatibility.minHostVersion, '6.0.0');
+  assert.equal(manifest.compatibility.minHostVersion, '6.1.0');
   assert.deepEqual(manifest.entry.rendererBundle, { rootDir: 'src', entryFile: 'index.js', format: 'cjs' });
   assert.match(manifest.integrity.rendererBundleSha256, /^[a-f0-9]{64}$/);
 
   // Legacy v3 rendererScript and legacy integrity.rendererSha256 must fail closed
   assert.equal(
     validateAddonManifestContract({ ...manifest, entry: { rendererScript: 'dist/renderer.js' } }, null, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: false,
     }).reason,
     'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION'
@@ -123,7 +125,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     validateAddonManifestContract(
       { ...manifest, integrity: { rendererSha256: 'a'.repeat(64) } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     ).reason,
     'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION'
   );
@@ -131,7 +133,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     validateAddonManifestContract(
       { ...manifest, integrity: { rendererBundleSha256: 'not-hex' } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     ).reason,
     'ERR_MANIFEST_SCHEMA_INVALID'
   );
@@ -139,7 +141,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
   // Reserved host / host.* pluginId rejected with ERR_FORBIDDEN_PLUGIN_ID
   for (const badId of ['host', 'host.statusbar', 'host.core']) {
     const res = validateAddonManifestContract({ ...manifest, pluginId: badId }, null, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, false, `pluginId=${badId} must be rejected`);
@@ -154,7 +156,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
         entry: { ...manifest.entry, mainHookBundle: { rootDir: 'main', entryFile: 'index.js', format: 'cjs' } },
       },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     ).reason,
     'ERR_MAIN_HOOK_FORBIDDEN_IN_V4_PLUGIN'
   );
@@ -164,7 +166,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     validateAddonManifestContract(
       { ...manifest, entry: { rendererBundle: { rootDir: 'src', entryFile: 'index.js', format: 'esm' } } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     ).reason,
     'ERR_BUNDLE_UNSAFE_PATH'
   );
@@ -172,7 +174,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     const res = validateAddonManifestContract(
       { ...manifest, entry: { rendererBundle: { rootDir: dataDir, entryFile: 'index.js', format: 'cjs' } } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false);
     assert.equal(res.reason, 'ERR_RENDERER_BUNDLE_OVERLAP_FORBIDDEN');
@@ -186,7 +188,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     fs.cpSync(path.join(REPO_ROOT, 'src'), path.join(pluginDir, 'src'), { recursive: true });
 
     const okVal = validateAddonManifestContract(manifest, pluginsRoot, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: true,
     });
     assert.equal(okVal.ok, true);
@@ -195,7 +197,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     // Modify one file inside src/ -> Merkle SHA mismatch
     fs.appendFileSync(path.join(pluginDir, 'src', 'index.js'), '\n// tampered\n', 'utf8');
     const tampered = validateAddonManifestContract(manifest, pluginsRoot, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: true,
     });
     assert.equal(tampered.ok, false);
@@ -250,12 +252,12 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
-});
+}));
 
 // ============================================================================
 // TC-V600-02: Zero-dep pure ES2020 IPv4/IPv6 SSRF parser (endpoint-validator.js)
 // ============================================================================
-test('TC-V600-02: zero-dep IPv4/IPv6 SSRF validator blocks all RFC reserved/transition/non-canonical ranges and allows public IPs', () => {
+test('TC-V600-02: zero-dep IPv4/IPv6 SSRF validator blocks all RFC reserved/transition/non-canonical ranges and allows public IPs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0071', () => {
   const forbiddenIps = [
     // IPv4 reserved / private / loopback / link-local / CGNAT / TEST-NET / 6to4 / multicast / broadcast
     '0.0.0.0',
@@ -354,12 +356,12 @@ test('TC-V600-02: zero-dep IPv4/IPv6 SSRF validator blocks all RFC reserved/tran
     () => validateTranslationEndpointUrl('https://[3fff::1]/v1', { allowRemoteHttps: true }),
     /ERR_ENDPOINT_PRIVATE_IP_FORBIDDEN/
   );
-});
+}));
 
 // ============================================================================
 // TC-V600-03: Comprehensive secret-redactor red-team vectors & non-FP guards
 // ============================================================================
-test('TC-V600-03: secret-redactor masks percent/double-encoded userinfo, multi-quoted cookies, newline CLI flags, and extended CLI secret flags without false positives', () => {
+test('TC-V600-03: secret-redactor masks percent/double-encoded userinfo, multi-quoted cookies, newline CLI flags, and extended CLI secret flags without false positives', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0072', () => {
   const redTeamCases = [
     // Group A: Percent-encoded & double-encoded URL userinfo
     ['https://user%3AsecretPassA1@api.example.com/v1', 'secretPassA1'],
@@ -413,12 +415,12 @@ test('TC-V600-03: secret-redactor masks percent/double-encoded userinfo, multi-q
   for (const safe of safeInputs) {
     assert.equal(redactSensitiveText(safe), safe, `Unexpected false-positive redaction on: ${safe}`);
   }
-});
+}));
 
 // ============================================================================
 // TC-V600-04: Deep-freeze tables, closed-set enums, os-neutral hygiene, v6 UI/errors
 // ============================================================================
-test('TC-V600-04: nested lookup tables are deeply frozen, hygiene checker has zero platform sniffing, and v6 UI/diagnostic codes work', async () => {
+test('TC-V600-04: nested lookup tables are deeply frozen, hygiene checker has zero platform sniffing, and v6 UI/diagnostic codes work', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0073', async () => {
   assertDeeplyFrozen(DIAGNOSTIC_CATEGORY_RULES, 'DIAGNOSTIC_CATEGORY_RULES');
   assertDeeplyFrozen(API_KEY_PREFIXES, 'API_KEY_PREFIXES');
   assertDeeplyFrozen(WORKBENCH_UI_ENTRIES, 'WORKBENCH_UI_ENTRIES');
@@ -573,49 +575,50 @@ test('TC-V600-04: nested lookup tables are deeply frozen, hygiene checker has ze
   assert.ok(builtArgs.args.includes('--host-lib-url'));
   assert.ok(builtArgs.args.includes('--host-lib-sha256'));
   assert.equal(builtArgs.normalizedHostLibSha256, DEFAULT_HOST_LIB_SHA256);
-});
+}));
 
 // ============================================================================
-// TC-V600-05: Real Extenra v6.0.1 SDK E2E (ag-addon check, mountPluginDir, SRI Userscript, 3-OS CI)
+// TC-V600-05: Real Extenra v6.0.1 SDK E2E (ag-addon check, mountPluginDir, SRI Userscript, Linux+Windows CI)
 // ============================================================================
 test(
-  'TC-V600-05: Real Extenra v6.0.1 SDK E2E passes ag-addon check, mountPluginDir Desktop+Remote Web, SRI Userscript, and 3-OS CI invariants',
+  'TC-V600-05: Real Extenra v6.0.1 SDK E2E passes ag-addon check, mountPluginDir Desktop+Remote Web, SRI Userscript, and Linux+Windows CI invariants',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra v6.0.1 repo not present locally' },
-  async () => {
+  veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0074', async () => {
     const extenraRoot = resolveExtenraRoot();
     if (!extenraRoot) {
       assert.fail('Sibling extenra v6.0.1 repository is required in CI');
     }
 
-    // 1. CI workflow pins Extenra v6.0.1 SHA, 3-OS matrix, and v4 ag-addon check
+    // 1. CI workflow pins Extenra v6.1.0 SHA, Linux+Windows matrix, and v4 ag-addon check
     const ciYml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
-    assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V601_SHA}\\b`));
+    assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V610_SHA}\\b`));
     assert.match(ciYml, /ubuntu-latest/);
-    assert.match(ciYml, /macos-latest/);
+    assert.doesNotMatch(ciYml, /macos-latest/);
     assert.match(ciYml, /windows-latest/);
     assert.match(ciYml, /ag-addon\.js\s+check\s+--manifest\s+addon-manifest\.v4\.json/);
 
-    // 2. Real Extenra v6.0.1 ag-addon check passes with 0 errors and exact Merkle SHA match with scripts/build.js
+    // 2. Real Extenra v6.1.0 ag-addon check passes with 0 errors and exact Merkle SHA match with scripts/build.js
     const agAddonBin = path.join(extenraRoot, 'packages', 'sdk', 'bin', 'ag-addon.js');
     const localBuild = buildBundle({ checkOnly: true });
     const agRes = JSON.parse(
-      execFileSync(process.execPath, [agAddonBin, 'check', '--manifest', 'addon-manifest.v4.json'], {
+      execFileSync(process.execPath, [agAddonBin, 'check', '--manifest', 'addon-manifest.v4.json', '--policy', '1', '--format', 'json'], {
         cwd: REPO_ROOT,
         encoding: 'utf8',
       })
     );
     assert.equal(agRes.ok, true, `ag-addon check failed: ${JSON.stringify(agRes)}`);
     assert.equal(agRes.schemaVersion, 4);
+    assert.equal(agRes.policyVersion, 1);
     assert.equal(agRes.rendererBundleFileCount, localBuild.fileCount);
     assert.equal(agRes.rendererBundleSha256, localBuild.rendererBundleSha256);
     assert.deepEqual(agRes.errors, []);
 
-    // 3. Real Extenra v6.0.1 createTestHost().mountPluginDir() runs native 31-file src/ CJS bundle via setup(ctx)
+    // 3. Real Extenra v6.1.0 createTestHost().mountPluginDir() runs native src/ CJS bundle via setup(ctx)
     const { createTestHost } = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
     for (const surface of ['desktop', 'remote-web']) {
       const host = createTestHost({
         surface,
-        hostVersion: '6.0.1',
+        hostVersion: '6.1.0',
         themeMode: 'dark',
         initialSettings:
           surface === 'desktop'
@@ -662,7 +665,7 @@ test(
       assert.equal(usRes.ok, true);
       assert.equal(usRes.astViolations, 0);
       assert.equal(usRes.verification.ok, true);
-      assert.equal(usRes.verification.version, '6.0.0');
+      assert.equal(usRes.verification.version, '6.1.0');
       assert.equal(usRes.verification.connectCount, 10);
       assert.equal(
         usRes.verification.hostLibRequire,
@@ -671,13 +674,13 @@ test(
     } finally {
       fs.rmSync(tmpOut, { recursive: true, force: true });
     }
-  }
+  })
 );
 
 // ============================================================================
 // TC-V600-06: Adversarial Audit Remediations & Security Boundary Coverage
 // ============================================================================
-test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle CRLF/limits, and registry parity edge cases', () => {
+test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle CRLF/limits, and registry parity edge cases', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0075', () => {
   const crypto = require('node:crypto');
 
   // 1. Secret redactor adversarial vectors (CRLF/whitespace JSON escapes, multi-quoted cookies, attached flags, mixed-quoted args, cross-line quote reset, partial double-encoded nibbles, WHATWG mixed slashes)
@@ -916,58 +919,79 @@ test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle 
     );
     const protoManifestPath = path.join(tmpDir, 'proto-manifest.json');
     fs.writeFileSync(protoManifestPath, '{"pluginId":"ko-thought-translator","__proto__":{"x":1}}', 'utf8');
-    assert.equal(readRegisteredManifest(protoManifestPath), null);
+    assert.throws(() => readRegisteredManifest(protoManifestPath), /ERR_MANIFEST_CORRUPT/);
 
     // 6. scripts/fs-safety.js OS-neutral system alias symlink validation (/var -> /private/var)
     const symStat = { isSymbolicLink: () => true };
-    const dirStat = { isDirectory: () => true };
-    const fileStat = { isDirectory: () => false };
+    const dirStat = { isSymbolicLink: () => false, isDirectory: () => true };
+    const fileStat = { isSymbolicLink: () => false, isDirectory: () => false };
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', symStat, {
         readlinkSync: () => 'private/var',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
       }),
       true
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/tmp', symStat, {
         readlinkSync: () => '/private/tmp',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
       }),
       true
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', symStat, {
         readlinkSync: () => '/evil/var',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => 'private/../private/var',
+        lstatSync: () => dirStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => '/private/var',
+        lstatSync: (p) => (p === '/private' ? { isSymbolicLink: () => true, isDirectory: () => true } : dirStat),
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => '/private/var',
+        lstatSync: (p) => (p === '/private/var' ? { isSymbolicLink: () => true, isDirectory: () => true } : dirStat),
       }),
       false
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', symStat, {
         readlinkSync: () => 'private/var',
-        statSync: () => fileStat,
+        lstatSync: () => fileStat,
       }),
       false
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/custom', symStat, {
         readlinkSync: () => 'private/custom',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
       }),
       false
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', { isSymbolicLink: () => false }, {
         readlinkSync: () => 'private/var',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
       }),
       false
     );
     assert.equal(
       isAllowedSystemAliasSymlinkSync('/var', symStat, {
         readlinkSync: () => '',
-        statSync: () => dirStat,
+        lstatSync: () => dirStat,
       }),
       false
     );
@@ -976,6 +1000,13 @@ test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle 
         readlinkSync: () => {
           throw new Error('EACCES');
         },
+        lstatSync: () => dirStat,
+      }),
+      false
+    );
+    assert.equal(
+      isAllowedSystemAliasSymlinkSync('/var', symStat, {
+        readlinkSync: () => '/private/var',
         statSync: () => dirStat,
       }),
       false
@@ -983,4 +1014,4 @@ test('TC-V600-06: closes adversarial redactor, endpoint, userscript SRI, bundle 
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-});
+}));

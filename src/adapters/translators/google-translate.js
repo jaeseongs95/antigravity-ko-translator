@@ -1,58 +1,51 @@
 'use strict';
 
 const { BUILTIN_PROVIDER_ID } = require('../../core/enums');
+const { validateTranslationEndpointUrl } = require('./endpoint-validator');
 
 const DEFAULT_GTX_ENDPOINT = 'https://translate.googleapis.com/translate_a/single';
 
-function tryComposeNativeAbortSignal(localSignal, externalSignal) {
-  if (
-    typeof AbortSignal !== 'function' ||
-    typeof AbortSignal.any !== 'function' ||
-    !(externalSignal instanceof AbortSignal)
-  ) {
-    return null;
-  }
-  try {
-    return AbortSignal.any([localSignal, externalSignal]);
-  } catch (_err) {
-    return null;
-  }
-}
-
 /**
- * Creates a timeout-bounded `AbortSignal` optionally composed with an external `AbortSignal`
- * via native `AbortSignal.any()` (falling back to listener forwarding for duck-typed signals).
+ * Creates a timeout-bounded `AbortSignal` optionally linked to an external `AbortSignal`
+ * with deterministic listener cleanup for both native and duck-typed signals.
  *
  * @param {AbortSignal | { aborted?: boolean, addEventListener?: Function, removeEventListener?: Function } | null | undefined} externalSignal
  * @param {number} timeoutMs
  * @param {typeof setTimeout} [setTimer=setTimeout]
  * @param {typeof clearTimeout} [clearTimer=clearTimeout]
- * @returns {{ signal: AbortSignal, cleanup: () => void }}
+ * @returns {{ signal: AbortSignal, isTimedOut: () => boolean, cleanup: () => void }}
  */
 function createLinkedAbort(externalSignal, timeoutMs, setTimer = setTimeout, clearTimer = clearTimeout) {
   const ctrl = new AbortController();
-  const timer = setTimer(() => ctrl.abort(), timeoutMs);
-  let signal = ctrl.signal;
-  let onAbort = null;
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      ctrl.abort();
-    } else {
-      const composed = tryComposeNativeAbortSignal(ctrl.signal, externalSignal);
-      if (composed) {
-        signal = composed;
-      } else if (typeof externalSignal.addEventListener === 'function') {
-        onAbort = () => ctrl.abort();
-        externalSignal.addEventListener('abort', onAbort, { once: true });
-      }
-    }
+  const signal = ctrl.signal;
+  let timedOut = false;
+  if (externalSignal && externalSignal.aborted) {
+    ctrl.abort();
+    return {
+      signal,
+      isTimedOut: () => false,
+      cleanup() {},
+    };
+  }
+  const timer = setTimer(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, timeoutMs);
+  let listenerAttached = false;
+  function handleExternalAbort() {
+    ctrl.abort();
+  }
+  if (externalSignal && typeof externalSignal.addEventListener === 'function') {
+    externalSignal.addEventListener('abort', handleExternalAbort, { once: true });
+    listenerAttached = true;
   }
   return {
     signal,
+    isTimedOut: () => timedOut,
     cleanup() {
       clearTimer(timer);
-      if (onAbort && externalSignal && typeof externalSignal.removeEventListener === 'function') {
-        externalSignal.removeEventListener('abort', onAbort);
+      if (listenerAttached && externalSignal && typeof externalSignal.removeEventListener === 'function') {
+        externalSignal.removeEventListener('abort', handleExternalAbort);
       }
     },
   };
@@ -65,7 +58,7 @@ function createLinkedAbort(externalSignal, timeoutMs, setTimer = setTimeout, cle
  * @returns {import('../../core/provider-registry').TranslationProvider}
  */
 function createGoogleTranslateAdapter({
-  fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
+  fetchFn = typeof fetch === 'function' ? (url, init) => fetch(url, init) : null,
   endpointUrl = DEFAULT_GTX_ENDPOINT,
   timeoutMs = 10000,
   maxConcurrency = 4,
@@ -75,6 +68,10 @@ function createGoogleTranslateAdapter({
   if (typeof fetchFn !== 'function') {
     throw new TypeError('fetchFn is required for GoogleTranslateAdapter');
   }
+  const validatedEndpointUrl =
+    endpointUrl === DEFAULT_GTX_ENDPOINT
+      ? DEFAULT_GTX_ENDPOINT
+      : validateTranslationEndpointUrl(endpointUrl, { allowRemoteHttps: true }).href;
 
   return {
     id: BUILTIN_PROVIDER_ID.GOOGLE_TRANSLATE,
@@ -90,8 +87,8 @@ function createGoogleTranslateAdapter({
 
       const linked = createLinkedAbort(signal, timeoutMs, setTimer, clearTimer);
       try {
-        const sep = endpointUrl.includes('?') ? '&' : '?';
-        const url = `${endpointUrl}${sep}client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(
+        const sep = validatedEndpointUrl.includes('?') ? '&' : '?';
+        const url = `${validatedEndpointUrl}${sep}client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(
           targetLang
         )}&dt=t&q=${encodeURIComponent(String(text || ''))}`;
         const res = await fetchFn(url, {
@@ -101,7 +98,11 @@ function createGoogleTranslateAdapter({
           signal: linked.signal,
         });
         if (!res || !res.ok) {
-          throw new Error(`HTTP ${res ? res.status : 'ERR'}`);
+          const httpErr = new Error(`HTTP ${res ? res.status : 'ERR'}`);
+          if (res && Number.isInteger(Number(res.status))) {
+            httpErr.httpStatus = Number(res.status);
+          }
+          throw httpErr;
         }
         const data = await res.json();
         if (!Array.isArray(data) || !Array.isArray(data[0])) {

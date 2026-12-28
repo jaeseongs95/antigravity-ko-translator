@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('UNIT');
 const assert = require('node:assert/strict');
 const { createProviderRegistry } = require('../../src/core/provider-registry');
 const { createTranslationService } = require('../../src/core/translation-service');
@@ -32,7 +34,7 @@ function createMemStorage(seed = {}) {
   };
 }
 
-test('TranslationService (D-0026, D-0032, D-0033): lowercase normalization, remote effective resolution without clobbering desired/pending custom provider, and epoch invalidation', async () => {
+test('TranslationService: lowercase normalization, remote effective resolution without clobbering desired/pending custom provider, and epoch invalidation', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0061', async () => {
   const registry = createProviderRegistry();
   let googleCalls = 0;
   let localCalls = 0;
@@ -121,7 +123,7 @@ test('TranslationService (D-0026, D-0032, D-0033): lowercase normalization, remo
   const localTranslated = await pendingSvc.translateText('Shared thought line for cache scope check.');
   assert.equal(localTranslated, '[로컬] Shared thought line for cache scope check.');
 
-  // 3) Epoch bump (D-0033) discards in-flight translation from older epoch so stale result never pollutes cache
+  // 3) Epoch bump discards in-flight translation from older epoch so stale result never pollutes cache
   let releaseSlow;
   registry.registerProvider({
     id: 'slow-prov',
@@ -175,9 +177,9 @@ test('TranslationService (D-0026, D-0032, D-0033): lowercase normalization, remo
   isoSvc.dispose();
 
   pendingSvc.dispose();
-});
+}));
 
-test('Isolated StoragePort & LocalLlmAdapter: zero host nativeStorage access and loopback Ollama translation', async () => {
+test('Isolated StoragePort & LocalLlmAdapter: zero host nativeStorage access and loopback Ollama translation', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0062', async () => {
   let nativeStorageTouched = false;
   const fakeWin = {
     localStorage: createMemStorage(),
@@ -234,9 +236,9 @@ test('Isolated StoragePort & LocalLlmAdapter: zero host nativeStorage access and
   assert.equal(ko, '워크벤치 상태를 점검합니다.');
   assert.equal(fetchCalls.length, 1);
   assert.equal(fetchCalls[0].url, 'http://127.0.0.1:11434/api/chat');
-});
+}));
 
-test('CustomProviderAdapter (Rev6-F5 #2): Array bodyTemplate, single-pass {{text|sourceLang|targetLang}} ($& safe), and forbidden headers', async () => {
+test('CustomProviderAdapter: Array bodyTemplate, single-pass {{text|sourceLang|targetLang}} ($& safe), and forbidden headers', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0063', async () => {
   // Forbidden & secret headers rejected case-insensitively
   for (const badHeader of [
     'Cookie',
@@ -307,9 +309,9 @@ test('CustomProviderAdapter (Rev6-F5 #2): Array bodyTemplate, single-pass {{text
       To: 'ko',
     },
   ]);
-});
+}));
 
-test('TranslationService (v3.2.9): shared inflight dedup with AbortSignal, ref-counted upstream abort, LRU cache promotion, and O(1) queue compaction', async () => {
+test('TranslationService (v3.2.9): shared inflight dedup with AbortSignal, ref-counted upstream abort, LRU cache promotion, and O(1) queue compaction', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-UNIT-0064', async () => {
   const registry = createProviderRegistry();
   let translateCalls = 0;
   let lastUpstreamSignal = null;
@@ -422,4 +424,4 @@ test('TranslationService (v3.2.9): shared inflight dedup with AbortSignal, ref-c
   } finally {
     svc.dispose();
   }
-});
+}));

@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -24,6 +26,7 @@ const {
 } = require('../../host/config-store');
 const { runCli } = require('../../host/cli');
 
+const { createPortableDirLinkSync } = require('../helpers/fs-links');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 const NINE_FORBIDDEN_SECRET_KEYS = [
@@ -92,7 +95,7 @@ function createMockV3StorageHost() {
   };
 }
 
-test('endpoint-validator, cloud-api, and build-userscript reject control chars, backslashes, non-canonical slashes, and raw @ userinfo', () => {
+test('endpoint-validator, cloud-api, and build-userscript reject control chars, backslashes, non-canonical slashes, and raw @ userinfo', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0032', () => {
   const bypassVectors = [
     'https:///@api.openai.com/v1',
     'https:/@api.openai.com/v1',
@@ -136,9 +139,9 @@ test('endpoint-validator, cloud-api, and build-userscript reject control chars, 
     assertSafeUpdateBaseUrl('https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download/'),
     'https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download'
   );
-});
+}));
 
-test('host-capability-adapter openExternal rejects non-canonical slash, control-char, backslash, and empty userinfo URLs', async () => {
+test('host-capability-adapter openExternal rejects non-canonical slash, control-char, backslash, and empty userinfo URLs', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0033', async () => {
   const mock = createMockV3StorageHost();
   const adapted = createHostCapabilityAdapter(mock.v3Ctx);
   const blockedUrls = [
@@ -160,9 +163,9 @@ test('host-capability-adapter openExternal rejects non-canonical slash, control-
     const okRes = await adapted.externalNav.openExternal('https://github.com/jaeseongs95/antigravity-ko-translator');
     assert.equal(okRes.ok, true);
     assert.equal(mock.openExternalCalls.length, 1);
-});
+}));
 
-test('V3 settings bridge and validateCustomProviderSpec reject 9 secret keys, control chars, and whitelist 5 llmConfig fields', async () => {
+test('V3 settings bridge and validateCustomProviderSpec reject 9 secret keys, control chars, and whitelist 5 llmConfig fields', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0034', async () => {
   const mock = createMockV3StorageHost();
   const adapted = createHostCapabilityAdapter(mock.v3Ctx);
     // 1. All 9 forbidden secret keys rejected across top-level, llmConfig, cloudApiConfig, customProviders[], and nested bodyTemplate
@@ -297,9 +300,9 @@ test('V3 settings bridge and validateCustomProviderSpec reject 9 secret keys, co
       'timeoutMs',
     ]);
     assert.equal(persisted.llmConfig.unexpectedExtraField, undefined);
-});
+}));
 
-test('translation-service bumpEpoch aborts active single/batch inflight AbortControllers and suppresses stale-epoch errors', async () => {
+test('translation-service bumpEpoch aborts active single/batch inflight AbortControllers and suppresses stale-epoch errors', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0035', async () => {
   const reportedErrors = [];
   let singleSignal = null;
   let rejectSingleDelayed = null;
@@ -392,9 +395,9 @@ test('translation-service bumpEpoch aborts active single/batch inflight AbortCon
   } finally {
     svc.dispose();
   }
-});
+}));
 
-test('secret-redactor masks escaped JSON quoted headers and all 8 secret header names in linear time', () => {
+test('secret-redactor masks escaped JSON quoted headers and all 8 secret header names in linear time', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0036', () => {
   const samples = [
     '{\\"x-api-key\\": \\"secret-escaped-123456\\", \\"ok\\": true}',
     '{\\"x-api-key\\": \\"secret-truncated-123456',
@@ -427,9 +430,9 @@ test('secret-redactor masks escaped JSON quoted headers and all 8 secret header 
   assert.ok(elapsedMs < 250, `REDACT_SECRET_RE took too long (${elapsedMs}ms)`);
   assert.ok(out.includes('[REDACTED]'));
   assert.ok(REDACT_SECRET_RE instanceof RegExp);
-});
+}));
 
-test('host/config-store and host/cli eliminate existsSync and reject NTFS junction / dangling symlink paths fail-closed', async () => {
+test('host/config-store and host/cli eliminate existsSync and reject NTFS junction / dangling symlink paths fail-closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0037', async () => {
   // 1. Static source invariant: zero fs.existsSync in host/config-store.js and host/cli.js
   const configStoreSrc = fs.readFileSync(path.join(REPO_ROOT, 'host', 'config-store.js'), 'utf8');
   const cliSrc = fs.readFileSync(path.join(REPO_ROOT, 'host', 'cli.js'), 'utf8');
@@ -446,13 +449,13 @@ test('host/config-store and host/cli eliminate existsSync and reject NTFS juncti
   fs.writeFileSync(outsideSettings, JSON.stringify({ schemaVersion: 1, enabled: false, provider: 'local-llm' }), 'utf8');
   fs.writeFileSync(outsideConfig, JSON.stringify({ plugins: { 'ko-thought-translator': { enabled: true } } }), 'utf8');
 
-  // Create live NTFS junction on Windows (works unprivileged without EPERM) or dir symlink on POSIX
-  fs.symlinkSync(outsideDir, junctionDir, process.platform === 'win32' ? 'junction' : 'dir');
+  // Create live directory link (symlink or NTFS junction via OS-neutral capability detection)
+  createPortableDirLinkSync(outsideDir, junctionDir);
 
-  // Create dangling NTFS junction / symlink at SETTINGS_PATH (existsSync === false, lstatSync.isSymbolicLink() === true)
+  // Create dangling directory link at SETTINGS_PATH (existsSync === false, lstatSync.isSymbolicLink() === true)
   const missingTarget = path.join(tmpBase, 'dangling-target');
   fs.mkdirSync(missingTarget, { recursive: true });
-  fs.symlinkSync(missingTarget, danglingLink, process.platform === 'win32' ? 'junction' : 'dir');
+  createPortableDirLinkSync(missingTarget, danglingLink);
   fs.rmdirSync(missingTarget);
   assert.equal(fs.existsSync(danglingLink), false, 'fixture must be dangling so existsSync returns false');
   assert.equal(fs.lstatSync(danglingLink).isSymbolicLink(), true, 'fixture must be detected via lstatSync');
@@ -555,15 +558,11 @@ test('host/config-store and host/cli eliminate existsSync and reject NTFS juncti
       /ERR_SETTINGS_UNSAFE_PATH/
     );
   } finally {
-    try {
-      fs.unlinkSync(danglingLink);
-    } catch (_err) {}
-    try {
-      fs.unlinkSync(junctionDir);
-    } catch (_err) {}
+    fs.rmSync(danglingLink, { force: true });
+    fs.rmSync(junctionDir, { force: true });
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
-});
+}));
 
 function extractSourceSlice(src, startMarker, endMarker) {
   const start = src.indexOf(startMarker);
@@ -607,7 +606,10 @@ function collectAllSettingsValidationErrorCodesFromSource() {
   const bridgeStart = adapterSrc.indexOf('function createV3StorageSettingsBridge');
   const bridgeEnd = adapterSrc.indexOf('\nfunction ', bridgeStart + 10);
   const adapterBridgeSlice = adapterSrc.slice(bridgeStart, bridgeEnd);
-  for (const c of collectErrorCodesFromSourceText(`${adapterValSlice}\n${adapterBridgeSlice}`)) {
+  const strictSaveStart = adapterSrc.indexOf('function wrapStrictHostSave');
+  const strictSaveEnd = adapterSrc.indexOf('const nativeSettingsBridge =', strictSaveStart);
+  const adapterStrictSaveSlice = strictSaveStart >= 0 && strictSaveEnd > strictSaveStart ? adapterSrc.slice(strictSaveStart, strictSaveEnd) : '';
+  for (const c of collectErrorCodesFromSourceText(`${adapterValSlice}\n${adapterBridgeSlice}\n${adapterStrictSaveSlice}`)) {
     if (c === 'ERR_STORAGE_CONFLICT') continue;
     codes.add(c);
   }
@@ -615,7 +617,7 @@ function collectAllSettingsValidationErrorCodesFromSource() {
   const cloudValSlice = extractSourceSlice(cloudSrc, 'function validateCloudApiConfig', 'function buildCloudApiUrl');
   for (const c of collectErrorCodesFromSourceText(cloudValSlice)) codes.add(c);
 
-  const customValSlice = extractSourceSlice(customSrc, 'function sanitizeBodyTemplate', 'function createCustomProviderAdapter');
+  const customValSlice = extractSourceSlice(customSrc, 'function validateCustomProviderSpec', 'module.exports');
   for (const c of collectErrorCodesFromSourceText(customValSlice)) codes.add(c);
 
   return codes;
@@ -633,7 +635,7 @@ function parseErrorCodeTableFromConfigDoc(cfgDoc) {
   return docCodes;
 }
 
-test('docs/reference/configuration.md documents all validation error codes and bodyTemplate secret prohibition 1:1 (bidirectional)', () => {
+test('docs/reference/configuration.md documents all validation error codes and bodyTemplate secret prohibition 1:1 (bidirectional)', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0038', () => {
   const cfgDoc = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'reference', 'configuration.md'), 'utf8');
   const sourceCodes = collectAllSettingsValidationErrorCodesFromSource();
   const docCodes = parseErrorCodeTableFromConfigDoc(cfgDoc);
@@ -645,4 +647,4 @@ test('docs/reference/configuration.md documents all validation error codes and b
   assert.deepEqual(extraInDoc, [], `Error codes documented in docs/reference/configuration.md but not emitted by source: ${extraInDoc.join(', ')}`);
   assert.ok(sourceCodes.size >= 40, `Expected full auto-extracted error code set, got ${sourceCodes.size}`);
   assert.match(cfgDoc, /bodyTemplate.*평문 비밀 필드/, 'docs/reference/configuration.md must document bodyTemplate secret prohibition');
-});
+}));

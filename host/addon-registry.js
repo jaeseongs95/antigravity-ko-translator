@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Pure `AddonManifest.v4` Registry & Diagnostics Adapter (Zero `app.asar` Access — Extenra v6.0.0+).
+ * Pure `AddonManifest.v4` Registry & Diagnostics Adapter (Zero `app.asar` Access — Extenra v6.1.0+).
  *
  * Manages ONLY this plugin's declarative manifest in `<appDir>/addons.d/<pluginId>.json`
  * and reports read-only shared host loader presence (`addon-host-loader.js`).
@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { resolveHostPaths } = require('./paths');
-const { DANGEROUS_PROTO_KEYS, TRUST_LEVEL } = require('../src/core/enums');
+const { DANGEROUS_PROTO_KEYS, TRUST_LEVEL, createFrozenMembershipSet } = require('../src/core/enums');
 const { hasDangerousProtoKey } = require('../src/core/secret-redactor');
 const {
   MANIFEST_SCHEMA_VERSION,
@@ -30,7 +30,10 @@ const {
   writeFileAtomicSync,
 } = require('./config-store');
 const {
+  hasControlChar,
+  isEscapingRelativePath,
   lstatNoFollow,
+  realpathNative,
   assertSafeLocalPath,
   assertNoSymlinkAncestors,
 } = require('../scripts/fs-safety');
@@ -42,13 +45,14 @@ const SETTINGS_FILE_RE = /^[a-z0-9][a-z0-9._-]{1,63}\.json$/;
 const GITHUB_SLUG_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const UPDATE_ASSET_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const HEX_SHA256_RE = /^[a-f0-9]{64}$/;
-const WINDOWS_DOS_DEVICE_RE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9]|lpt[0-9])(?:\.|$)/i;
-const WINDOWS_RESERVED_ENTRY_BASE_RE = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9]|LPT[0-9])$/i;
+const WINDOWS_DOS_DEVICE_RE =
+  /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:\.|$)/i;
+const WINDOWS_RESERVED_ENTRY_BASE_RE =
+  /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9\u00b9\u00b2\u00b3]|LPT[0-9\u00b9\u00b2\u00b3])$/i;
 const BUNDLE_ENTRY_EXT_RE = /\.(?:js|cjs)$/i;
 const BUNDLE_TEST_FILE_RE = /\.(?:test|spec)\.(?:js|cjs)$/i;
 const FORBIDDEN_IDS = DANGEROUS_PROTO_KEYS;
-const RESERVED_SETTINGS_FILES = Object.freeze(
-  new Set([
+const RESERVED_SETTINGS_FILES = createFrozenMembershipSet([
     'trust-policy.json',
     'trusted-sources.json',
     'plugin-sources.json',
@@ -63,8 +67,7 @@ const RESERVED_SETTINGS_FILES = Object.freeze(
     'index.json',
     'build-manifest.json',
     'package.json',
-  ])
-);
+]);
 
 /**
  * @typedef {object} ManifestValidationResult
@@ -125,12 +128,12 @@ function compareSemver(a, b) {
 
 function isPathStrictlyInside(parentDir, candidatePath) {
   const rel = path.relative(parentDir, candidatePath);
-  return Boolean(rel && !rel.startsWith('..') && !path.isAbsolute(rel));
+  return Boolean(rel && !isEscapingRelativePath(rel, path.sep) && !path.isAbsolute(rel));
 }
 
 function isDirectChildOfDir(dirPath, candidatePath) {
   const rel = path.relative(path.resolve(dirPath), path.resolve(candidatePath));
-  return Boolean(rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep));
+  return Boolean(rel && !isEscapingRelativePath(rel, path.sep) && !path.isAbsolute(rel) && !rel.includes(path.sep));
 }
 
 function trimRightDotsAndSpaces(raw) {
@@ -140,9 +143,9 @@ function trimRightDotsAndSpaces(raw) {
 }
 
 function hasDisallowedEntrySegmentOrColon(relPath) {
-  if (relPath.includes(':') || relPath.includes('\\')) return true;
+  if (relPath.includes(':') || relPath.includes('\\') || hasControlChar(relPath)) return true;
   for (const rawSeg of relPath.split('/')) {
-    if (!rawSeg || rawSeg !== rawSeg.normalize('NFC') || /[. ]$/.test(rawSeg)) return true;
+    if (!rawSeg || rawSeg !== rawSeg.normalize('NFC') || rawSeg.startsWith(' ') || /[. ]$/.test(rawSeg)) return true;
     const dotPos = rawSeg.indexOf('.');
     const base = trimRightDotsAndSpaces(dotPos === -1 ? rawSeg : rawSeg.slice(0, dotPos));
     if (WINDOWS_RESERVED_ENTRY_BASE_RE.test(base)) return true;
@@ -154,7 +157,10 @@ function validateRelPathSyntax(relPath) {
   if (typeof relPath !== 'string' || !relPath.trim()) {
     return { ok: false, reason: 'ERR_EMPTY_ENTRY_SCRIPT' };
   }
-  const trimmed = relPath.trim();
+  if (relPath !== relPath.trim() || hasControlChar(relPath)) {
+    return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR' };
+  }
+  const trimmed = relPath;
   const unsafePrefix =
     path.isAbsolute(relPath) ||
     relPath.startsWith('/') ||
@@ -168,7 +174,11 @@ function validateRelPathSyntax(relPath) {
     return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR' };
   }
   const normalized = path.normalize(relPath);
-  if (normalized === '.' || normalized === '..' || normalized.startsWith('..') || normalized.includes(`..${path.sep}`)) {
+  if (
+    normalized === '.' ||
+    isEscapingRelativePath(normalized, path.sep) ||
+    normalized.includes(`..${path.sep}`)
+  ) {
     return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR' };
   }
   return { ok: true, normalized };
@@ -231,7 +241,7 @@ function checkPluginDirNoSymlinkEscape(resolvedRoot, resolvedPluginDir) {
     if (!resolvedRoot) return null;
     const rootStat = lstatNoFollow(resolvedRoot);
     if (rootStat && rootStat.isSymbolicLink()) return { ok: false, reason: 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE' };
-    if (rootStat && !isPathStrictlyInside(fs.realpathSync(resolvedRoot), fs.realpathSync(resolvedPluginDir))) {
+    if (rootStat && !isPathStrictlyInside(realpathNative(resolvedRoot), realpathNative(resolvedPluginDir))) {
       return { ok: false, reason: 'ERR_PLUGIN_DIR_SYMLINK_ESCAPE' };
     }
     return null;
@@ -241,9 +251,12 @@ function checkPluginDirNoSymlinkEscape(resolvedRoot, resolvedPluginDir) {
 }
 
 function mapBundleSnapshotError(err) {
-  const raw = err && typeof err.message === 'string' ? err.message : '';
-  const colon = raw.indexOf(':');
-  const code = colon > 0 ? raw.slice(0, colon) : raw;
+  let code = err && typeof err.code === 'string' && err.code.startsWith('ERR_') ? err.code : '';
+  if (!code) {
+    const raw = err && typeof err.message === 'string' ? err.message : '';
+    const colon = raw.indexOf(':');
+    code = colon > 0 ? raw.slice(0, colon) : raw;
+  }
   if (code === 'ERR_BUNDLE_SYMLINK_ESCAPE') return 'ERR_ENTRY_ESCAPES_PLUGIN_DIR';
   if (code === 'ERR_BUNDLE_ROOT_NOT_FOUND' || code === 'ERR_BUNDLE_MODULE_NOT_FOUND') {
     return 'ERR_ENTRY_SCRIPT_NOT_FOUND';
@@ -281,15 +294,24 @@ function resolveConfinedBundleSpec(bundleSpec, pluginDir, pluginsRootDir, { chec
   }
   return {
     ok: true,
-    rendererBundleRoot: fs.realpathSync(pathRes.resolvedBundleRoot),
-    rendererBundleEntry: fs.realpathSync(pathRes.resolvedBundleEntry),
+    rendererBundleRoot: realpathNative(pathRes.resolvedBundleRoot),
+    rendererBundleEntry: realpathNative(pathRes.resolvedBundleEntry),
     rendererBundleSha256: snap.bundleSha256,
   };
 }
 
 function isSafeUpdateAssetName(raw) {
   if (typeof raw !== 'string') return false;
-  if (!UPDATE_ASSET_NAME_RE.test(raw) || raw === '.' || raw === '..' || raw.includes('..') || /[. ]$/.test(raw)) {
+  if (
+    raw !== raw.trim() ||
+    hasControlChar(raw) ||
+    raw.startsWith(' ') ||
+    !UPDATE_ASSET_NAME_RE.test(raw) ||
+    raw === '.' ||
+    raw === '..' ||
+    raw.includes('..') ||
+    /[. ]$/.test(raw)
+  ) {
     return false;
   }
   return !WINDOWS_DOS_DEVICE_RE.test(raw.toLowerCase());
@@ -595,31 +617,53 @@ function validateAddonManifestContract(
   };
 }
 
-function readJsonFileSafe(filePath) {
+function readJsonFileStrictOrNull(filePath) {
   if (!filePath) return null;
   const { resolved, stat } = inspectSafeSettingsPath(filePath, 'manifest');
-  if (!stat || !stat.isFile()) return null;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || hasDangerousProtoKey(parsed)) {
-      return null;
-    }
-    return parsed;
-  } catch (_err) {
-    return null;
+  if (!stat) return null;
+  if (!stat.isFile()) {
+    const nonFileErr = new Error(`ERR_MANIFEST_CORRUPT:${resolved}`);
+    nonFileErr.code = 'ERR_MANIFEST_CORRUPT';
+    throw nonFileErr;
   }
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+  } catch (err) {
+    const parseErr = new Error(`ERR_MANIFEST_CORRUPT:${resolved}`, { cause: err });
+    parseErr.code = 'ERR_MANIFEST_CORRUPT';
+    throw parseErr;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || hasDangerousProtoKey(parsed)) {
+    const shapeErr = new Error(`ERR_MANIFEST_CORRUPT:${resolved}`);
+    shapeErr.code = 'ERR_MANIFEST_CORRUPT';
+    throw shapeErr;
+  }
+  return parsed;
 }
 
 function loadSourceAddonManifest(sourceManifestPath) {
-  const parsed = readJsonFileSafe(sourceManifestPath);
+  let parsed;
+  try {
+    parsed = readJsonFileStrictOrNull(sourceManifestPath);
+  } catch (err) {
+    if (err && typeof err.message === 'string' && /^ERR_(?:SETTINGS|RELEASE)_/.test(err.message)) {
+      throw err;
+    }
+    const wrapped = new Error(`SOURCE_MANIFEST_UNREADABLE:${sourceManifestPath}`, { cause: err });
+    wrapped.code = err && err.code ? err.code : 'ERR_MANIFEST_CORRUPT';
+    throw wrapped;
+  }
   if (!parsed) {
-    throw new Error(`SOURCE_MANIFEST_UNREADABLE:${sourceManifestPath}`);
+    const missingErr = new Error(`SOURCE_MANIFEST_UNREADABLE:${sourceManifestPath}`);
+    missingErr.code = 'MANIFEST_NOT_FOUND';
+    throw missingErr;
   }
   return parsed;
 }
 
 function readRegisteredManifest(manifestPath) {
-  return readJsonFileSafe(manifestPath);
+  return readJsonFileStrictOrNull(manifestPath);
 }
 
 function isAddonHostLoaderPresent(loaderScriptPath) {
@@ -649,7 +693,9 @@ function readInstalledAddonHostVersion(loaderScriptPath) {
       if (parsed && typeof parsed.hostVersion === 'string' && parseSemver(parsed.hostVersion)) {
         return parsed.hostVersion.trim();
       }
-    } catch (_parseErr) {}
+    } catch (_parseErr) {
+      // HOST_CFG object literal may contain non-JSON syntax; fall through to hostVersion regex match.
+    }
   }
   const verMatch = src.match(/"hostVersion"\s*:\s*"([^"]+)"/);
   if (verMatch && verMatch[1] && parseSemver(verMatch[1])) {

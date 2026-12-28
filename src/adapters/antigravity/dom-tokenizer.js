@@ -8,45 +8,44 @@ const {
 const INLINE_PROTECTED_DOM_SELECTOR = 'code, pre, kbd, a, span.font-mono';
 const WHOLE_CODE_BLOCK_SELECTOR =
   'pre, code, .code-block, .shiki, .cm-editor, .monaco-editor, .xterm, [class*="language-"], [data-code-block], [data-diff-line]';
-const CODE_PLACEHOLDER_RESTORE_REGEX = /(?:⟦|\[|【)\s*C(\d+)\s*(?:⟧|\]|】)/gi;
 const LEADING_PARTICLE_AFTER_CODE_REGEX =
   /^(\(으\)로|\(을\)를|\(이\)가|\(은\)는|\(과\)와|으로|로|와|과|를|을|가|이|는|은)(?=$|[\s.,;:!?)])/;
 
-function isWholeProtectedCodeBlock(el) {
-  if (!el || el.nodeType !== 1) return false;
-  const tag = String(el.tagName || '').toUpperCase();
-  if (tag === 'PRE' || tag === 'CODE' || tag === 'STYLE' || tag === 'SCRIPT') return true;
-  if (typeof el.matches === 'function') {
-    try {
-      if (el.matches(WHOLE_CODE_BLOCK_SELECTOR)) return true;
-    } catch (_err) {}
-  }
-  if (typeof el.querySelector === 'function') {
+function isWholeProtectedCodeBlock(rootEl) {
+  let cur = rootEl;
+  for (let depth = 0; depth < 16 && cur && cur.nodeType === 1; depth += 1) {
+    const tag = String(cur.tagName || '').toUpperCase();
+    if (tag === 'PRE' || tag === 'CODE' || tag === 'STYLE' || tag === 'SCRIPT') return true;
+    if (typeof cur.matches === 'function') {
+      try {
+        if (cur.matches(WHOLE_CODE_BLOCK_SELECTOR)) return true;
+      } catch {
+        // Malformed/unsupported CSS selector engine must fail safe to non-matching.
+      }
+    }
+    if (typeof cur.querySelector !== 'function') return false;
     try {
       // Wrapper div whose sole substantive element is a <pre> or code-viewer container
-      const elChildren = el.children || [];
+      const elChildren = cur.children || [];
       let soleChild = null;
-      let substantiveCount = 0;
-      for (let i = 0; i < elChildren.length; i++) {
+      for (let i = 0; i < elChildren.length; i += 1) {
         const ch = elChildren[i];
         if (!ch || ch.tagName === 'STYLE' || ch.tagName === 'SCRIPT') continue;
-        substantiveCount += 1;
-        if (substantiveCount > 1) break;
+        if (soleChild !== null) return false;
         soleChild = ch;
       }
-      if (substantiveCount === 1 && soleChild !== el && isWholeProtectedCodeBlock(soleChild)) {
-        const nodes = el.childNodes || [];
-        let hasDirectText = false;
-        for (let i = 0; i < nodes.length; i++) {
-          const n = nodes[i];
-          if (n && n.nodeType === 3 && n.nodeValue && n.nodeValue.trim()) {
-            hasDirectText = true;
-            break;
-          }
+      if (!soleChild || soleChild === cur) return false;
+      const nodes = cur.childNodes || [];
+      for (let i = 0; i < nodes.length; i += 1) {
+        const n = nodes[i];
+        if (n && n.nodeType === 3 && n.nodeValue && n.nodeValue.trim()) {
+          return false;
         }
-        if (!hasDirectText) return true;
       }
-    } catch (_err) {}
+      cur = soleChild;
+    } catch {
+      return false;
+    }
   }
   return false;
 }
@@ -55,56 +54,75 @@ function isWholeProtectedCodeBlock(el) {
  * Tokenizes a DOM block element into placeholder text (`⟦C#⟧`) and cloned protected inline DOM nodes.
  *
  * @param {Element} blockEl
- * @param {Document | null} [targetDoc=null]
+ * @param {Document | null} [_targetDoc=null]
  * @returns {{ tokenizedText: string, savedNodes: Node[], skipTranslation: boolean }}
  */
-function tokenizeBlockElement(blockEl, targetDoc = null) {
+function tokenizeBlockElement(blockEl, _targetDoc = null) {
   if (!blockEl || typeof blockEl.cloneNode !== 'function') {
     return { tokenizedText: '', savedNodes: [], skipTranslation: false };
   }
   if (isWholeProtectedCodeBlock(blockEl)) {
     return { tokenizedText: '', savedNodes: [], skipTranslation: true };
   }
-  // Fast path: skip deep DOM cloning when no inline protected elements exist inside blockEl.
-  if (typeof blockEl.querySelector === 'function' && !blockEl.querySelector(INLINE_PROTECTED_DOM_SELECTOR)) {
+  const savedNodes = [];
+  const parts = [];
+  const stack = [];
+  const rootChildren = blockEl.childNodes || [];
+  if (rootChildren.length === 0) {
     return {
       tokenizedText: String(blockEl.textContent || '').trim(),
       savedNodes: [],
       skipTranslation: false,
     };
   }
-  const doc = targetDoc || blockEl.ownerDocument;
-  const clone = blockEl.cloneNode(true);
-  const allMatches =
-    typeof clone.querySelectorAll === 'function'
-      ? Array.from(clone.querySelectorAll(INLINE_PROTECTED_DOM_SELECTOR))
-      : [];
-
-  // Select ONLY outermost protected elements strictly inside `clone` (`anc !== clone`) so nested
-  // `<a href="..."><code>...</code></a>` or `<pre><code>...</code></pre>` subtrees
-  // are preserved as a single atomic `⟦Ck⟧` node without detaching inner children.
-  const outermostNodes = allMatches.filter((el) => {
-    const anc =
-      el.parentElement && typeof el.parentElement.closest === 'function'
-        ? el.parentElement.closest(INLINE_PROTECTED_DOM_SELECTOR)
-        : null;
-    return !anc || anc === clone || !clone.contains(anc);
-  });
-
-  const savedNodes = [];
-  for (let i = 0; i < outermostNodes.length; i++) {
-    const node = outermostNodes[i];
-    if (!node.parentNode) continue;
-    savedNodes.push(node.cloneNode(true));
-    const placeholderText = `⟦C${savedNodes.length - 1}⟧`;
-    const textNode = doc && typeof doc.createTextNode === 'function'
-      ? doc.createTextNode(placeholderText)
-      : { nodeType: 3, nodeValue: placeholderText };
-    node.parentNode.replaceChild(textNode, node);
+  for (let i = rootChildren.length - 1; i >= 0; i -= 1) {
+    stack.push(rootChildren[i]);
   }
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (!cur) continue;
+    if (cur.nodeType === 3) {
+      parts.push('' + String(cur.nodeValue || ''));
+      continue;
+    }
+    if (cur.nodeType === 1) {
+      let isProtected = false;
+      if (typeof cur.matches === 'function') {
+        try {
+          isProtected = Boolean(cur.matches(INLINE_PROTECTED_DOM_SELECTOR));
+        } catch {
+          isProtected = false;
+        }
+      }
+      if (isProtected) {
+        savedNodes.push(cur.cloneNode(true));
+        parts.push(null);
+        continue;
+      }
+      const ch = cur.childNodes || [];
+      for (let i = ch.length - 1; i >= 0; i -= 1) {
+        stack.push(ch[i]);
+      }
+    }
+  }
+  const tokenQueue = [];
+  for (let i = savedNodes.length - 1; i >= 0; i -= 1) {
+    tokenQueue.push(`⟦C${i}⟧`);
+  }
+  let outText = '';
+  for (let i = 0; i < parts.length; i += 1) {
+    const seg = parts[i];
+    outText += seg === null ? tokenQueue.pop() || '' : seg;
+  }
+  return { tokenizedText: outText.trim(), savedNodes, skipTranslation: false };
+}
 
-  const tokenizedText = String(clone.textContent || '').trim();
-  return { tokenizedText, savedNodes, skipTranslation: false };
+function adjustTrailingParticle(segText, prevRestoredNodeText) {
+  if (!prevRestoredNodeText) return segText;
+  const jong = resolveLastHangulJongseong(prevRestoredNodeText);
+  return segText.replace(LEADING_PARTICLE_AFTER_CODE_REGEX, (m) =>
+    selectKoreanParticleByJongseong(jong, m)
+  );
 }
 
 /**
@@ -113,46 +131,35 @@ function tokenizeBlockElement(blockEl, targetDoc = null) {
  * @param {Element} origEl
  * @param {Node[]} savedNodes
  * @param {string} translatedText
- * @param {Document | null} [targetDoc=null]
+ * @param {Document | null} [_targetDoc=null]
  * @returns {Element}
  */
-function buildTranslatedBlockElement(origEl, savedNodes, translatedText, targetDoc = null) {
-  const doc = targetDoc || (origEl && origEl.ownerDocument) || null;
+function buildTranslatedBlockElement(origEl, savedNodes, translatedText, _targetDoc = null) {
   const out = origEl.cloneNode(false);
+  const text = '' + (translatedText || '');
   const nodes = Array.isArray(savedNodes) ? savedNodes : [];
-  const text = String(translatedText || '');
-
-  if (nodes.length === 0 || !doc || typeof doc.createTextNode !== 'function') {
+  if (nodes.length === 0 || typeof out.append !== 'function') {
     out.textContent = text;
     return out;
   }
 
-  CODE_PLACEHOLDER_RESTORE_REGEX.lastIndex = 0;
+  const CODE_PLACEHOLDER_RESTORE_RE = /[⟦[【]\s*C(\d+)\s*[⟧\]】]/gi;
   let lastIndex = 0;
   let prevRestoredNodeText = null;
 
-  const appendTrailingSegment = (segText) => {
-    if (!segText) return;
-    let adjusted = segText;
-    if (prevRestoredNodeText) {
-      const jong = resolveLastHangulJongseong(prevRestoredNodeText);
-      adjusted = adjusted.replace(LEADING_PARTICLE_AFTER_CODE_REGEX, (m) =>
-        selectKoreanParticleByJongseong(jong, m)
-      );
-    }
-    out.appendChild(doc.createTextNode(adjusted));
-    prevRestoredNodeText = null;
-  };
-
   const savedNodeMap = new Map();
-  for (let i = 0; i < nodes.length; i += 1) {
-    savedNodeMap.set(String(i), nodes[i]);
+  for (const [idx, savedNodeItem] of nodes.entries()) {
+    savedNodeMap.set(String(idx), savedNodeItem);
   }
 
   let match;
-  while ((match = CODE_PLACEHOLDER_RESTORE_REGEX.exec(text)) !== null) {
+  while ((match = CODE_PLACEHOLDER_RESTORE_RE.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      appendTrailingSegment(text.slice(lastIndex, match.index));
+      const segText = text.slice(lastIndex, match.index);
+      if (segText) {
+        out.append(adjustTrailingParticle(segText, prevRestoredNodeText));
+        prevRestoredNodeText = null;
+      }
     } else {
       prevRestoredNodeText = null;
     }
@@ -160,25 +167,28 @@ function buildTranslatedBlockElement(origEl, savedNodes, translatedText, targetD
     const savedNode = savedNodeMap.get(idxKey);
     if (savedNode) {
       const nodeClone = savedNode.cloneNode(true);
-      out.appendChild(nodeClone);
-      prevRestoredNodeText = nodeClone.textContent || '';
+      out.append(nodeClone);
+      prevRestoredNodeText = '' + (nodeClone.textContent || '');
     } else {
-      out.appendChild(doc.createTextNode(match[0]));
+      out.append(match[0]);
       prevRestoredNodeText = null;
     }
-    lastIndex = CODE_PLACEHOLDER_RESTORE_REGEX.lastIndex;
+    lastIndex = CODE_PLACEHOLDER_RESTORE_RE.lastIndex;
   }
   if (lastIndex < text.length) {
-    appendTrailingSegment(text.slice(lastIndex));
+    const tailText = text.slice(lastIndex);
+    if (tailText) {
+      out.append(adjustTrailingParticle(tailText, prevRestoredNodeText));
+    }
   }
 
   return out;
 }
 
-module.exports = {
+module.exports = Object.freeze({
   INLINE_PROTECTED_DOM_SELECTOR,
   WHOLE_CODE_BLOCK_SELECTOR,
   isWholeProtectedCodeBlock,
   tokenizeBlockElement,
   buildTranslatedBlockElement,
-};
+});

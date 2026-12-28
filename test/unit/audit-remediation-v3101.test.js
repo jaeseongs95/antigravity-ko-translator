@@ -1,6 +1,8 @@
 'use strict';
 
 const test = require('node:test');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
+veridgerKind('SEC');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -12,7 +14,8 @@ const { createLocalLlmAdapter } = require('../../src/adapters/translators/local-
 const { createTranslationService } = require('../../src/core/translation-service');
 const { createProviderRegistry } = require('../../src/core/provider-registry');
 const { createHostCapabilityAdapter } = require('../../src/adapters/antigravity/host-capability-adapter');
-const { createQuickSettingsUi } = require('../../src/adapters/antigravity/quick-settings-ui');
+const { createQuickSettingsUi, QUICK_SETTINGS_NODE_IDS, QUICK_SETTINGS_ACTION_IDS } = require('../../src/adapters/antigravity/quick-settings-ui');
+const { createDeclarativeOverlayController } = require('./_declarative-ui-helper');
 const { validateAddonManifestContract, loadSourceAddonManifest } = require('../../host/addon-registry');
 const { buildUserscriptArgs } = require('../../scripts/build-userscript');
 const { assertSafeRelativeEntryPath } = require('../../scripts/pack-release');
@@ -21,7 +24,7 @@ const { assertSafeLocalPath } = require('../../scripts/fs-safety');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const SOURCE_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 
-test('I-0072: REDACT_SECRET_RE masks base64/JWT/+/:=/= Bearer and x-api-key tokens completely including UI error paths', async () => {
+test('REDACT_SECRET_RE masks base64/JWT/+/:=/= Bearer and x-api-key tokens completely including UI error paths', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0001', async () => {
   const bearerBase64 = 'eyJhbGciOiJIUzI1NiJ9.abc+def/ghi==';
   const apiKeySpecial = 'live:key+part/12345=';
   const googKeySpecial = 'AIzaSyAbc+def/123456==';
@@ -67,9 +70,9 @@ test('I-0072: REDACT_SECRET_RE masks base64/JWT/+/:=/= Bearer and x-api-key toke
       return true;
     }
   );
-});
+}));
 
-test('I-0073: buildUserscriptArgs rejects malicious --connect hosts and --update-base-url inputs fail-closed', () => {
+test('buildUserscriptArgs rejects malicious --connect hosts and --update-base-url inputs fail-closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0002', () => {
   const baseManifest = loadSourceAddonManifest(SOURCE_MANIFEST_PATH);
   const outDir = path.join(os.tmpdir(), 'ko-userscript-args-check');
 
@@ -134,9 +137,9 @@ test('I-0073: buildUserscriptArgs rejects malicious --connect hosts and --update
   assert.ok(valid.args.includes('https://example.com/releases/latest'));
   const withoutUpdate = buildUserscriptArgs({ outDir, updateBaseUrl: '', manifestObj: baseManifest });
   assert.equal(withoutUpdate.args.includes('--update-base-url'), false);
-});
+}));
 
-test('I-0074: assertSafeRelativeEntryPath and assertSafeLocalPath reject NTFS ADS, trailing dot/space, and control chars', () => {
+test('assertSafeRelativeEntryPath and assertSafeLocalPath reject NTFS ADS, trailing dot/space, and control chars', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0003', () => {
   const unsafeEntries = [
     'host/cli.js:zone.identifier',
     'scripts/foo:bar',
@@ -171,9 +174,9 @@ test('I-0074: assertSafeRelativeEntryPath and assertSafeLocalPath reject NTFS AD
   // fs-safety.js control char enforcement
   assert.throws(() => assertSafeLocalPath(path.join(os.tmpdir(), 'bad\x07dir'), { label: 'outDir' }), /ERR_RELEASE_UNSAFE_PATH/);
   assert.throws(() => assertSafeLocalPath(path.join(os.tmpdir(), 'bad\ndir'), { label: 'outDir' }), /ERR_RELEASE_UNSAFE_PATH/);
-});
+}));
 
-test('I-0075: CloudApiAdapter and LocalLlmAdapter single translate() reject dropped placeholder tokens and prevent caching', async () => {
+test('CloudApiAdapter and LocalLlmAdapter single translate() reject dropped placeholder tokens and prevent caching', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0004', async () => {
   // 1. CloudApiAdapter: drops token on both initial and retry -> returns ''
   let cloudCalls = 0;
   const cloudDropAll = createCloudApiAdapter({
@@ -302,39 +305,31 @@ test('I-0075: CloudApiAdapter and LocalLlmAdapter single translate() reject drop
   } finally {
     service.dispose();
   }
-});
+}));
 
-test('I-0076: Quick Settings handleSave acquires saving lock synchronously before awaited secretsFacade.set()', async () => {
+test('Quick Settings handleSave acquires saving lock synchronously before awaited secretsFacade.set()', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0005', async () => {
   const win = new Window({ url: 'https://antigravity.local/' });
   const doc = win.document;
 
   let resolveSecretSet = null;
   let secretSetCalls = 0;
   let saveSettingsCalls = 0;
-  let modalOpenFn = null;
+  const declUi = createDeclarativeOverlayController();
 
   const v3Ctx = {
     apiVersion: 3,
-    meta: { pluginId: 'ko-thought-translator', version: '3.10.1' },
-    env: { surface: 'desktop', hostVersion: '3.9.3', capabilities: {} },
+    meta: { pluginId: 'ko-thought-translator', version: '6.1.0' },
+    env: { surface: 'desktop', hostVersion: '6.1.0', capabilities: {} },
     ui: {
       registerStatusItem: () => () => {},
-      registerSettingsPage: (def) => {
-        modalOpenFn = def.render;
-        return () => {};
-      },
+      registerSettingsPage: (def) => declUi.registerSettingsPage(def),
       registerCommand: () => () => {},
-      openModal: (opts) => {
-        const host = doc.createElement('div');
-        doc.body.appendChild(host);
-        if (typeof opts.render === 'function') opts.render(host);
-        return { close: () => host.remove() };
-      },
+      openModal: (opts) => declUi.openModal(opts),
       injectStyle: () => {},
       removeStyle: () => {},
     },
     secrets: {
-      getPersistenceMode: () => 'os-keychain',
+      getPersistenceMode: () => 'os-encrypted',
       has: async () => false,
       set: () => {
         secretSetCalls += 1;
@@ -380,25 +375,18 @@ test('I-0076: Quick Settings handleSave acquires saving lock synchronously befor
   const ui = createQuickSettingsUi({ win, doc, translator, hostCapability: hostCap });
   ui.start();
   try {
-    assert.equal(typeof modalOpenFn, 'function');
-    const container = doc.createElement('div');
-    doc.body.appendChild(container);
-    modalOpenFn(container);
+    const page = declUi.settingsPages.get('ko-translator.quick-settings');
+    assert.ok(page, 'declarative settings page must be registered');
+    page.open();
 
-    const apiKeyInput = container.querySelector('[data-testid="ko-qs-cloud-apikey"]');
-    const saveBtn = container.querySelector('[data-testid="ko-qs-save"]');
-    const recoverBtn = container.querySelector('[data-testid="ko-qs-recover"]');
-    assert.ok(apiKeyInput && saveBtn && recoverBtn);
+    page.triggerChange('cloudApiKeyDraft', 'sk-test-1234567890abcdef');
+    // Trigger duplicate actions while secretsFacade.set() is still pending
+    page.triggerAction(QUICK_SETTINGS_ACTION_IDS.saveSettings);
+    assert.equal(page.isDisabled(QUICK_SETTINGS_NODE_IDS.saveBtn), true, 'saveBtn must be disabled synchronously before first await');
+    assert.equal(page.getState().saveInProgress, true, 'saveInProgress state must flip synchronously before first await');
+    page.triggerAction(QUICK_SETTINGS_ACTION_IDS.saveSettings);
 
-    apiKeyInput.value = 'sk-test-1234567890abcdef';
-    // Trigger duplicate clicks while secretsFacade.set() is still pending
-    saveBtn.click();
-    assert.equal(saveBtn.disabled, true, 'saveBtn must be disabled synchronously before first await');
-    assert.equal(recoverBtn.disabled, true, 'recoverBtn must be disabled synchronously before first await');
-    saveBtn.click();
-    apiKeyInput.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-
-    assert.equal(secretSetCalls, 1, 'Duplicate clicks/Enter during pending secret save must not re-enter handleSave');
+    assert.equal(secretSetCalls, 1, 'Duplicate save actions during pending secret save must not re-enter handleSave');
     assert.equal(saveSettingsCalls, 0);
 
     // Resolve secret save and verify single saveSettings call + lock release
@@ -406,15 +394,14 @@ test('I-0076: Quick Settings handleSave acquires saving lock synchronously befor
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(secretSetCalls, 1);
     assert.equal(saveSettingsCalls, 1);
-    assert.equal(saveBtn.disabled, false, 'saveBtn must be re-enabled in finally');
-    assert.equal(recoverBtn.disabled, false, 'recoverBtn must be re-enabled in finally');
+    assert.equal(page.isDisabled(QUICK_SETTINGS_NODE_IDS.saveBtn), false, 'saveBtn must be re-enabled in finally');
   } finally {
     ui.dispose();
     await win.happyDOM.close();
   }
-});
+}));
 
-test('I-0077: TranslationService batch partial fallback enforces global maxConcurrency without deadlock', async () => {
+test('TranslationService batch partial fallback enforces global maxConcurrency without deadlock', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0006', async () => {
   // 1. Multi-batch fallback concurrency bound: maxConcurrency = 2 across 3 batches (9 items, 6 fallbacks)
   let inFlight = 0;
   let peakInFlight = 0;
@@ -512,9 +499,9 @@ test('I-0077: TranslationService batch partial fallback enforces global maxConcu
   } finally {
     serviceOne.dispose();
   }
-});
+}));
 
-test('I-0078: createHostCapabilityAdapter delegates isElementInsideIgnored on Pure V3 and rejects legacy V2 handles fail-closed', () => {
+test('createHostCapabilityAdapter delegates isElementInsideIgnored on Pure V3 and rejects legacy V2 handles fail-closed', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0007', () => {
   const calls = [];
   const pureV3Ctx = {
     apiVersion: 3,
@@ -543,9 +530,9 @@ test('I-0078: createHostCapabilityAdapter delegates isElementInsideIgnored on Pu
     createHostCapabilityAdapter({ apiVersion: 2, isElementInsideIgnored: () => true, v3: pureV3Ctx }),
     null
   );
-});
+}));
 
-test('I-0079: isSafeUpdateAssetName rejects Windows trailing dot and trailing space asset names', () => {
+test('isSafeUpdateAssetName rejects Windows trailing dot and trailing space asset names', veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-SEC-0008', () => {
   const baseManifest = loadSourceAddonManifest(SOURCE_MANIFEST_PATH);
   const pluginsRoot = path.join(os.tmpdir(), 'ko-asset-name-test');
 
@@ -571,4 +558,4 @@ test('I-0079: isSafeUpdateAssetName rejects Windows trailing dot and trailing sp
 
   const validRes = validateAddonManifestContract(baseManifest, pluginsRoot, { checkFilesExist: false });
   assert.equal(validRes.ok, true);
-});
+}));

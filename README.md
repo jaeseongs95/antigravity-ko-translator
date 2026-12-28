@@ -1,6 +1,6 @@
 # Antigravity 한국어 추론·UI 번역기
 
-> 공용 네이티브 애드온 호스트 Extenra(`AddonManifest.v4`, `>= 6.0.0`) 위에서 Antigravity 2.0 데스크톱 앱과 원격 웹의 영문 Thinking(추론 과정)과 고정 UI를 비파괴 읽기 전용 오버레이로 한국어 번역하는 런타임 의존성 0개 순수 렌더러 플러그인입니다.
+> 공용 네이티브 애드온 호스트 Extenra(`AddonManifest.v4`, `>= 6.1.0`) 위에서 Antigravity 2.0 데스크톱 앱과 원격 웹의 영문 Thinking(추론 과정)과 고정 UI를 비파괴 읽기 전용 오버레이로 한국어 번역하는 런타임 의존성 0개 순수 렌더러 플러그인입니다.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/jaeseongs95/antigravity-ko-translator/ci.yml?branch=main&style=flat-square)](https://github.com/jaeseongs95/antigravity-ko-translator/actions)
 [![Release](https://img.shields.io/github/v/release/jaeseongs95/antigravity-ko-translator?style=flat-square)](https://github.com/jaeseongs95/antigravity-ko-translator/releases)
@@ -8,8 +8,8 @@
 
 ```mermaid
 flowchart LR
-  Host["Antigravity 데스크톱 / 원격 웹"] --> Extenra["Extenra 호스트 (>= 6.0.0)\nAddonManifest.v4 · AddonContextV3 · ctx.secrets · net.fetch"]
-  Extenra --> Bundle["src/ 네이티브 다중 파일 CJS 번들\n읽기 전용 DOM 오버레이 + 빠른 설정 모달"]
+  Host["Antigravity 데스크톱 / 원격 웹"] --> Extenra["Extenra 호스트 (>= 6.1.0)\nAddonManifest.v4 · AddonContextV3 · Closed Shadow DOM UI · ctx.secrets · net.fetch"]
+  Extenra --> Bundle["src/ 네이티브 다중 파일 CJS 번들\n읽기 전용 DOM 오버레이 + Tier-2 선언형 빠른 설정 모달"]
   Bundle --> Google["구글 번역 (HTTPS)"]
   Bundle --> LocalLLM["로컬 LLM (Ollama / OpenAI 루프백)"]
   Bundle --> CloudAPI["외부 Cloud API\n(OpenAI · Anthropic · Gemini · 호환 API)"]
@@ -18,13 +18,13 @@ flowchart LR
 ## 주요 기능
 - **실시간 Thinking(추론 과정) 번역**: 다중 백틱 코드 스팬, CLI 플래그, 식별자, 파일 경로를 원형 보존하면서 영문 추론 블록을 한국어로 번역하며, 한국어 조사 정규화와 출력 품질 가드를 적용합니다.
 - **비파괴 정적 UI 한글화**: 코드 뷰어, diff·구문 강조 영역, 터미널, 입력창, 에이전트 본문 응답 및 Shadow DOM 경계 너머의 호스트·타 플러그인 슬롯을 영구 제외하고 영문 고정 UI 요소만 한글화합니다.
-- **3종 내장 번역 엔진 + 사용자 정의 프로바이더**: 정중앙 Shadow DOM 빠른 설정 모달에서 **구글 번역**, **로컬 LLM**(Ollama / OpenAI 호환 · 다건 배치 번역 지원), **외부 Cloud API**(OpenAI, Anthropic Claude, Google Gemini, OpenAI 호환 라이브 `/models` 조회 및 다건 배치 번역 지원), 선언적 사용자 정의 HTTP 프로바이더를 전환합니다.
+- **3종 내장 번역 엔진 + 사용자 정의 프로바이더**: Extenra Closed Shadow DOM에서 렌더링되는 Tier-2 선언형 빠른 설정 모달(`permissions.ui.canvas: false`, 원시 DOM·CSS 0건)에서 **구글 번역**, **로컬 LLM**(Ollama / OpenAI 호환 · 다건 배치 번역 지원), **외부 Cloud API**(OpenAI, Anthropic Claude, Google Gemini, OpenAI 호환 라이브 `/models` 조회 및 다건 배치 번역 지원), 선언적 사용자 정의 HTTP 프로바이더를 전환합니다.
 - **런타임 의존성 0개 · 무간섭 `AddonManifest.v4` 네이티브 모듈 번들**: 외부 런타임 npm 패키지 및 별도 번들러(`esbuild`·단일 `dist/renderer.js`) 없이 `src/` 네이티브 다중 파일 CJS 모듈과 `.json` 사전 모듈을 Extenra v6 호스트가 직접 검증·적재하며, `app.asar` 직접 패치·`mainHook`·Sidecar 프로세스 없이 순수 렌더러(`capabilities: ["renderer"]`)로 동작합니다.
 
 ## 사전 요구사항
 - **운영체제**: Windows, macOS 또는 Linux
 - **원격 웹 (Userscript)**: **Tampermonkey**, **Violentmonkey** 또는 **Userscripts(iOS/macOS Safari)** 가 설치된 브라우저
-- **데스크톱 네이티브 앱**: **Node.js `>= 24.0.0`** 및 **[Extenra](https://github.com/jaeseongs95/extenra) `>= 6.0.0`** (권장: `v6.0.1` 이상)
+- **데스크톱 네이티브 앱**: **Node.js `>= 24.0.0`** 및 **[Extenra](https://github.com/jaeseongs95/extenra) `>= 6.1.0`**
 
 ## 설치
 
@@ -37,12 +37,13 @@ flowchart LR
 ### 데스크톱 네이티브 앱 (Extenra 호스트)
 심볼릭 링크 없이 실제 파일을 `~/.gemini/config/plugins/ko-thought-translator/`에 복사한 뒤, `addon-manifest.v4.json`을 등록하고 Extenra `trust-policy.json` v2 기준의 머클 SHA-256 신뢰 승인을 완료합니다.
 
-> **v5.x에서 업그레이드하는 경우**: Extenra `v6.0.0+`는 `AddonManifest.v4`와 `trust-policy.json` v2(`rendererBundleSha256`)로 전환되었으므로, 기존 구형 매니페스트 등록을 갱신하고 `addon-host trust approve ko-thought-translator`로 1회 재승인해야 합니다.
+> **v5.x / v6.0.x에서 업그레이드하는 경우**: Extenra `v6.1.0+`는 `AddonManifest.v4`·`AnalyzerPolicyV1`·Tier-2 선언형 Closed Shadow DOM UI 및 `trust-policy.json` v2(`rendererBundleSha256`)를 적용하므로, 매니페스트 등록을 갱신하고 `addon-host trust approve ko-thought-translator`로 신뢰 승인을 완료해야 합니다.
+
+> 런타임 및 빌드 의존성이 **0개**이므로 별도 `npm ci` 없이 바로 `npm run build`와 `npm run install:addon`을 실행할 수 있습니다.
 
 ```bash
 git clone https://github.com/jaeseongs95/antigravity-ko-translator.git
 cd antigravity-ko-translator
-npm ci
 npm run build
 ```
 
@@ -101,7 +102,7 @@ Antigravity 화면 하단 상태바 버튼(`번역:구글` / `번역:LLM` / `번
 - **엄격한 호스트 경계 및 머클 무결성**: `app.asar` 패치, `trust-policy.json` v2 머클 SHA-256 신뢰 고정(`integrity.rendererBundleSha256`), 롤백은 전적으로 Extenra(`addon-host`)가 담당하며, 이 플러그인은 `src/` 네이티브 CJS 번들(`setup(ctx)`) 내부에서만 실행됩니다.
 - **쓰기 전용 자격증명 격리**: 외부 Cloud API 키는 Extenra `ctx.secrets`(`allowRead: false`)에 보관되며, 검증된 HTTPS 호스트 요청 시에만 호스트가 `net.fetch({ secretHeaders })`로 주입합니다.
 - **Fail-Closed 설정·네트워크 및 SRI 핀닝**: 손상된 설정이나 미허용 네트워크 대상은 비신뢰 저장소나 미승인 전송 경로로 우회하지 않고 즉시 차단되며, `localStorage`는 번역 캐시 전용으로만 사용됩니다. 원격 웹 Userscript의 `@require` 호스트 라이브러리는 `#sha256=` SRI 해시로 고정됩니다.
-- **교차 모듈 AST 검증 통과(위반 0건) · 런타임 의존성 0개**: 전체 `src/` 다중 파일 그래프는 HTML Sink·동적 평가·프로토타입 변조 없이 Extenra v6.0.1 `@extenra/sdk` 교차 모듈 AST 검사를 통과하며, 외부 런타임 의존성 없이 순수 ES2020로 구현되어 있습니다.
+- **`AnalyzerPolicyV1` 정적 검증 통과(진단 0건) · 런타임 의존성 0개**: 전체 `src/` 다중 파일 그래프는 HTML Sink·동적 평가·원시 모달 DOM/CSS·프로토타입 변조 없이 Extenra v6.1.0 `@extenra/sdk` 교차 모듈 `AnalyzerPolicyV1`(`--policy 1`) 정적 분석을 진단 0건으로 통과하며, 외부 런타임 의존성 없이 순수 ES2020로 구현되어 있습니다.
 
 신뢰 경계와 아키텍처 상세 해설은 [아키텍처 및 신뢰 경계](docs/architecture/overview.md)를, 취약점 비공개 제보 및 지원 버전 정책은 [SECURITY.md](SECURITY.md)를 참고하세요.
 
@@ -123,11 +124,14 @@ Antigravity 화면 하단 상태바 버튼(`번역:구글` / `번역:LLM` / `번
 
 ## 개발 및 테스트
 
+번들 무결성 검증(`npm run build` / `npm run build:check`)과 호스트 CLI(`npm run status` / `npm run install:addon`)는 외부 npm 패키지 없이 즉시 실행됩니다. 전체 자동화 테스트(`npm test`) 실행 시에는 비공개 npm 레지스트리에 배포된 테스트 어댑터 등 개발 의존성(`devDependencies`) 설치가 필요합니다.
+
 ```bash
 git clone https://github.com/jaeseongs95/antigravity-ko-translator.git
 cd antigravity-ko-translator
-npm ci
 npm run build
+# 전체 테스트 실행 시(프라이빗 npm 레지스트리 설정 필요):
+npm ci
 npm test
 ```
 

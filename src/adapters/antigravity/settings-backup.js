@@ -11,7 +11,7 @@
  *   reserved built-in provider aliases, duplicate custom provider IDs, and > 16 custom providers.
  */
 
-const { DANGEROUS_PROTO_KEYS, LOCAL_LLM_FORMAT, LOCAL_LLM_FORMAT_ALIAS } = require('../../core/enums');
+const { DANGEROUS_PROTO_KEYS, LOCAL_LLM_FORMAT, LOCAL_LLM_FORMAT_ALIAS, createFrozenMembershipSet } = require('../../core/enums');
 const { DEFAULT_PROVIDER_ID, BUILTIN_PROVIDER_IDS, PROVIDER_ALIAS_MAP } = require('../translators/provider-constants');
 const { DEFAULT_LLM_CONFIG, DEFAULT_CLOUD_API_CONFIG } = require('../translators/default-providers');
 const { resolveKnownCloudPresetId, validateCloudApiConfig } = require('../translators/cloud-api');
@@ -30,7 +30,7 @@ const {
 const SETTINGS_BACKUP_MAX_BYTES = 65536;
 const SETTINGS_BACKUP_FILENAME = 'ko-translator-settings-backup.json';
 const DANGEROUS_JSON_KEYS = DANGEROUS_PROTO_KEYS;
-const BUILTIN_PROVIDER_SET = new Set(BUILTIN_PROVIDER_IDS);
+const BUILTIN_PROVIDER_SET = createFrozenMembershipSet(BUILTIN_PROVIDER_IDS);
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const BOOLEAN_SETTING_KEYS = Object.freeze([
   'enabled',
@@ -66,7 +66,7 @@ function parseSafeJsonStrict(rawText) {
       }
       return value;
     });
-  } catch (_err) {
+  } catch {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_JSON');
   }
   if (dangerous || hasDangerousJsonKey(parsed)) {
@@ -88,7 +88,7 @@ function assertNoForbiddenSecretKeysDeep(value, errorCode) {
 }
 
 function validateImportedLlmConfig(rawLlm) {
-  const src = rawLlm === undefined ? DEFAULT_LLM_CONFIG : rawLlm;
+  const src = rawLlm === undefined ? { ...DEFAULT_LLM_CONFIG } : rawLlm;
   if (!src || typeof src !== 'object' || Array.isArray(src)) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_LLM_CONFIG');
   }
@@ -139,7 +139,7 @@ function validateImportedLlmConfig(rawLlm) {
 }
 
 function validateImportedCloudApiConfig(rawCloud) {
-  const src = rawCloud === undefined ? DEFAULT_CLOUD_API_CONFIG : rawCloud;
+  const src = rawCloud === undefined ? { ...DEFAULT_CLOUD_API_CONFIG } : rawCloud;
   if (!src || typeof src !== 'object' || Array.isArray(src)) {
     throw new Error('ERR_SETTINGS_IMPORT_INVALID_CLOUD_CONFIG');
   }
@@ -207,7 +207,7 @@ function validateImportedCustomProviders(rawList) {
 }
 
 function sanitizeExportableLlmConfig(rawLlm) {
-  const llm = rawLlm && typeof rawLlm === 'object' && !Array.isArray(rawLlm) ? rawLlm : DEFAULT_LLM_CONFIG;
+  const llm = rawLlm && typeof rawLlm === 'object' && !Array.isArray(rawLlm) ? rawLlm : { ...DEFAULT_LLM_CONFIG };
   let allowRemoteHttps = llm.allowRemoteHttps === true;
   let baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
   if (
@@ -219,7 +219,7 @@ function sanitizeExportableLlmConfig(rawLlm) {
     try {
       const parsed = validateTranslationEndpointUrl(llm.baseUrl.trim(), { allowRemoteHttps });
       baseUrl = stripTrailingSlashes(parsed.href);
-    } catch (_err) {
+    } catch {
       baseUrl = DEFAULT_LLM_CONFIG.baseUrl;
       allowRemoteHttps = false;
     }
@@ -243,7 +243,7 @@ function sanitizeExportableLlmConfig(rawLlm) {
 }
 
 function sanitizeExportableCloudApiConfig(rawCloud) {
-  const cloud = rawCloud && typeof rawCloud === 'object' && !Array.isArray(rawCloud) ? rawCloud : DEFAULT_CLOUD_API_CONFIG;
+  const cloud = rawCloud && typeof rawCloud === 'object' && !Array.isArray(rawCloud) ? rawCloud : { ...DEFAULT_CLOUD_API_CONFIG };
   if (
     (cloud.baseUrl !== undefined &&
       (typeof cloud.baseUrl !== 'string' ||
@@ -264,7 +264,7 @@ function sanitizeExportableCloudApiConfig(rawCloud) {
       { requireModel: false }
     );
     return { preset: v.preset, baseUrl: v.baseUrl, model: v.model, timeoutMs: v.timeoutMs };
-  } catch (_err) {
+  } catch {
     return { ...DEFAULT_CLOUD_API_CONFIG };
   }
 }
@@ -306,7 +306,7 @@ function sanitizeSingleExportableCustomProvider(item, seen) {
       maxConcurrency: spec.maxConcurrency,
       timeoutMs: spec.timeoutMs,
     };
-  } catch (_err) {
+  } catch {
     return null;
   }
 }
