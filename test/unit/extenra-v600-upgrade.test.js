@@ -578,10 +578,10 @@ test('TC-V600-04: nested lookup tables are deeply frozen, hygiene checker has ze
 }));
 
 // ============================================================================
-// TC-V600-05: Real Extenra v6.0.1 SDK E2E (ag-addon check, mountPluginDir, SRI Userscript, 3-OS CI)
+// TC-V600-05: Real Extenra v6.0.1 SDK E2E (ag-addon check, mountPluginDir, SRI Userscript, Linux+Windows CI)
 // ============================================================================
 test(
-  'TC-V600-05: Real Extenra v6.0.1 SDK E2E passes ag-addon check, mountPluginDir Desktop+Remote Web, SRI Userscript, and 3-OS CI invariants',
+  'TC-V600-05: Real Extenra v6.0.1 SDK E2E passes ag-addon check, mountPluginDir Desktop+Remote Web, SRI Userscript, and Linux+Windows CI invariants',
   { skip: resolveExtenraRoot() || process.env.CI === 'true' ? false : 'Sibling extenra v6.0.1 repo not present locally' },
   veridgerCase('ANTIGRAVITY_KO_TRANSLATOR-TC-INT-0074', async () => {
     const extenraRoot = resolveExtenraRoot();
@@ -589,11 +589,11 @@ test(
       assert.fail('Sibling extenra v6.0.1 repository is required in CI');
     }
 
-    // 1. CI workflow pins Extenra v6.1.0 SHA, 3-OS matrix, and v4 ag-addon check
+    // 1. CI workflow pins Extenra v6.1.0 SHA, Linux+Windows matrix, and v4 ag-addon check
     const ciYml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
     assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V610_SHA}\\b`));
     assert.match(ciYml, /ubuntu-latest/);
-    assert.match(ciYml, /macos-latest/);
+    assert.doesNotMatch(ciYml, /macos-latest/);
     assert.match(ciYml, /windows-latest/);
     assert.match(ciYml, /ag-addon\.js\s+check\s+--manifest\s+addon-manifest\.v4\.json/);
 
