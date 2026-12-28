@@ -67,7 +67,7 @@ const {
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V601_SHA = '10842a10cba5e2a33b1b8fde147fe561f3c4cf2b';
+const EXTENRA_V610_SHA = 'aa95decfa442183c738732fa7831775703945b02';
 
 function resolveExtenraRoot() {
   const dir = path.resolve(REPO_ROOT, '..', 'extenra');
@@ -98,23 +98,23 @@ function assertDeeplyFrozen(value, label, seen = new Set()) {
 // TC-V600-01: AddonManifest.v4 contract, Merkle integrity, forbidden IDs, zero deps
 // ============================================================================
 test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity, forbidden host IDs, data/ isolation, and zero runtime deps', () => {
-  assert.equal(PLUGIN_VERSION, '6.0.0');
+  assert.equal(PLUGIN_VERSION, '6.1.0');
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '6.0.0');
-  assert.equal(Object.keys(pkg.dependencies || {}).length, 0, 'v6.0.0 must have zero runtime dependencies');
+  assert.equal(pkg.version, '6.1.0');
+  assert.equal(Object.keys(pkg.dependencies || {}).length, 0, 'v6.1.0 must have zero runtime dependencies');
   assert.equal(Boolean(pkg.devDependencies && pkg.devDependencies.esbuild), false, 'esbuild must be removed');
 
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
   assert.equal(manifest.schemaVersion, 4);
   assert.equal(manifest.apiVersion, 3);
-  assert.equal(manifest.compatibility.minHostVersion, '6.0.0');
+  assert.equal(manifest.compatibility.minHostVersion, '6.1.0');
   assert.deepEqual(manifest.entry.rendererBundle, { rootDir: 'src', entryFile: 'index.js', format: 'cjs' });
   assert.match(manifest.integrity.rendererBundleSha256, /^[a-f0-9]{64}$/);
 
   // Legacy v3 rendererScript and legacy integrity.rendererSha256 must fail closed
   assert.equal(
     validateAddonManifestContract({ ...manifest, entry: { rendererScript: 'dist/renderer.js' } }, null, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: false,
     }).reason,
     'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION'
@@ -123,7 +123,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     validateAddonManifestContract(
       { ...manifest, integrity: { rendererSha256: 'a'.repeat(64) } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     ).reason,
     'ERR_UNSUPPORTED_MANIFEST_SCHEMA_VERSION'
   );
@@ -131,7 +131,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     validateAddonManifestContract(
       { ...manifest, integrity: { rendererBundleSha256: 'not-hex' } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     ).reason,
     'ERR_MANIFEST_SCHEMA_INVALID'
   );
@@ -139,7 +139,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
   // Reserved host / host.* pluginId rejected with ERR_FORBIDDEN_PLUGIN_ID
   for (const badId of ['host', 'host.statusbar', 'host.core']) {
     const res = validateAddonManifestContract({ ...manifest, pluginId: badId }, null, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, false, `pluginId=${badId} must be rejected`);
@@ -154,7 +154,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
         entry: { ...manifest.entry, mainHookBundle: { rootDir: 'main', entryFile: 'index.js', format: 'cjs' } },
       },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     ).reason,
     'ERR_MAIN_HOOK_FORBIDDEN_IN_V4_PLUGIN'
   );
@@ -164,7 +164,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     validateAddonManifestContract(
       { ...manifest, entry: { rendererBundle: { rootDir: 'src', entryFile: 'index.js', format: 'esm' } } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     ).reason,
     'ERR_BUNDLE_UNSAFE_PATH'
   );
@@ -172,7 +172,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     const res = validateAddonManifestContract(
       { ...manifest, entry: { rendererBundle: { rootDir: dataDir, entryFile: 'index.js', format: 'cjs' } } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false);
     assert.equal(res.reason, 'ERR_RENDERER_BUNDLE_OVERLAP_FORBIDDEN');
@@ -186,7 +186,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     fs.cpSync(path.join(REPO_ROOT, 'src'), path.join(pluginDir, 'src'), { recursive: true });
 
     const okVal = validateAddonManifestContract(manifest, pluginsRoot, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: true,
     });
     assert.equal(okVal.ok, true);
@@ -195,7 +195,7 @@ test('TC-V600-01: AddonManifest.v4 enforces native CJS bundle, Merkle integrity,
     // Modify one file inside src/ -> Merkle SHA mismatch
     fs.appendFileSync(path.join(pluginDir, 'src', 'index.js'), '\n// tampered\n', 'utf8');
     const tampered = validateAddonManifestContract(manifest, pluginsRoot, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: true,
     });
     assert.equal(tampered.ok, false);
@@ -587,35 +587,36 @@ test(
       assert.fail('Sibling extenra v6.0.1 repository is required in CI');
     }
 
-    // 1. CI workflow pins Extenra v6.0.1 SHA, 3-OS matrix, and v4 ag-addon check
+    // 1. CI workflow pins Extenra v6.1.0 SHA, 3-OS matrix, and v4 ag-addon check
     const ciYml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
-    assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V601_SHA}\\b`));
+    assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V610_SHA}\\b`));
     assert.match(ciYml, /ubuntu-latest/);
     assert.match(ciYml, /macos-latest/);
     assert.match(ciYml, /windows-latest/);
     assert.match(ciYml, /ag-addon\.js\s+check\s+--manifest\s+addon-manifest\.v4\.json/);
 
-    // 2. Real Extenra v6.0.1 ag-addon check passes with 0 errors and exact Merkle SHA match with scripts/build.js
+    // 2. Real Extenra v6.1.0 ag-addon check passes with 0 errors and exact Merkle SHA match with scripts/build.js
     const agAddonBin = path.join(extenraRoot, 'packages', 'sdk', 'bin', 'ag-addon.js');
     const localBuild = buildBundle({ checkOnly: true });
     const agRes = JSON.parse(
-      execFileSync(process.execPath, [agAddonBin, 'check', '--manifest', 'addon-manifest.v4.json'], {
+      execFileSync(process.execPath, [agAddonBin, 'check', '--manifest', 'addon-manifest.v4.json', '--policy', '1', '--format', 'json'], {
         cwd: REPO_ROOT,
         encoding: 'utf8',
       })
     );
     assert.equal(agRes.ok, true, `ag-addon check failed: ${JSON.stringify(agRes)}`);
     assert.equal(agRes.schemaVersion, 4);
+    assert.equal(agRes.policyVersion, 1);
     assert.equal(agRes.rendererBundleFileCount, localBuild.fileCount);
     assert.equal(agRes.rendererBundleSha256, localBuild.rendererBundleSha256);
     assert.deepEqual(agRes.errors, []);
 
-    // 3. Real Extenra v6.0.1 createTestHost().mountPluginDir() runs native 31-file src/ CJS bundle via setup(ctx)
+    // 3. Real Extenra v6.1.0 createTestHost().mountPluginDir() runs native src/ CJS bundle via setup(ctx)
     const { createTestHost } = require(path.join(extenraRoot, 'packages', 'sdk', 'src', 'test-host.js'));
     for (const surface of ['desktop', 'remote-web']) {
       const host = createTestHost({
         surface,
-        hostVersion: '6.0.1',
+        hostVersion: '6.1.0',
         themeMode: 'dark',
         initialSettings:
           surface === 'desktop'
@@ -662,7 +663,7 @@ test(
       assert.equal(usRes.ok, true);
       assert.equal(usRes.astViolations, 0);
       assert.equal(usRes.verification.ok, true);
-      assert.equal(usRes.verification.version, '6.0.0');
+      assert.equal(usRes.verification.version, '6.1.0');
       assert.equal(usRes.verification.connectCount, 10);
       assert.equal(
         usRes.verification.hostLibRequire,

@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: jaeseongs95/extenra
-          ref: 10842a10cba5e2a33b1b8fde147fe561f3c4cf2b # v6.0.1
+          ref: aa95decfa442183c738732fa7831775703945b02 # v6.1.0
           path: extenra
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -114,9 +114,9 @@ jobs:
       - name: Verify modular bundle integrity and run full test suite (0 skipped)
         working-directory: ko-thought-translator
         run: npm test
-      - name: Verify AddonManifest.v4 & Acorn AST via Extenra v6.0.1 SDK
+      - name: Verify AddonManifest.v4 & AnalyzerPolicyV1 via Extenra v6.1.0 SDK
         working-directory: ko-thought-translator
-        run: node ../extenra/packages/sdk/bin/ag-addon.js check --manifest addon-manifest.v4.json
+        run: node ../extenra/packages/sdk/bin/ag-addon.js check --manifest addon-manifest.v4.json --policy 1 --format json
       - name: Verify release-note and public-doc text security hygiene
         working-directory: ko-thought-translator
         run: npm run hygiene:check

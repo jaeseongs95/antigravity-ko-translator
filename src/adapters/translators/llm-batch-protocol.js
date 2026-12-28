@@ -163,7 +163,7 @@ function extractFirstJsonValue(rawText) {
 
   try {
     return JSON.parse(cleaned);
-  } catch (_directErr) {}
+  } catch {}
 
   let attempts = 0;
   for (let i = 0; i < cleaned.length && attempts < MAX_JSON_SCAN_ATTEMPTS; i++) {
@@ -174,7 +174,7 @@ function extractFirstJsonValue(rawText) {
     if (endIdx < 0) continue;
     try {
       return JSON.parse(cleaned.slice(i, endIdx + 1));
-    } catch (_sliceErr) {}
+    } catch {}
   }
   return null;
 }

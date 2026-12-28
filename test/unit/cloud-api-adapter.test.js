@@ -6,6 +6,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
+const {
+  createDeclarativeOverlayController,
+  walkUiNodes,
+  findNodeById,
+  isNodeVisible,
+} = require('./_declarative-ui-helper');
 
 const {
   CLOUD_API_PRESETS,
@@ -216,17 +222,18 @@ test('hostAwareFetch fails closed when secretHeaders is requested without v3 net
 
 test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secrets without persisting key in settings, deletes key, and preserves 4-switch invariant', async () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
-  const doc = win.document;
   const secretsMap = new Map();
   const savedPatches = [];
   const netCalls = [];
+  const overlayCtrl = createDeclarativeOverlayController();
 
   const mockV3 = {
     apiVersion: 3,
-    meta: { pluginId: 'ko-thought-translator', displayName: 'Translator', version: '3.1.0', trustLevel: 'trusted', sourceSchemaVersion: 3 },
+    meta: { pluginId: 'ko-thought-translator', displayName: 'Translator', version: '6.1.0', trustLevel: 'trusted', sourceSchemaVersion: 4 },
     env: {
       surface: 'desktop',
       layoutMode: 'desktop',
+      hostVersion: '6.1.0',
       capabilities: {
         hasNetHttps: true,
         hasLocalLoopback: true,
@@ -239,22 +246,9 @@ test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secret
     },
     ui: {
       registerStatusItem: (spec) => ({ id: spec.id, update() {}, dispose() {} }),
-      registerSettingsPage: (spec) => ({ id: spec.id, open: () => null, dispose() {} }),
+      registerSettingsPage: (spec) => ({ id: spec.id, open: () => null, update() {}, dispose() {} }),
       registerCommand: () => ({ unregister() {}, dispose() {} }),
-      openModal: (opts = {}) => {
-        const dlg = doc.createElement('dialog');
-        const bodyEl = doc.createElement('div');
-        dlg.appendChild(bodyEl);
-        doc.body.appendChild(dlg);
-        return {
-          element: dlg,
-          bodyEl,
-          close() {
-            if (dlg.parentNode) dlg.parentNode.removeChild(dlg);
-            if (typeof opts.onClose === 'function') opts.onClose();
-          },
-        };
-      },
+      openModal: (opts = {}) => overlayCtrl.openModal(opts),
       injectStyle() {},
       removeStyle() {},
     },
@@ -297,49 +291,38 @@ test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secret
 
   const inst = mountIfBrowser(win, mockV3);
   try {
-    const portal = inst.openQuickSettings();
-    const card = portal.bodyEl.querySelector('[data-testid="ko-qs-card"]');
-    assert.ok(card);
-
+    assert.equal(inst.openQuickSettings(), true);
+    const toggleNodes = walkUiNodes(overlayCtrl.getTree()).filter((n) => n.type === 'toggle');
     // Exact 4-switch invariant preserved
-    assert.equal(card.querySelectorAll('input[role="switch"]').length, 4);
+    assert.equal(toggleNodes.length, 4);
 
-    // Click 3rd engine card (외부 API)
-    const cloudBtn = card.querySelector('[data-testid="ko-qs-engine-cloud-api"]');
-    assert.ok(cloudBtn);
-    cloudBtn.click();
-    const cloudSection = card.querySelector('[data-testid="ko-qs-cloud-section"]');
-    assert.equal(cloudSection.hidden, false);
+    // Select 3rd engine option (외부 API)
+    const engineSeg = findNodeById(overlayCtrl.getTree(), 'qs-engine-segmented');
+    assert.ok(engineSeg.options.some((o) => o.value === 'cloud-api'));
+    overlayCtrl.triggerChange('provider', 'cloud-api');
+    assert.equal(isNodeVisible(findNodeById(overlayCtrl.getTree(), 'qs-cloud-section'), overlayCtrl.getState()), true);
 
     // Switch preset to anthropic -> fills baseUrl ONLY, ZERO hardcoded model names before API fetch
-    const presetSel = card.querySelector('[data-testid="ko-qs-cloud-preset"]');
-    presetSel.value = 'anthropic';
-    presetSel.dispatchEvent(new win.Event('change'));
+    overlayCtrl.triggerChange('cloudPreset', 'anthropic');
     await new Promise((r) => setTimeout(r, 15));
-    assert.equal(card.querySelector('[data-testid="ko-qs-cloud-url"]').value, CLOUD_API_PRESETS.anthropic.baseUrl);
-    assert.equal(card.querySelector('[data-testid="ko-qs-cloud-model"]').value, '');
-    const anthPreFetchOpts = Array.from(
-      card.querySelectorAll('[data-testid="ko-qs-cloud-model-select"] option')
-    ).map((o) => o.value);
+    assert.equal(overlayCtrl.getState().cloudBaseUrl, CLOUD_API_PRESETS.anthropic.baseUrl);
+    assert.equal(overlayCtrl.getState().cloudModel, '');
+    const anthPreFetchOpts = findNodeById(overlayCtrl.getTree(), 'qs-cloud-model-select').options.map((o) => o.value);
     assert.deepEqual(anthPreFetchOpts, ['', '__custom__']);
 
     // Select custom model input and enter an active Anthropic model ID
-    const modelSel = card.querySelector('[data-testid="ko-qs-cloud-model-select"]');
-    const modelInp = card.querySelector('[data-testid="ko-qs-cloud-model"]');
-    modelSel.value = '__custom__';
-    modelSel.dispatchEvent(new win.Event('change'));
-    assert.equal(modelInp.hidden, false);
-    modelInp.value = 'claude-sonnet-5-5';
+    overlayCtrl.triggerChange('cloudModelSelection', '__custom__');
+    assert.equal(isNodeVisible(findNodeById(overlayCtrl.getTree(), 'qs-cloud-model-custom'), overlayCtrl.getState()), true);
+    overlayCtrl.triggerChange('cloudModel', 'claude-sonnet-5-5');
 
     // Enter API key & click Connection Test -> saves secret into ctx.secrets, clears input, probes via secretHeaders
-    const keyInp = card.querySelector('[data-testid="ko-qs-cloud-apikey"]');
-    keyInp.value = 'sk-ant-secret-value-12345';
-    card.querySelector('[data-testid="ko-qs-cloud-test"]').click();
+    overlayCtrl.triggerChange('cloudApiKeyDraft', 'sk-ant-secret-value-12345');
+    overlayCtrl.triggerAction('test-cloud');
     await new Promise((r) => setTimeout(r, 25));
 
     assert.equal(secretsMap.get(getCloudSecretKeyForPreset('anthropic')), 'sk-ant-secret-value-12345');
-    assert.equal(keyInp.value, '', 'Password input must clear immediately after saving secret');
-    assert.equal(card.querySelector('[data-testid="ko-qs-cloud-test-result"]').getAttribute('data-kind'), 'ok');
+    assert.equal(overlayCtrl.getState().cloudApiKeyDraft, '', 'Password input must clear immediately after saving secret');
+    assert.equal(findNodeById(overlayCtrl.getTree(), 'qs-cloud-test-result').tone, 'ok');
     assert.equal(netCalls.length, 1);
     assert.equal(netCalls[0].url, 'https://api.anthropic.com/v1/messages');
     assert.deepEqual(JSON.parse(JSON.stringify(netCalls[0].init.secretHeaders)), {
@@ -347,7 +330,7 @@ test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secret
     });
 
     // Click Save -> saves provider='cloud-api' & cloudApiConfig WITHOUT any plaintext key in settings
-    card.querySelector('[data-testid="ko-qs-save"]').click();
+    overlayCtrl.triggerAction('save-settings');
     await new Promise((r) => setTimeout(r, 25));
 
     assert.equal(inst.getStatus().provider, 'cloud-api');
@@ -358,11 +341,10 @@ test('Quick Settings UI renders 3rd 외부 API card, saves secret via ctx.secret
     assert.equal(JSON.stringify(lastSaved).includes('sk-ant-secret-value-12345'), false);
 
     // Reopen modal & delete secret key
-    const portal2 = inst.openQuickSettings();
+    assert.equal(inst.openQuickSettings(), true);
     await new Promise((r) => setTimeout(r, 15));
-    const card2 = portal2.bodyEl.querySelector('[data-testid="ko-qs-card"]');
-    assert.equal(card2.querySelector('[data-testid="ko-qs-cloud-key-status"]').getAttribute('data-state'), 'saved');
-    card2.querySelector('[data-testid="ko-qs-cloud-key-delete"]').click();
+    assert.equal(findNodeById(overlayCtrl.getTree(), 'qs-cloud-key-status').variant, 'ok');
+    overlayCtrl.triggerAction('delete-cloud-key');
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(secretsMap.has(getCloudSecretKeyForPreset('anthropic')), false);
   } finally {
@@ -618,14 +600,15 @@ test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini
 
   // 5. Quick Settings UI: model select dropdown + live [불러오기] + custom manual input toggle
   const win = new Window({ url: 'http://127.0.0.1:4243/' });
-  const doc = win.document;
   const secretsMap = new Map([[getCloudSecretKeyForPreset('openai'), 'sk-live-test']]);
+  const overlayCtrl = createDeclarativeOverlayController();
   const mockV3 = {
     apiVersion: 3,
-    meta: { pluginId: 'ko-thought-translator', displayName: 'Translator', version: '3.2.0', trustLevel: 'trusted', sourceSchemaVersion: 3 },
+    meta: { pluginId: 'ko-thought-translator', displayName: 'Translator', version: '6.1.0', trustLevel: 'trusted', sourceSchemaVersion: 4 },
     env: {
       surface: 'desktop',
       layoutMode: 'desktop',
+      hostVersion: '6.1.0',
       capabilities: {
         hasNetHttps: true,
         hasLocalLoopback: true,
@@ -638,15 +621,9 @@ test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini
     },
     ui: {
       registerStatusItem: (spec) => ({ id: spec.id, update() {}, dispose() {} }),
-      registerSettingsPage: (spec) => ({ id: spec.id, open: () => null, dispose() {} }),
+      registerSettingsPage: (spec) => ({ id: spec.id, open: () => null, update() {}, dispose() {} }),
       registerCommand: () => ({ unregister() {}, dispose() {} }),
-      openModal: (opts = {}) => {
-        const dlg = doc.createElement('dialog');
-        const bodyEl = doc.createElement('div');
-        dlg.appendChild(bodyEl);
-        doc.body.appendChild(dlg);
-        return { element: dlg, bodyEl, close() { dlg.remove(); if (opts.onClose) opts.onClose(); } };
-      },
+      openModal: (opts = {}) => overlayCtrl.openModal(opts),
       injectStyle() {},
       removeStyle() {},
     },
@@ -682,30 +659,27 @@ test('fetchCloudApiModels parses live model lists from OpenAI, Anthropic, Gemini
   };
   const inst = mountIfBrowser(win, mockV3);
   try {
-    const portal = inst.openQuickSettings();
-    const card = portal.bodyEl.querySelector('[data-testid="ko-qs-card"]');
-    card.querySelector('[data-testid="ko-qs-engine-cloud-api"]').click();
+    assert.equal(inst.openQuickSettings(), true);
+    overlayCtrl.triggerChange('provider', 'cloud-api');
     await new Promise((r) => setTimeout(r, 30));
 
-    const modelSel = card.querySelector('[data-testid="ko-qs-cloud-model-select"]');
-    const modelInp = card.querySelector('[data-testid="ko-qs-cloud-model"]');
+    const modelSel = findNodeById(overlayCtrl.getTree(), 'qs-cloud-model-select');
+    const modelInpNode = findNodeById(overlayCtrl.getTree(), 'qs-cloud-model-custom');
     assert.ok(modelSel);
-    assert.equal(modelInp.hidden, true);
-    const optValues = Array.from(modelSel.querySelectorAll('option')).map((o) => o.value);
+    assert.equal(isNodeVisible(modelInpNode, overlayCtrl.getState()), false);
+    const optValues = modelSel.options.map((o) => o.value);
     assert.equal(optValues.includes('gpt-6-astra'), true, 'Auto-fetched live vendor model should appear in select');
     assert.equal(optValues.includes('gpt-6-luna'), true);
     assert.equal(optValues.includes('__custom__'), true);
 
-    // Select gpt-6-luna from dropdown -> syncs to modelInp
-    modelSel.value = 'gpt-6-luna';
-    modelSel.dispatchEvent(new win.Event('change'));
-    assert.equal(modelInp.value, 'gpt-6-luna');
-    assert.equal(modelInp.hidden, true);
+    // Select gpt-6-luna from dropdown -> syncs to cloudModel state
+    overlayCtrl.triggerChange('cloudModelSelection', 'gpt-6-luna');
+    assert.equal(overlayCtrl.getState().cloudModel, 'gpt-6-luna');
+    assert.equal(isNodeVisible(findNodeById(overlayCtrl.getTree(), 'qs-cloud-model-custom'), overlayCtrl.getState()), false);
 
     // Select __custom__ -> reveals manual input
-    modelSel.value = '__custom__';
-    modelSel.dispatchEvent(new win.Event('change'));
-    assert.equal(modelInp.hidden, false);
+    overlayCtrl.triggerChange('cloudModelSelection', '__custom__');
+    assert.equal(isNodeVisible(findNodeById(overlayCtrl.getTree(), 'qs-cloud-model-custom'), overlayCtrl.getState()), true);
   } finally {
     inst.dispose();
     win.happyDOM.close();

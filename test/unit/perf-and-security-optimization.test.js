@@ -144,7 +144,7 @@ test('ThinkingTranslator streaming-safe slot preservation: never aborts unchange
     await secondBatchPromise;
     assert.equal(wrap.children[1].textContent, '토큰이 추가된 꼬리 문단입니다.');
     assert.equal(
-      edit.__agyLastSnapshot,
+      translator.getHostState(edit).lastSnapshot,
       'First finalized paragraph.\n\nStreaming tail two with more tokens.'
     );
 
@@ -162,9 +162,9 @@ test('ThinkingTranslator streaming-safe slot preservation: never aborts unchange
     deferredByText.get('Second turn paragraph.').resolve('두 번째 턴 문단입니다.');
     await turn2Promise;
     assert.equal(edit.querySelector('.agy-ko-thought-wrap').children[0].textContent, '두 번째 턴 문단입니다.');
-    assert.equal(edit.__agyLastSnapshot, 'Second turn paragraph.\n\n이미 한국어 문단');
+    assert.equal(translator.getHostState(edit).lastSnapshot, 'Second turn paragraph.\n\n이미 한국어 문단');
 
-    // 4) Explicit host __agyAbortCtrl.abort() cancels both surviving and newly added slot jobs
+    // 4) Explicit host abortCtrl.abort() cancels both surviving and newly added slot jobs
     edit.querySelector('div').innerHTML = '<p>Keep slot A.</p><p>Tail slot B.</p>';
     translator.processCursorEdit(edit);
     const pA = timers.flushAll();
@@ -173,8 +173,8 @@ test('ThinkingTranslator streaming-safe slot preservation: never aborts unchange
     translator.processCursorEdit(edit);
     const pB = timers.flushAll();
     await Promise.resolve();
-    assert.ok(edit.__agyAbortCtrl);
-    edit.__agyAbortCtrl.abort();
+    assert.ok(translator.getHostState(edit).abortCtrl);
+    translator.getHostState(edit).abortCtrl.abort();
     assert.equal(signalsByText.get('Keep slot A.').aborted, true);
     assert.equal(signalsByText.get('Tail slot B updated.').aborted, true);
     deferredByText.get('Keep slot A.').resolve('중단A');

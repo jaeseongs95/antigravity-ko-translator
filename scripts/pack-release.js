@@ -34,6 +34,7 @@ const {
 const { validateAddonManifestContract } = require('../host/addon-registry');
 const {
   WINDOWS_RESERVED_NAME_RE,
+  hasControlChar,
   lstatNoFollow,
   assertSafeLocalPath,
   assertSafeExistingDirectory,
@@ -66,14 +67,28 @@ function sha256Hex(buffer) {
 }
 
 function assertSafeRelativeEntryPath(relPath) {
-  const clean = String(relPath || '').replaceAll('\\', '/');
-  if (!clean || clean.startsWith('/') || /^[A-Za-z]:/.test(clean) || /[\u0000-\u001f\u007f]/.test(clean)) {
+  const raw = String(relPath || '');
+  const clean = raw.replaceAll('\\', '/');
+  if (
+    !clean ||
+    clean !== clean.trim() ||
+    clean.startsWith('/') ||
+    /^[A-Za-z]:/.test(clean) ||
+    hasControlChar(clean)
+  ) {
     throw new Error(`ERR_RELEASE_UNSAFE_ENTRY_PATH:${clean}`);
   }
   const segs = clean.split('/');
   if (
     segs.some(
-      (s) => !s || s === '.' || s === '..' || WINDOWS_RESERVED_NAME_RE.test(s) || s.includes(':') || /[. ]$/.test(s)
+      (s) =>
+        !s ||
+        s === '.' ||
+        s === '..' ||
+        s.startsWith(' ') ||
+        WINDOWS_RESERVED_NAME_RE.test(s) ||
+        s.includes(':') ||
+        /[. ]$/.test(s)
     )
   ) {
     throw new Error(`ERR_RELEASE_UNSAFE_ENTRY_PATH:${clean}`);

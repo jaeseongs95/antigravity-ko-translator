@@ -615,7 +615,7 @@ function collectAllSettingsValidationErrorCodesFromSource() {
   const cloudValSlice = extractSourceSlice(cloudSrc, 'function validateCloudApiConfig', 'function buildCloudApiUrl');
   for (const c of collectErrorCodesFromSourceText(cloudValSlice)) codes.add(c);
 
-  const customValSlice = extractSourceSlice(customSrc, 'function sanitizeBodyTemplate', 'function createCustomProviderAdapter');
+  const customValSlice = extractSourceSlice(customSrc, 'function validateCustomProviderSpec', 'module.exports');
   for (const c of collectErrorCodesFromSourceText(customValSlice)) codes.add(c);
 
   return codes;

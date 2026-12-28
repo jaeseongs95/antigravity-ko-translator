@@ -1,7 +1,7 @@
 {
   "name": "antigravity-ko-translator",
-  "version": "6.0.0",
-  "description": "Antigravity Korean Thinking & Static UI Translator for Desktop & Remote Web (Extenra v6.0.0+ AddonManifest.v4 Native Multi-File CJS Bundle + Zero Runtime Dependencies + Cloud API via ctx.secrets + Live Vendor /models + SRI-Pinned Modular Userscript).",
+  "version": "6.1.0",
+  "description": "Antigravity Korean Thinking & Static UI Translator for Desktop & Remote Web (Extenra v6.1.0+ AddonManifest.v4 Native Multi-File CJS Bundle + Tier-2 Declarative Closed Shadow DOM + AnalyzerPolicyV1 + Zero Runtime Dependencies + Cloud API via ctx.secrets + Live Vendor /models + SRI-Pinned Modular Userscript).",
   "private": true,
   "scripts": {
     "build": "node ./scripts/build.js",

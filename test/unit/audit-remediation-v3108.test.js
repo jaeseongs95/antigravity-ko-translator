@@ -469,11 +469,9 @@ test('v3.10.8: URL secret detector blocks %3F/%23/%09/%253B across all 6 setting
         },
       });
       ui.openModal();
-      const root = ui.getOpenModalRoot();
-      const baseInput = root.querySelector('[data-testid="ko-qs-llm-url"]');
-      const saveBtn = root.querySelector('[data-testid="ko-qs-save"]');
-      baseInput.value = 'http://127.0.0.1:11434/v1?%09password=UI_SECRET';
-      saveBtn.click();
+      const handle = ui.getActiveOverlayHandle();
+      handle.triggerChange('llmBaseUrl', 'http://127.0.0.1:11434/v1?%09password=UI_SECRET');
+      handle.triggerAction('save-settings');
       await new Promise((r) => setTimeout(r, 10));
       assert.equal(saveCalls.length, 0, 'Quick Settings UI must reject %09password URL before calling saveSettings');
       ui.dispose();

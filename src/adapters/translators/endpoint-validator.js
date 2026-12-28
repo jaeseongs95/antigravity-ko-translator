@@ -276,7 +276,7 @@ function isHttpsNonLoopbackEndpoint(rawUrl) {
   try {
     const parsed = validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps: true });
     return parsed.protocol === 'https:' && !isCanonicalLoopbackHost(parsed.hostname);
-  } catch (_err) {
+  } catch {
     return false;
   }
 }
@@ -298,7 +298,7 @@ function safeParseUrl(rawUrl) {
   }
   try {
     return new URL(rawUrl);
-  } catch (_err) {
+  } catch {
     return null;
   }
 }
@@ -329,10 +329,11 @@ function validateTranslationEndpointUrl(rawUrl, { allowRemoteHttps = false } = {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     throw new TypeError(ENDPOINT_FIXED_MESSAGES.NON_EMPTY_STRING);
   }
-  if (URL_CONTROL_CHAR_RE.test(rawUrl) || URL_INVISIBLE_BIDI_CHAR_RE.test(rawUrl) || rawUrl.includes('\\')) {
+  const safeRawUrl = '' + rawUrl;
+  if (URL_CONTROL_CHAR_RE.test(safeRawUrl) || URL_INVISIBLE_BIDI_CHAR_RE.test(safeRawUrl) || safeRawUrl.includes('\\')) {
     throw new RangeError(ENDPOINT_FIXED_MESSAGES.CONTROL_OR_BACKSLASH);
   }
-  const trimmed = rawUrl.trim();
+  const trimmed = safeRawUrl.trim();
   const parsed = safeParseUrl(trimmed);
   if (!parsed) {
     throw new RangeError(ENDPOINT_FIXED_MESSAGES.MALFORMED);

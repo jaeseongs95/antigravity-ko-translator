@@ -180,7 +180,7 @@ test(
   });
 
   test(
-    'Defect-1+F2 (Real Chromium): Modular src/ bundle setup(ctx) statusbar button, Shadow DOM quick modal saveSettings, and Shift+click instant toggle',
+    'Defect-1+F2 (Real Chromium): Modular src/ bundle setup(ctx) statusbar button, Tier-2 Declarative Closed Shadow DOM quick modal saveSettings, and Shift+click instant toggle',
     { skip: CHROME_SKIP_REASON },
     async () => {
     assert.ok(
@@ -215,18 +215,60 @@ test(
       register() { legacyStatusbarRegisterCalls += 1; },
       unregister() {}
     };
+    let activeHostModal = null;
+    function renderDeclarativeNode(node, state, onChange, onAction) {
+      if (!node || typeof node !== 'object') return document.createTextNode('');
+      const el = document.createElement('div');
+      if (node.id) el.setAttribute('data-node-id', node.id);
+      if (node.type === 'toggle') {
+        const inp = document.createElement('input');
+        inp.type = 'checkbox';
+        inp.setAttribute('role', 'switch');
+        inp.checked = Boolean(state[node.field]);
+        inp.setAttribute('data-field', node.field);
+        inp.addEventListener('change', () => onChange({ field: node.field, value: inp.checked, state }));
+        el.appendChild(inp);
+      } else if (node.type === 'segmented') {
+        for (const opt of node.options || []) {
+          const btn = document.createElement('button');
+          btn.setAttribute('data-field', node.field);
+          btn.setAttribute('data-value', opt.value);
+          btn.textContent = opt.label;
+          btn.addEventListener('click', () => onChange({ field: node.field, value: opt.value, state }));
+          el.appendChild(btn);
+        }
+      } else if (node.type === 'input') {
+        const inp = document.createElement('input');
+        inp.type = node.inputType || 'text';
+        inp.value = String(state[node.field] ?? '');
+        inp.setAttribute('data-field', node.field);
+        inp.addEventListener('input', () => onChange({ field: node.field, value: inp.value, state }));
+        el.appendChild(inp);
+      } else if (node.type === 'button') {
+        const btn = document.createElement('button');
+        btn.setAttribute('data-action-id', node.actionId);
+        btn.textContent = node.label || '';
+        btn.addEventListener('click', () => onAction({ actionId: node.actionId, state }));
+        el.appendChild(btn);
+      } else if (Array.isArray(node.children)) {
+        for (const child of node.children) {
+          el.appendChild(renderDeclarativeNode(child, state, onChange, onAction));
+        }
+      }
+      return el;
+    }
     window.__mockAddonHost = {
       apiVersion: 3,
       meta: {
         pluginId: 'ko-thought-translator',
         displayName: 'ko-thought-translator',
-        version: '6.0.0',
+        version: '6.1.0',
         trustLevel: 'trusted',
         sourceSchemaVersion: 4
       },
       env: {
         surface: 'desktop',
-        hostVersion: '6.0.0',
+        hostVersion: '6.1.0',
         capabilities: { hasSettingsBridge: true }
       },
       settingsBridge: {
@@ -259,13 +301,12 @@ test(
             }
           };
         },
-        registerSettingsPage() { return { dispose() {} }; },
+        registerSettingsPage() { return { update() {}, dispose() {} }; },
         registerCommand() { return { update() {}, dispose() {} }; },
         openModal(opts = {}) {
           const dlg = document.createElement('dialog');
           dlg.setAttribute('data-addon-host-modal-dialog', '1');
           dlg.setAttribute('data-addon-host-placement', (opts.placement && opts.placement.zone) || 'surface-center');
-          // Simulate Extenra v5.0.0 V3 overlay dialog centering beneath 36px titlebar
           const modalWidth = opts.placement && Number.isFinite(opts.placement.width) ? opts.placement.width : 516;
           dlg.style.position = 'fixed';
           dlg.style.inset = '36px 0 0 0';
@@ -275,23 +316,34 @@ test(
           dlg.style.maxWidth = 'calc(100vw - 24px)';
           dlg.style.maxHeight = 'calc(100vh - 56px)';
           dlg.style.overflow = 'auto';
-          dlg.style.padding = '0';
+          dlg.style.padding = '16px';
           dlg.style.border = 'none';
-          dlg.style.background = 'transparent';
           const host = document.createElement('div');
           dlg.appendChild(host);
-          const sr = host.attachShadow({ mode: 'open' });
-          const bodyEl = document.createElement('div');
-          sr.appendChild(bodyEl);
+          const closedSr = host.attachShadow({ mode: 'closed' });
+          let curTree = opts.tree;
+          let curState = { ...(opts.state || {}) };
+          function paint() {
+            closedSr.replaceChildren(renderDeclarativeNode(curTree, curState, opts.onChange, opts.onAction));
+          }
+          paint();
           document.body.appendChild(dlg);
           dlg.showModal();
+          activeHostModal = { dlg, closedSr, getTree: () => curTree, getState: () => curState };
           return {
-            id: 'e2e-modal',
-            element: dlg,
-            bodyEl,
+            overlayId: 'e2e-modal',
+            element: null,
+            bodyEl: null,
+            getElementById: () => null,
+            update(nextTree, nextState) {
+              if (nextTree) curTree = nextTree;
+              if (nextState) curState = { ...nextState };
+              paint();
+            },
             close() {
               if (dlg.open) dlg.close();
               dlg.remove();
+              activeHostModal = null;
               if (opts.onClose) opts.onClose();
             }
           };
@@ -309,12 +361,12 @@ test(
       const initialLabel = btn0 ? btn0.label : null;
       btn0.onClick({ sessionId: 's1' });
       const dlg = document.querySelector('dialog[data-addon-host-modal-dialog="1"]');
-      const sr = dlg && dlg.firstElementChild && dlg.firstElementChild.shadowRoot;
-      const cardEl = sr && sr.querySelector('[data-testid="ko-qs-card"]');
-      const modalOpened = Boolean(cardEl);
-      const switchCount = sr ? sr.querySelectorAll('input[role="switch"]').length : 0;
-      const legacyCheckboxCount = sr ? sr.querySelectorAll('.ko-qs-checkbox').length : -1;
-      const hasDuplicateEnabledSwitch = Boolean(sr && sr.querySelector('[data-testid="ko-qs-opt-enabled"]'));
+      const closedSr = activeHostModal && activeHostModal.closedSr;
+      const hostShadowExposed = Boolean(dlg && dlg.firstElementChild && dlg.firstElementChild.shadowRoot);
+      const modalOpened = Boolean(dlg && closedSr);
+      const switchCount = closedSr ? closedSr.querySelectorAll('input[role="switch"]').length : 0;
+      const legacyCheckboxCount = closedSr ? closedSr.querySelectorAll('.ko-qs-checkbox').length : -1;
+      const hasDuplicateEnabledSwitch = Boolean(closedSr && closedSr.querySelector('[data-field="enabled"]'));
       const modalRect = dlg ? dlg.getBoundingClientRect() : null;
       const modalCenterOffsetX = modalRect ? Math.abs((modalRect.left + modalRect.width / 2) - window.innerWidth / 2) : 9999;
       const modalCenterOffsetY = modalRect
@@ -322,9 +374,11 @@ test(
         : 9999;
       const modalLeft = modalRect ? Math.round(modalRect.left) : -1;
       const modalTop = modalRect ? Math.round(modalRect.top) : -1;
-      sr.querySelector('[data-testid="ko-qs-engine-local-llm"]').click();
-      sr.querySelector('[data-testid="ko-qs-llm-model"]').value = 'gemma3:12b';
-      sr.querySelector('[data-testid="ko-qs-save"]').click();
+      closedSr.querySelector('button[data-field="provider"][data-value="local-llm"]').click();
+      const modelInp = closedSr.querySelector('input[data-field="llmModel"]');
+      modelInp.value = 'gemma3:12b';
+      modelInp.dispatchEvent(new Event('input'));
+      closedSr.querySelector('button[data-action-id="save-settings"]').click();
       await new Promise((r) => setTimeout(r, 80));
       const labelAfterModalSave = sbMap.get('ko-translator').label;
 
@@ -339,6 +393,7 @@ test(
         legacyStatusbarRegisterCalls,
         initialLabel,
         modalOpened,
+        hostShadowExposed,
         switchCount,
         legacyCheckboxCount,
         hasDuplicateEnabledSwitch,
@@ -375,9 +430,10 @@ test(
       const m = dumped.match(/<pre id="e2e-result">([\s\S]*?)<\/pre>/);
       assert.ok(m, 'Chromium output must contain #e2e-result');
       const result = JSON.parse(m[1].replace(/&quot;/g, '"'));
-      assert.equal(result.legacyStatusbarRegisterCalls, 0, 'v5.0.0 must ignore legacy window.statusbarAddons');
+      assert.equal(result.legacyStatusbarRegisterCalls, 0, 'v6.1.0 must ignore legacy window.statusbarAddons');
       assert.equal(result.initialLabel, '번역:구글');
       assert.equal(result.modalOpened, true);
+      assert.equal(result.hostShadowExposed, false, 'Closed Shadow DOM must keep shadowRoot opaque (null)');
       assert.equal(result.switchCount, 4, 'All 4 popup toggles must render as role="switch" slide switches');
       assert.equal(result.legacyCheckboxCount, 0, 'Zero legacy checkboxes may remain in the popup');
       assert.equal(result.hasDuplicateEnabledSwitch, false, 'Duplicate enabled checkbox must remain merged');

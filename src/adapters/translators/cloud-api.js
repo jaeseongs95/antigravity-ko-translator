@@ -265,15 +265,15 @@ function validateCloudApiConfig(rawCfg = {}, { requireModel = false } = {}) {
     : DEFAULT_CLOUD_API_CONFIG.timeoutMs;
 
   return {
-    preset: preset.id,
-    protocol: preset.protocol,
-    label: preset.label,
-    secretKey: preset.secretKey,
-    headerName: preset.headerName,
-    headerPrefix: preset.headerPrefix,
+    preset: '' + preset.id,
+    protocol: '' + preset.protocol,
+    label: '' + preset.label,
+    secretKey: '' + preset.secretKey,
+    headerName: '' + preset.headerName,
+    headerPrefix: '' + preset.headerPrefix,
     baseUrl: `${parsed.origin}${stripTrailingSlashes(parsed.pathname)}`,
-    hostname: parsed.hostname,
-    model: rawModel,
+    hostname: '' + parsed.hostname,
+    model: '' + rawModel,
     timeoutMs,
   };
 }
@@ -552,7 +552,7 @@ async function readCloudErrorResponse(res) {
   let rawText = '';
   try {
     rawText = String((await res.text()) || '').trim();
-  } catch (_err) {
+  } catch {
     return { rawBodyForParamProbe: '', providerCode: '' };
   }
   if (!rawText) return { rawBodyForParamProbe: '', providerCode: '' };
@@ -560,7 +560,7 @@ async function readCloudErrorResponse(res) {
   let providerCode;
   try {
     providerCode = extractAllowlistedProviderCodeFromJson(JSON.parse(bounded));
-  } catch (_jsonErr) {
+  } catch {
     providerCode = '';
   }
   return { rawBodyForParamProbe: bounded, providerCode };
@@ -890,6 +890,32 @@ function buildCloudFetchFailureOutcome(res, providerCode) {
   return { ok: false, status, detail: providerCode, hasRes: Boolean(res), res: null };
 }
 
+function hasFallbackFlag(flags, flagName) {
+  switch (flagName) {
+    case 'omitTemperature':
+      return flags.omitTemperature;
+    case 'omitReasoning':
+      return flags.omitReasoning;
+    case 'omitJsonMode':
+      return flags.omitJsonMode;
+    default:
+      return true;
+  }
+}
+
+function withFallbackFlag(flags, flagName) {
+  switch (flagName) {
+    case 'omitTemperature':
+      return { ...flags, omitTemperature: true };
+    case 'omitReasoning':
+      return { ...flags, omitReasoning: true };
+    case 'omitJsonMode':
+      return { ...flags, omitJsonMode: true };
+    default:
+      return flags;
+  }
+}
+
 async function executeCloudFetchWithFallback({
   validated,
   userPrompt,
@@ -909,10 +935,10 @@ async function executeCloudFetchWithFallback({
     const status = res ? Number(res.status) || 0 : 0;
     const { rawBodyForParamProbe, providerCode } = await readCloudErrorResponse(res);
     const unsupportedFlag = detectUnsupportedRequestParam(status, rawBodyForParamProbe, req.body);
-    if (!unsupportedFlag || flags[unsupportedFlag]) {
+    if (!unsupportedFlag || hasFallbackFlag(flags, unsupportedFlag)) {
       return buildCloudFetchFailureOutcome(res, providerCode);
     }
-    flags = { ...flags, [unsupportedFlag]: true };
+    flags = withFallbackFlag(flags, unsupportedFlag);
     if (typeof onUnsupportedFlag === 'function') {
       onUnsupportedFlag(unsupportedFlag);
     }
@@ -1006,7 +1032,7 @@ function createFormattedCloudOutcomeError(outcome) {
 
 function createCloudApiAdapter({
   cloudApiConfigPort,
-  fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
+  fetchFn = typeof fetch === 'function' ? (url, init) => fetch(url, init) : null,
   maxConcurrency = 4,
   maxBatchItems = 8,
   maxBatchChars = 3000,
@@ -1083,7 +1109,7 @@ function createCloudApiAdapter({
       try {
         const cfg = validateCloudApiConfig(cloudApiConfigPort.getCloudApiConfig());
         return cfg.model ? `외부 API (${cfg.label} · ${cfg.model})` : `외부 API (${cfg.label})`;
-      } catch (_err) {
+      } catch {
         return '외부 API (OpenAI · Claude · Gemini)';
       }
     },

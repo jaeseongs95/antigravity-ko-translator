@@ -148,25 +148,25 @@ test('host CLI --status is 100% read-only and --install/--uninstall/--rollback m
   const { dir, pluginDir, paths } = makeTempEnv();
   try {
     const before = buildStatusReport(paths);
-    assert.equal(before.version, '6.0.0');
+    assert.equal(before.version, '6.1.0');
     assert.equal(before.manifestSchema, 'AddonManifest.v4');
     assert.equal(before.manifestRegistered, false);
     assert.equal(before.addonHostInstalled, false);
     assert.equal(fs.existsSync(paths.MANIFEST_PATH), false);
 
-    // Simulate installed shared host loader with older vs compatible hostVersion (Extenra v6.0.0)
-    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"5.0.0"};\n', 'utf8');
+    // Simulate installed shared host loader with older vs compatible hostVersion (Extenra v6.1.0)
+    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.0.0"};\n', 'utf8');
     const oldStatus = buildStatusReport(paths);
     assert.equal(oldStatus.addonHostInstalled, true);
-    assert.equal(oldStatus.addonHostVersion, '5.0.0');
+    assert.equal(oldStatus.addonHostVersion, '6.0.0');
     assert.equal(oldStatus.addonHostCompatible, false);
 
-    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.0.0"};\n', 'utf8');
+    fs.writeFileSync(paths.LOADER_SCRIPT_PATH, '// ADDON_HOST_LOADER_V2\nconst HOST_CFG = {"hostVersion":"6.1.0"};\n', 'utf8');
 
     const inst = await runCli(['--install'], paths);
     assert.equal(inst.status, 'INSTALLED');
     assert.equal(inst.addonHostInstalled, true);
-    assert.equal(inst.addonHostVersion, '6.0.0');
+    assert.equal(inst.addonHostVersion, '6.1.0');
     assert.equal(inst.addonHostCompatible, true);
     assert.equal(inst.settingsInitialized, true);
     assert.equal(fs.existsSync(paths.MANIFEST_PATH), true);

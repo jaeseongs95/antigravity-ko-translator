@@ -4,7 +4,7 @@
  * Explicit, Zero-Daemon Addon CLI for `ko-thought-translator` (AddonManifest.v4).
  *
  * Zero `app.asar` mutation: `app.asar` install/rollback belongs solely to
- * Extenra (`>= v6.0.0`). This CLI manages ONLY this plugin's
+ * Extenra (`>= v6.1.0`). This CLI manages ONLY this plugin's
  * manifest registration in `<appDir>/addons.d/ko-thought-translator.json` and isolated settings.
  *
  * Commands:
@@ -40,14 +40,14 @@ const {
 let cachedPkgVersion = null;
 function getPkgVersion() {
   if (!cachedPkgVersion) {
-    cachedPkgVersion = require('../package.json').version || '6.0.0';
+    cachedPkgVersion = require('../package.json').version || '6.1.0';
   }
   return cachedPkgVersion;
 }
-const MIN_REQUIRED_HOST_VERSION = '6.0.0';
+const MIN_REQUIRED_HOST_VERSION = '6.1.0';
 const MANIFEST_SCHEMA_LABEL = 'AddonManifest.v4';
 const HOST_INSTALL_HINT =
-  'Install/upgrade Extenra (>= v6.0.0) via `addon-host --upgrade` and approve trust-policy v2 via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
+  'Install/upgrade Extenra (>= v6.1.0) via `addon-host --upgrade` and approve trust-policy v2 via `addon-host trust approve ko-thought-translator` (using real copied plugin files, zero symlinks).';
 const TRUST_APPROVE_HINT =
   'Run `addon-host trust approve ko-thought-translator` after installing/updating real copied files in `~/.gemini/config/plugins/ko-thought-translator/` (required once for Extenra v6 trust-policy v2 modular bundle pinning).';
 

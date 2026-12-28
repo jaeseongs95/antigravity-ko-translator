@@ -494,29 +494,35 @@ test('trigger-controller: extractTriggerSpanRawText, extra selectors, host ignor
     assert.equal(addListenerCalls, 1);
     assert.equal(typeof capturedListener, 'function');
 
-    // Ignored cases: untrusted, programmatic, non-trigger target
+    // Ignored cases: untrusted, non-trigger target leave auto-expanded state untouched
+    latestTurnBtn.setAttribute('data-agy-auto-expanded', '1');
     capturedListener({ target: latestSpan, isTrusted: false });
-    assert.equal(latestTurnBtn.__agyUserCollapsed, undefined);
-    latestTurnBtn.__agyProgrammaticClick = true;
-    capturedListener({ target: latestSpan, isTrusted: true });
-    latestTurnBtn.__agyProgrammaticClick = false;
-    assert.equal(latestTurnBtn.__agyUserCollapsed, undefined);
+    assert.equal(latestTurnBtn.getAttribute('data-agy-auto-expanded'), '1');
     capturedListener({ target: doc.body, isTrusted: true });
+    assert.equal(latestTurnBtn.getAttribute('data-agy-auto-expanded'), '1');
 
-    // Trusted user click while expanded -> sets __agyUserCollapsed = true & clears auto-expanded attr
+    // Trusted user click while expanded -> records user-collapse in private WeakSet & clears auto-expanded attr
+    let latestClicks = 0;
+    const origLatestClick = latestTurnBtn.click.bind(latestTurnBtn);
+    latestTurnBtn.click = () => {
+      latestClicks += 1;
+      origLatestClick();
+    };
     capturedListener({ target: latestSpan, isTrusted: true });
-    assert.equal(latestTurnBtn.__agyUserCollapsed, true);
     assert.equal(latestTurnBtn.getAttribute('data-agy-auto-expanded'), null);
-
-    // Trusted user click while collapsed -> resets __agyUserCollapsed = false
+    // Subsequent scan must respect user-collapse and NOT auto-expand again
     latestTurnBtn.setAttribute('aria-expanded', 'false');
-    capturedListener({ target: latestSpan, isTrusted: true });
-    assert.equal(latestTurnBtn.__agyUserCollapsed, false);
+    ctrl.scanTriggerButtonsSync();
+    assert.equal(latestClicks, 0, 'user-collapsed trigger must not be auto-expanded again');
 
-    // Disposed state must leave trigger button flags, attributes, and DOM unchanged
+    // Trusted user click while collapsed -> clears user-collapse state so subsequent scan can expand again
+    capturedListener({ target: latestSpan, isTrusted: true });
+    ctrl.scanTriggerButtonsSync();
+    assert.equal(latestClicks, 1, 're-opened trigger must resume auto-expansion eligibility');
+
+    // Disposed state must leave trigger button attributes and DOM unchanged
     latestTurnBtn.setAttribute('aria-expanded', 'true');
     latestTurnBtn.setAttribute('data-agy-auto-expanded', '1');
-    latestTurnBtn.__agyUserCollapsed = false;
     const disposedBtn = doc.createElement('button');
     disposedBtn.setAttribute('data-testid', 'thinking-collapsible-trigger');
     disposedBtn.setAttribute('aria-expanded', 'false');
@@ -525,7 +531,6 @@ test('trigger-controller: extractTriggerSpanRawText, extra selectors, host ignor
 
     disposed = true;
     capturedListener({ target: latestSpan, isTrusted: true });
-    assert.equal(latestTurnBtn.__agyUserCollapsed, false, 'disposed listener must not mutate __agyUserCollapsed');
     assert.equal(latestTurnBtn.getAttribute('data-agy-auto-expanded'), '1', 'disposed listener must not remove auto-expanded attr');
     ctrl.scanTriggerButtonsSync();
     assert.equal(disposedBtn.querySelector('.agy-ko-trigger-label'), null, 'disposed scan must not translate trigger buttons');
@@ -546,15 +551,28 @@ test('trigger-controller: extractTriggerSpanRawText, extra selectors, host ignor
     assert.equal(doc.documentElement.getAttribute('data-agy-hide-thinking'), null);
     assert.equal(oldSpan.style.display, '');
 
-    // Latest-turn fallback returning false when NodeCtor is unavailable
+    // Latest-turn fallback returning false when compareDocumentPosition is unavailable on user-bubble anchor
+    const orphanBtn = doc.createElement('button');
+    orphanBtn.setAttribute('data-testid', 'thinking-collapsible-trigger');
+    orphanBtn.setAttribute('aria-expanded', 'false');
+    orphanBtn.innerHTML = '<span>Thought for 2s</span>';
+    const noCompareDoc = {
+      createElement: doc.createElement.bind(doc),
+      querySelector: () => null,
+      querySelectorAll: (sel) =>
+        sel.includes('user-message-bubble')
+          ? [{}]
+          : sel.includes('thinking-collapsible-trigger')
+            ? [orphanBtn]
+            : [],
+    };
     const noNodeCtrl = createAntigravityTriggerController({
-      targetDoc: doc,
+      targetDoc: noCompareDoc,
       targetWin: {},
       catalog,
     });
-    latestTurnBtn.setAttribute('aria-expanded', 'false');
     noNodeCtrl.scanTriggerButtonsSync(false);
-    assert.equal(latestTurnBtn.getAttribute('aria-expanded'), 'false');
+    assert.equal(orphanBtn.getAttribute('aria-expanded'), 'false');
 
     // Controller with null catalog and button without closest()
     const nullCatCtrl = createAntigravityTriggerController({
@@ -1069,7 +1087,7 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     doc.body.appendChild(koOnlyEdit);
     const dummyBtn = doc.createElement('button');
     translator.processCursorEdit(koOnlyEdit, dummyBtn);
-    assert.equal(koOnlyEdit.__agyLastSnapshot, '한국어만 있는 생각 블록');
+    assert.equal(translator.getHostState(koOnlyEdit).lastSnapshot, '한국어만 있는 생각 블록');
 
     // 3) Block-children mode: sync all-cached, streaming reuse, shrinking, UL async, abort mid-flight
     const blockEdit = doc.createElement('div');
@@ -1097,8 +1115,8 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     assert.equal(wrapChildren.length, 4);
     assert.equal(wrapChildren[1].tagName, 'UL');
     assert.equal(wrapChildren[1].children[0].textContent, '번역: First list item.');
-    // Because slot 2 returned identical text (allTranslated = false), __agyLastSnapshot was not set
-    assert.equal(blockEdit.__agyLastSnapshot, 'Cached item one.\n\ncode()');
+    // Because slot 2 returned identical text (allTranslated = false), lastSnapshot was not set
+    assert.equal(translator.getHostState(blockEdit).lastSnapshot, 'Cached item one.\n\ncode()');
 
     // Now shrink to 2 slots and update slot 2 to reuse matching non-Hangul prevSlot or replace non-matching prevSlot
     blockEdit.querySelector('div').innerHTML = '<p>Unchanged English line.</p><p>Deferred paragraph.</p>';
@@ -1113,18 +1131,18 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     assert.equal(wrapEl.children.length, 2);
 
     // Trigger timer -> starts Deferred paragraph async translation, then interrupt with new snapshot + throwing abort
-    const prevSnapshotBeforeAbort = blockEdit.__agyLastSnapshot;
+    const prevSnapshotBeforeAbort = translator.getHostState(blockEdit).lastSnapshot;
     const flushPromise = timers.flushAll();
     await flushMicrotasks();
-    const origAbort = blockEdit.__agyAbortCtrl.abort.bind(blockEdit.__agyAbortCtrl);
-    blockEdit.__agyAbortCtrl.abort = () => {
+    const origAbort = translator.getHostState(blockEdit).abortCtrl.abort.bind(translator.getHostState(blockEdit).abortCtrl);
+    translator.getHostState(blockEdit).abortCtrl.abort = () => {
       origAbort();
       throw new Error('abort throw');
     };
     blockEdit.querySelector('div').innerHTML = '<ul><li>Deferred list item.</li></ul>';
     translator.processCursorEdit(blockEdit, dummyBtn);
-    assert.equal(blockEdit.__agyPendingSnapshot, 'Deferred list item.');
-    // Resolve old deferred paragraph after abort -> stale result MUST NOT leak into DOM or update __agyLastSnapshot
+    assert.equal(translator.getHostState(blockEdit).pendingSnapshot, 'Deferred list item.');
+    // Resolve old deferred paragraph after abort -> stale result MUST NOT leak into DOM or update lastSnapshot
     deferredMap.get('Deferred paragraph.').resolve('늦은 번역');
     await flushPromise;
     assert.equal(
@@ -1133,20 +1151,20 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
       'aborted paragraph translation must NOT be applied to DOM'
     );
     assert.equal(
-      blockEdit.__agyLastSnapshot,
+      translator.getHostState(blockEdit).lastSnapshot,
       prevSnapshotBeforeAbort,
-      'aborted paragraph translation must NOT overwrite __agyLastSnapshot'
+      'aborted paragraph translation must NOT overwrite lastSnapshot'
     );
     assert.equal(
-      blockEdit.__agyPendingSnapshot,
+      translator.getHostState(blockEdit).pendingSnapshot,
       'Deferred list item.',
-      'stale paragraph finally block must NOT clobber newer __agyPendingSnapshot'
+      'stale paragraph finally block must NOT clobber newer pendingSnapshot'
     );
 
-    // Now start UL deferred item and abort mid-flight -> stale list translation MUST NOT leak into DOM or __agyLastSnapshot
+    // Now start UL deferred item and abort mid-flight -> stale list translation MUST NOT leak into DOM or lastSnapshot
     const flushUlPromise = timers.flushAll();
     await flushMicrotasks();
-    blockEdit.__agyAbortCtrl.abort();
+    translator.getHostState(blockEdit).abortCtrl.abort();
     deferredMap.get('Deferred list item.').resolve('늦은 리스트 번역');
     await flushUlPromise;
     assert.equal(
@@ -1155,12 +1173,12 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
       'aborted UL list translation must NOT be applied to DOM'
     );
     assert.equal(
-      blockEdit.__agyLastSnapshot,
+      translator.getHostState(blockEdit).lastSnapshot,
       prevSnapshotBeforeAbort,
-      'aborted UL list translation must NOT update __agyLastSnapshot'
+      'aborted UL list translation must NOT update lastSnapshot'
     );
-    assert.equal(blockEdit.__agyAbortCtrl, undefined);
-    assert.equal(blockEdit.__agyPendingSnapshot, undefined);
+    assert.equal(translator.getHostState(blockEdit).abortCtrl, undefined);
+    assert.equal(translator.getHostState(blockEdit).pendingSnapshot, undefined);
 
     // 4) Plain-text container mode (blockChildren.length === 0): sync cached & async & abort
     const plainEdit = doc.createElement('div');
@@ -1173,7 +1191,7 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     // Replace existing wrap child & trim extra wrap children on sync hit
     const plainWrap = plainEdit.querySelector('.agy-ko-thought-wrap');
     plainWrap.appendChild(doc.createElement('p'));
-    plainEdit.__agyLastSnapshot = '';
+    translator.getHostState(plainEdit).lastSnapshot = '';
     translator.processCursorEdit(plainEdit, dummyBtn);
     assert.equal(plainWrap.children.length, 1);
 
@@ -1187,15 +1205,15 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     await timers.flushAll();
     assert.equal(plainAsync.querySelector('.agy-ko-thought-wrap p').textContent, '번역: Fresh plain thought text.');
 
-    // Async plain-text with abort mid-flight -> aborted translation MUST NOT mutate DOM or __agyLastSnapshot
-    const plainSnapBeforeAbort = plainAsync.__agyLastSnapshot;
+    // Async plain-text with abort mid-flight -> aborted translation MUST NOT mutate DOM or lastSnapshot
+    const plainSnapBeforeAbort = translator.getHostState(plainAsync).lastSnapshot;
     assert.equal(plainSnapBeforeAbort, 'Fresh plain thought text.');
     plainAsync.querySelector('div').textContent = 'Deferred plain text.';
     plainAsync.querySelector('.agy-ko-thought-wrap').innerHTML = '';
     translator.processCursorEdit(plainAsync, dummyBtn);
     const plainFlush = timers.flushAll();
     await flushMicrotasks();
-    plainAsync.__agyAbortCtrl.abort();
+    translator.getHostState(plainAsync).abortCtrl.abort();
     deferredMap.get('Deferred plain text.').resolve('중단된 평문 번역');
     await plainFlush;
     assert.equal(
@@ -1204,12 +1222,12 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
       'aborted plain-text translation must NOT be written to DOM'
     );
     assert.equal(
-      plainAsync.__agyLastSnapshot,
+      translator.getHostState(plainAsync).lastSnapshot,
       plainSnapBeforeAbort,
-      'aborted plain-text translation must NOT overwrite __agyLastSnapshot'
+      'aborted plain-text translation must NOT overwrite lastSnapshot'
     );
-    assert.equal(plainAsync.__agyAbortCtrl, undefined);
-    assert.equal(plainAsync.__agyPendingSnapshot, undefined);
+    assert.equal(translator.getHostState(plainAsync).abortCtrl, undefined);
+    assert.equal(translator.getHostState(plainAsync).pendingSnapshot, undefined);
 
     // 5) Disabled mode resets active thought host
     translateEnabled = false;
@@ -1285,12 +1303,12 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     await flushMicrotasks();
     // Attach fake active abortCtrl (throwing) and timer on a cursor-edit to test cleanup inside retranslate
     const relEdit = relativeWrap.querySelector('.cursor-edit');
-    relEdit.__agyAbortCtrl = {
+    translator.getHostState(relEdit).abortCtrl = {
       abort() {
         throw new Error('retranslate abort err');
       },
     };
-    relEdit.__agyStreamDebounce = timers.setTimer(() => {});
+    translator.getHostState(relEdit).streamDebounce = timers.setTimer(() => {});
 
     const resKeep = translator.retranslateVisibleThoughts(false);
     assert.equal(resKeep.clearedCache, false);
@@ -1306,12 +1324,12 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     assert.equal(resetPretranslateCalls, 1);
 
     // restoreOriginalCursorEdits aborts pending, clears active timers/abortCtrls, and restores browser spans
-    relEdit.__agyAbortCtrl = {
+    translator.getHostState(relEdit).abortCtrl = {
       abort() {
         throw new Error('restore abort err');
       },
     };
-    relEdit.__agyStreamDebounce = timers.setTimer(() => {});
+    translator.getHostState(relEdit).streamDebounce = timers.setTimer(() => {});
     translator.restoreOriginalCursorEdits();
     assert.equal(abortedAllReason, 'TRANSLATE_THINKING_DISABLED');
     assert.equal(doc.getElementById('bs-static').textContent, 'Thought for 5s');
@@ -1323,7 +1341,7 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
     disposedEdit.innerHTML = '<div><p>Queued thought before dispose.</p></div>';
     doc.body.appendChild(disposedEdit);
     translator.processCursorEdit(disposedEdit);
-    assert.ok(disposedEdit.__agyStreamDebounce, 'processCursorEdit must arm debounce timer before dispose');
+    assert.ok(translator.getHostState(disposedEdit).streamDebounce, 'processCursorEdit must arm debounce timer before dispose');
     disposed = true;
     await timers.flushAll();
     assert.equal(
@@ -1332,7 +1350,7 @@ test('thinking-translator: covers sync/async block lists, plain-text containers,
       'isDisposed() guard must prevent debounce callback from translating into DOM'
     );
     assert.equal(
-      disposedEdit.__agyLastSnapshot,
+      translator.getHostState(disposedEdit).lastSnapshot,
       undefined,
       'isDisposed() guard must not mark disposed thought as translated'
     );
@@ -1349,6 +1367,7 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
     const timers = createManualTimerHarness();
     let disposed = false;
     let activeAbortHost = null;
+    let activeAbortTranslator = null;
     const deferred = new Map();
     const calledTexts = [];
 
@@ -1362,8 +1381,8 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
       translateText(txt) {
         calledTexts.push(txt);
         if (txt === 'Abort immediately on slot one.') {
-          if (activeAbortHost && activeAbortHost.__agyAbortCtrl) {
-            activeAbortHost.__agyAbortCtrl.abort();
+          if (activeAbortHost && activeAbortTranslator && activeAbortTranslator.getHostState(activeAbortHost)?.abortCtrl) {
+            activeAbortTranslator.getHostState(activeAbortHost).abortCtrl.abort();
           }
           return Promise.resolve('중단됨');
         }
@@ -1407,13 +1426,15 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
     rapidEdit.innerHTML = '<div><p>First rapid snapshot.</p></div>';
     doc.body.appendChild(rapidEdit);
     translator.processCursorEdit(rapidEdit);
-    assert.ok(rapidEdit.__agyStreamDebounce);
+    assert.ok(translator.getHostState(rapidEdit).streamDebounce);
     rapidEdit.querySelector('div').innerHTML =
       '<p>Abort immediately on slot one.</p><p>Second slot skipped by abort.</p>';
     translator.processCursorEdit(rapidEdit);
     activeAbortHost = rapidEdit;
+    activeAbortTranslator = translator;
     await timers.flushAll(); // slot 0 aborts synchronously -> slot 1 hits lines 280-282!
     activeAbortHost = null;
+    activeAbortTranslator = null;
     assert.equal(
       calledTexts.includes('First rapid snapshot.'),
       false,
@@ -1430,12 +1451,12 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
       'aborted slot 0 translation must NOT be written into DOM'
     );
     assert.equal(
-      rapidEdit.__agyLastSnapshot,
+      translator.getHostState(rapidEdit).lastSnapshot,
       undefined,
-      'aborted batch must NOT update __agyLastSnapshot'
+      'aborted batch must NOT update lastSnapshot'
     );
-    assert.equal(rapidEdit.__agyAbortCtrl, undefined);
-    assert.equal(rapidEdit.__agyPendingSnapshot, undefined);
+    assert.equal(translator.getHostState(rapidEdit).abortCtrl, undefined);
+    assert.equal(translator.getHostState(rapidEdit).pendingSnapshot, undefined);
 
     // 2) Plain-text wrap empty at resolve time (lines 366-367) and extra children trimmed (lines 369-370)
     const plainAppendEdit = doc.createElement('div');
@@ -1493,8 +1514,8 @@ test('thinking-translator: covers rapid debounce replacement, sync mid-batch abo
     translator.processCursorEdit(plainDisposed);
     disposed = true;
     await timers.flushAll();
-    assert.equal(blockDisposed.__agyLastSnapshot, undefined);
-    assert.equal(plainDisposed.__agyLastSnapshot, undefined);
+    assert.equal(translator.getHostState(blockDisposed)?.lastSnapshot, undefined);
+    assert.equal(translator.getHostState(plainDisposed)?.lastSnapshot, undefined);
   } finally {
     win.happyDOM.close();
   }

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
+const { createDeclarativeOverlayController, findNodeById } = require('./_declarative-ui-helper');
 
 const {
   CLOUD_API_PRESETS,
@@ -192,18 +193,19 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
 
   // 5. Quick Settings UI: switching from openai-compat (custom URL) to openai resets URL and NEVER leaks key to previous host
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
-  const doc = win.document;
   const secretsMap = new Map([
     [getCloudSecretKeyForPreset('openai'), 'sk-openai-vault-secret'],
     [getCloudSecretKeyForPreset('openai-compat'), 'sk-deepseek-vault-secret'],
   ]);
   const uiNetCalls = [];
+  const overlayCtrl = createDeclarativeOverlayController();
   const mockV3 = {
     apiVersion: 3,
-    meta: { pluginId: 'ko-thought-translator', displayName: 'Translator', version: '3.2.11', trustLevel: 'trusted', sourceSchemaVersion: 3 },
+    meta: { pluginId: 'ko-thought-translator', displayName: 'Translator', version: '6.1.0', trustLevel: 'trusted', sourceSchemaVersion: 4 },
     env: {
       surface: 'desktop',
       layoutMode: 'desktop',
+      hostVersion: '6.1.0',
       capabilities: {
         hasNetHttps: true,
         hasLocalLoopback: true,
@@ -216,22 +218,9 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
     },
     ui: {
       registerStatusItem: (spec) => ({ id: spec.id, update() {}, dispose() {} }),
-      registerSettingsPage: (spec) => ({ id: spec.id, open: () => null, dispose() {} }),
+      registerSettingsPage: (spec) => ({ id: spec.id, open: () => null, update() {}, dispose() {} }),
       registerCommand: () => ({ unregister() {}, dispose() {} }),
-      openModal: (opts = {}) => {
-        const dlg = doc.createElement('dialog');
-        const bodyEl = doc.createElement('div');
-        dlg.appendChild(bodyEl);
-        doc.body.appendChild(dlg);
-        return {
-          element: dlg,
-          bodyEl,
-          close() {
-            if (dlg.parentNode) dlg.parentNode.removeChild(dlg);
-            if (typeof opts.onClose === 'function') opts.onClose();
-          },
-        };
-      },
+      openModal: (opts = {}) => overlayCtrl.openModal(opts),
       injectStyle() {},
       removeStyle() {},
     },
@@ -280,23 +269,19 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
   const inst = mountIfBrowser(win, mockV3);
   try {
     await new Promise((r) => setTimeout(r, 25));
-    const portal = inst.openQuickSettings();
+    assert.equal(inst.openQuickSettings(), true);
     await new Promise((r) => setTimeout(r, 25));
-    const card = portal.bodyEl.querySelector('[data-testid="ko-qs-card"]');
-    const presetSel = card.querySelector('[data-testid="ko-qs-cloud-preset"]');
-    const urlInp = card.querySelector('[data-testid="ko-qs-cloud-url"]');
 
     // Ensure starting state is openai-compat with deepseek URL
-    presetSel.value = 'openai-compat';
-    urlInp.value = 'https://api.deepseek.com/v1';
+    overlayCtrl.triggerChange('cloudPreset', 'openai-compat');
+    overlayCtrl.triggerChange('cloudBaseUrl', 'https://api.deepseek.com/v1');
     uiNetCalls.length = 0;
 
     // Switch preset to openai -> URL MUST reset to api.openai.com/v1 and auto-load MUST ONLY call api.openai.com
-    presetSel.value = 'openai';
-    presetSel.dispatchEvent(new win.Event('change'));
+    overlayCtrl.triggerChange('cloudPreset', 'openai');
     await new Promise((r) => setTimeout(r, 30));
 
-    assert.equal(urlInp.value, CLOUD_API_PRESETS.openai.baseUrl);
+    assert.equal(overlayCtrl.getState().cloudBaseUrl, CLOUD_API_PRESETS.openai.baseUrl);
     assert.equal(
       uiNetCalls.some((c) => c.url.includes('deepseek.com')),
       false,
@@ -308,10 +293,10 @@ test('SEC-01 (HIGH): binds 1st-party Cloud API presets & secret keys to official
       'Auto-load after preset switch must target official api.openai.com'
     );
 
-    // Even if user/peer tampers urlInp after switching to openai, autoLoadModels on key check MUST NOT send to mismatched host
+    // Even if user/peer tampers cloudBaseUrl after switching to openai, autoLoadModels on key check MUST NOT send to mismatched host
     uiNetCalls.length = 0;
-    urlInp.value = 'https://api.deepseek.com/v1';
-    card.querySelector('[data-testid="ko-qs-engine-cloud-api"]').click();
+    overlayCtrl.triggerChange('cloudBaseUrl', 'https://api.deepseek.com/v1');
+    overlayCtrl.triggerChange('provider', 'cloud-api');
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(uiNetCalls.length, 0);
   } finally {
@@ -1095,20 +1080,15 @@ test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrit
   assert.equal(reg.unregisterProvider('google'), false);
   assert.equal(reg.hasProvider('google-translate'), true);
 
-  // Quick Settings UI must not render custom provider cards for built-in aliases
+  // Quick Settings UI must not render custom provider options for built-in aliases
   const win = new Window({ url: 'https://antigravity.google.com/r/test' });
   try {
-    let openedEl = null;
+    const overlayCtrl = createDeclarativeOverlayController();
     const hostCap = {
       apiVersion: 3,
-      env: { surface: 'desktop', hostVersion: '5.0.0', capabilities: { hasSettingsBridge: true, hasSecrets: true } },
+      env: { surface: 'desktop', hostVersion: '6.1.0', capabilities: { hasSettingsBridge: true, hasSecrets: true } },
       ui: {
-        openModal() {
-          const el = win.document.createElement('div');
-          win.document.body.appendChild(el);
-          openedEl = el;
-          return { element: el, bodyEl: el, close() { el.remove(); } };
-        },
+        openModal: (opts) => overlayCtrl.openModal(opts),
       },
       settingsBridge: {
         get: () => ({
@@ -1160,10 +1140,10 @@ test('W7-F5 (defense-in-depth): providerRegistry.protectProvider blocks overwrit
       },
     });
     qs.openModal();
-    assert.ok(openedEl);
-    assert.equal(openedEl.querySelector('[data-testid="ko-qs-engine-openai"]'), null);
-    assert.equal(openedEl.querySelector('[data-testid="ko-qs-engine-google"]'), null);
-    assert.ok(openedEl.querySelector('[data-testid="ko-qs-engine-my-valid-custom"]'));
+    const engineOptions = findNodeById(overlayCtrl.getTree(), 'qs-engine-segmented').options.map((o) => o.value);
+    assert.equal(engineOptions.includes('openai'), false);
+    assert.equal(engineOptions.includes('google'), false);
+    assert.equal(engineOptions.includes('my-valid-custom'), true);
     qs.dispose();
   } finally {
     win.happyDOM.close();

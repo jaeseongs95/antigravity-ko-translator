@@ -11,6 +11,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
 const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
+const {
+  createDeclarativeOverlayController,
+  walkUiNodes,
+  findNodeById,
+} = require('./_declarative-ui-helper');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -324,37 +329,36 @@ test('v5.0.1: proper-lockfile removed, native atomic lock works, canvas is false
   }
 });
 
-// 8. Quick Settings UI Accessibility: focus restore, aria-labelledby, label[for], radiogroup roving tabindex
-test('v5.0.1: Quick Settings modal enforces dialog aria-labelledby, focus save/restore, label-for linkage, and radiogroup keyboard navigation', async () => {
+// 8. Quick Settings UI Tier-2 Declarative Accessibility: accessible labels, segmented engine options, password inputType, zero raw DOM
+test('v5.0.1: Quick Settings Tier-2 declarative schema enforces accessible labels, segmented engine choices, password masking, and clean open/close lifecycle', async () => {
   const win = new Window({ url: 'http://localhost/' });
-  win.document.body.innerHTML = '<button id="opener-btn">Open</button>';
   const doc = win.document;
-  const openerBtn = doc.getElementById('opener-btn');
-  openerBtn.focus();
+  const overlayCtrl = createDeclarativeOverlayController();
 
   let statusbarClick = null;
   const v3Ctx = {
-    env: { surface: 'desktop', hostVersion: '5.0.0', layoutMode: 'desktop', capabilities: { hasSettingsBridge: true } },
+    apiVersion: 3,
+    env: { surface: 'desktop', hostVersion: '6.1.0', layoutMode: 'desktop', capabilities: { hasSettingsBridge: true } },
     settings: {
       get: async () => ({ status: 'ok', data: { schemaVersion: 1, enabled: true, provider: 'google-translate' } }),
       set: async () => ({ ok: true }),
       onChange: () => () => {},
     },
     ui: {
-      registerStatusBarItem: (_id, spec) => {
-        statusbarClick = spec && spec.onClick ? spec.onClick : _id && _id.onClick;
-        return () => {};
+      registerStatusItem: (spec) => {
+        statusbarClick = spec && spec.onClick;
+        return { update() {}, dispose() {} };
       },
+      registerSettingsPage: () => ({ update() {}, dispose() {} }),
+      registerCommand: () => ({ update() {}, dispose() {} }),
+      openModal: (opts) => overlayCtrl.openModal(opts),
       showToast: () => {},
       confirm: async () => true,
     },
-    theme: { get: () => ({ mode: 'dark' }), onChange: () => () => {} },
+    theme: { getMode: () => 'dark', onDidChange: () => () => {} },
     lifecycle: {
       signal: new AbortController().signal,
-      addManagedListener: (t, ev, fn, opts) => {
-        t.addEventListener(ev, fn, opts);
-        return () => t.removeEventListener(ev, fn, opts);
-      },
+      onDispose: () => {},
     },
   };
 
@@ -377,12 +381,12 @@ test('v5.0.1: Quick Settings modal enforces dialog aria-labelledby, focus save/r
     setEnabled: () => {},
     setProvider: () => {},
     clearCache: () => {},
+    retranslateNow: () => {},
   };
 
-  const ui = createQuickSettingsUi({ win, doc, translator: runtime, hostCapabilities: hostHandle });
+  const ui = createQuickSettingsUi({ win, doc, translator: runtime, hostCapability: hostHandle });
   ui.start();
 
-  openerBtn.focus();
   if (typeof statusbarClick === 'function') {
     statusbarClick({ shiftKey: false });
   } else {
@@ -390,47 +394,34 @@ test('v5.0.1: Quick Settings modal enforces dialog aria-labelledby, focus save/r
   }
   await new Promise((r) => setTimeout(r, 20));
 
-  const dialog = doc.querySelector('dialog');
-  assert.ok(dialog, 'fallback modal must render a <dialog> element');
-  assert.equal(dialog.getAttribute('aria-labelledby'), 'ko-qs-modal-title');
-  const titleEl = doc.getElementById('ko-qs-modal-title');
-  assert.ok(titleEl, 'dialog aria-labelledby target must exist in light DOM');
+  assert.equal(ui.isModalOpen(), true);
+  assert.equal(ui.getOpenModalRoot(), null, 'Tier-2 Closed Shadow DOM overlay must never expose raw DOM');
+  assert.equal(overlayCtrl.getLastOpts().title, '한국어 번역 설정');
 
-  const shadowRoot = Array.from(dialog.querySelectorAll('*')).find((el) => el.shadowRoot)?.shadowRoot || dialog.shadowRoot;
-  assert.ok(shadowRoot, 'modal card must mount inside Shadow DOM');
-
-  // Every <label> inside the card must have a matching htmlFor -> #id control
-  const labels = Array.from(shadowRoot.querySelectorAll('label'));
-  assert.ok(labels.length >= 6);
-  for (const lbl of labels) {
-    const hasFor = Boolean(lbl.htmlFor && shadowRoot.getElementById(lbl.htmlFor));
-    const hasWrapped = Boolean(lbl.querySelector('input, select, textarea'));
-    assert.ok(hasFor || hasWrapped, `label "${lbl.textContent.trim()}" must be linked via htmlFor->#id or wrap its control`);
+  // Every interactive field node (input/select/toggle/segmented) must declare a non-empty accessible label
+  const tree = overlayCtrl.getTree();
+  const fieldNodes = walkUiNodes(tree).filter((n) => ['input', 'select', 'toggle', 'segmented'].includes(n.type));
+  assert.ok(fieldNodes.length >= 10);
+  for (const node of fieldNodes) {
+    assert.ok(typeof node.label === 'string' && node.label.trim().length > 0, `node ${node.id} must declare accessible label`);
   }
 
-  // Radiogroup roving tabindex & ArrowRight / Home / End navigation
-  const radioGroup = shadowRoot.querySelector('[role="radiogroup"]');
-  assert.ok(radioGroup);
-  const radios = Array.from(radioGroup.querySelectorAll('[role="radio"]'));
-  assert.ok(radios.length >= 3);
-  assert.equal(radios.filter((r) => r.tabIndex === 0).length, 1, 'exactly one radio must have tabindex=0');
+  // Engine segmented control has >= 3 choices and switches state cleanly
+  const engineSeg = findNodeById(tree, 'qs-engine-segmented');
+  assert.ok(engineSeg && Array.isArray(engineSeg.options) && engineSeg.options.length >= 3);
+  overlayCtrl.triggerChange('provider', 'local-llm');
+  assert.equal(overlayCtrl.getState().provider, 'local-llm');
+  overlayCtrl.triggerChange('provider', 'cloud-api');
+  assert.equal(overlayCtrl.getState().provider, 'cloud-api');
 
-  radios[0].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-  assert.equal(radios[1].getAttribute('aria-checked'), 'true');
-  assert.equal(radios[1].tabIndex, 0);
-  assert.equal(radios[0].tabIndex, -1);
+  // Cloud API key input enforces password inputType
+  const keyNode = findNodeById(tree, 'qs-cloud-api-key');
+  assert.equal(keyNode.inputType, 'password');
 
-  radios[1].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
-  assert.equal(radios[radios.length - 1].getAttribute('aria-checked'), 'true');
-
-  radios[radios.length - 1].dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
-  assert.equal(radios[0].getAttribute('aria-checked'), 'true');
-
-  // Close modal -> focus restores to openerBtn
-  const closeBtn = shadowRoot.querySelector('[data-testid="ko-qs-close"]');
-  closeBtn.click();
+  // Close modal via declarative action updates modal open state
+  overlayCtrl.triggerAction('close-modal');
   await new Promise((r) => setTimeout(r, 20));
-  assert.equal(doc.activeElement, openerBtn, 'closing modal must restore focus to opener button');
+  assert.equal(ui.isModalOpen(), false);
 
   ui.dispose();
   await win.happyDOM.close();

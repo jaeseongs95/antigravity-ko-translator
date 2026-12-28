@@ -30,6 +30,8 @@ const {
   writeFileAtomicSync,
 } = require('./config-store');
 const {
+  hasControlChar,
+  isEscapingRelativePath,
   lstatNoFollow,
   assertSafeLocalPath,
   assertNoSymlinkAncestors,
@@ -42,8 +44,8 @@ const SETTINGS_FILE_RE = /^[a-z0-9][a-z0-9._-]{1,63}\.json$/;
 const GITHUB_SLUG_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const UPDATE_ASSET_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/;
 const HEX_SHA256_RE = /^[a-f0-9]{64}$/;
-const WINDOWS_DOS_DEVICE_RE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9]|lpt[0-9])(?:\.|$)/i;
-const WINDOWS_RESERVED_ENTRY_BASE_RE = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9]|LPT[0-9])$/i;
+const WINDOWS_DOS_DEVICE_RE = /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9]|lpt[0-9])(?:\.|$)/i;
+const WINDOWS_RESERVED_ENTRY_BASE_RE = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9]|LPT[0-9])$/i;
 const BUNDLE_ENTRY_EXT_RE = /\.(?:js|cjs)$/i;
 const BUNDLE_TEST_FILE_RE = /\.(?:test|spec)\.(?:js|cjs)$/i;
 const FORBIDDEN_IDS = DANGEROUS_PROTO_KEYS;
@@ -123,12 +125,12 @@ function compareSemver(a, b) {
 
 function isPathStrictlyInside(parentDir, candidatePath) {
   const rel = path.relative(parentDir, candidatePath);
-  return Boolean(rel && !rel.startsWith('..') && !path.isAbsolute(rel));
+  return Boolean(rel && !isEscapingRelativePath(rel, path.sep) && !path.isAbsolute(rel));
 }
 
 function isDirectChildOfDir(dirPath, candidatePath) {
   const rel = path.relative(path.resolve(dirPath), path.resolve(candidatePath));
-  return Boolean(rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.includes(path.sep));
+  return Boolean(rel && !isEscapingRelativePath(rel, path.sep) && !path.isAbsolute(rel) && !rel.includes(path.sep));
 }
 
 function trimRightDotsAndSpaces(raw) {
@@ -138,9 +140,9 @@ function trimRightDotsAndSpaces(raw) {
 }
 
 function hasDisallowedEntrySegmentOrColon(relPath) {
-  if (relPath.includes(':') || relPath.includes('\\')) return true;
+  if (relPath.includes(':') || relPath.includes('\\') || hasControlChar(relPath)) return true;
   for (const rawSeg of relPath.split('/')) {
-    if (!rawSeg || rawSeg !== rawSeg.normalize('NFC') || /[. ]$/.test(rawSeg)) return true;
+    if (!rawSeg || rawSeg !== rawSeg.normalize('NFC') || rawSeg.startsWith(' ') || /[. ]$/.test(rawSeg)) return true;
     const dotPos = rawSeg.indexOf('.');
     const base = trimRightDotsAndSpaces(dotPos === -1 ? rawSeg : rawSeg.slice(0, dotPos));
     if (WINDOWS_RESERVED_ENTRY_BASE_RE.test(base)) return true;
@@ -152,7 +154,10 @@ function validateRelPathSyntax(relPath) {
   if (typeof relPath !== 'string' || !relPath.trim()) {
     return { ok: false, reason: 'ERR_EMPTY_ENTRY_SCRIPT' };
   }
-  const trimmed = relPath.trim();
+  if (relPath !== relPath.trim() || hasControlChar(relPath)) {
+    return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR' };
+  }
+  const trimmed = relPath;
   const unsafePrefix =
     path.isAbsolute(relPath) ||
     relPath.startsWith('/') ||
@@ -166,7 +171,11 @@ function validateRelPathSyntax(relPath) {
     return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR' };
   }
   const normalized = path.normalize(relPath);
-  if (normalized === '.' || normalized === '..' || normalized.startsWith('..') || normalized.includes(`..${path.sep}`)) {
+  if (
+    normalized === '.' ||
+    isEscapingRelativePath(normalized, path.sep) ||
+    normalized.includes(`..${path.sep}`)
+  ) {
     return { ok: false, reason: 'ERR_ENTRY_ESCAPES_PLUGIN_DIR' };
   }
   return { ok: true, normalized };
@@ -290,7 +299,16 @@ function resolveConfinedBundleSpec(bundleSpec, pluginDir, pluginsRootDir, { chec
 
 function isSafeUpdateAssetName(raw) {
   if (typeof raw !== 'string') return false;
-  if (!UPDATE_ASSET_NAME_RE.test(raw) || raw === '.' || raw === '..' || raw.includes('..') || /[. ]$/.test(raw)) {
+  if (
+    raw !== raw.trim() ||
+    hasControlChar(raw) ||
+    raw.startsWith(' ') ||
+    !UPDATE_ASSET_NAME_RE.test(raw) ||
+    raw === '.' ||
+    raw === '..' ||
+    raw.includes('..') ||
+    /[. ]$/.test(raw)
+  ) {
     return false;
   }
   return !WINDOWS_DOS_DEVICE_RE.test(raw.toLowerCase());

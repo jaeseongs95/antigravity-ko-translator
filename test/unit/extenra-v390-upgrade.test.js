@@ -58,7 +58,7 @@ test('host/addon-registry rejects Extenra v3.9.0 reserved settingsBridge filenam
     const res = validateAddonManifestContract(
       { ...base, settingsBridge: { fileName, maxBytes: 16384 } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `must reject reserved settingsBridge fileName: ${fileName}`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE');
@@ -169,11 +169,11 @@ test(
     assert.equal(tooOldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
 
     const valRes = validateAddonManifest(manifest, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       hostProfileId: 'antigravity-desktop',
       checkFilesExist: false,
     });
-    assert.equal(valRes.ok, true, `Extenra v6.0.0 manifest validation failed: ${JSON.stringify(valRes)}`);
+    assert.equal(valRes.ok, true, `Extenra v6.1.0 manifest validation failed: ${JSON.stringify(valRes)}`);
 
     // 1a. Extenra v3.9.3 conversation-view exclusion guard (suffix selector $= and ancestor isolation)
     const convSelectors = ANTIGRAVITY_HOST_PROFILE.uiAnchors && ANTIGRAVITY_HOST_PROFILE.uiAnchors['conversation-view'];
@@ -231,7 +231,7 @@ test(
 
     const desktopHost = createTestHost({
       surface: 'desktop',
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49321 },
       },
@@ -268,7 +268,7 @@ test(
 
     const remoteHost = createTestHost({
       surface: 'remote-web',
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       remoteBridgeConnected: true,
       initialPortAllocations: {
         'ko-thought-translator': { 'ko-companion': 49322 },

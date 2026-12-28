@@ -16,7 +16,10 @@ const {
   summarizePluginUpdateInfo,
   createQuickSettingsUi,
   MODAL_CSS,
+  QUICK_SETTINGS_NODE_IDS,
+  QUICK_SETTINGS_ACTION_IDS,
 } = require('../../src/adapters/antigravity/quick-settings-ui');
+const { createDeclarativeOverlayController } = require('./_declarative-ui-helper');
 const { createHostCapabilityAdapter } = require('../../src/adapters/antigravity/host-capability-adapter');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -256,34 +259,23 @@ test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approva
   assert.equal(hostApprovalSummary.kind, 'warn');
   assert.equal(hostApprovalSummary.showApply, false);
 
-  // 3. MODAL_CSS integrates Extenra v3.8.0+ mobile responsive --ag-overlay-max-height & safe-area-inset-bottom
-  assert.equal(typeof MODAL_CSS, 'string');
-  assert.match(MODAL_CSS, /--ag-overlay-max-height/);
-  assert.match(MODAL_CSS, /safe-area-inset-bottom/);
+  // 3. MODAL_CSS is intentionally empty in v6.1.0 Tier-2 Closed Shadow DOM (host owns overlay CSS & safe-area-inset-bottom)
+  assert.equal(MODAL_CSS, '');
 
-  // 4. Quick Settings modal handles ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL with warn guidance (not red error)
+  // 4. Quick Settings declarative modal handles ERR_TRUSTED_PLUGIN_REQUIRES_HOST_APPROVAL with warn guidance (not red error)
   const happyWin = new Window();
   try {
     const doc = happyWin.document;
+    const declUi = createDeclarativeOverlayController();
     const v3Ctx = {
       apiVersion: 3,
-      meta: { pluginId: 'ko-thought-translator', displayName: 'Test', version: '3.5.0', trustLevel: 'trusted' },
-      env: { surface: 'desktop', hostVersion: '3.8.3', capabilities: {} },
+      meta: { pluginId: 'ko-thought-translator', displayName: 'Test', version: '6.1.0', trustLevel: 'trusted' },
+      env: { surface: 'desktop', hostVersion: '6.1.0', capabilities: {} },
       ui: {
         registerStatusItem: () => () => {},
-        registerSettingsPage: () => () => {},
+        registerSettingsPage: (spec) => declUi.registerSettingsPage(spec),
         registerCommand: () => () => {},
-        openModal: ({ onClose } = {}) => {
-          const bodyEl = doc.createElement('div');
-          doc.body.appendChild(bodyEl);
-          return {
-            bodyEl,
-            close() {
-              if (bodyEl.parentNode) bodyEl.parentNode.removeChild(bodyEl);
-              if (typeof onClose === 'function') onClose();
-            },
-          };
-        },
+        openModal: (opts) => declUi.openModal(opts),
         injectStyle: () => {},
         removeStyle: () => {},
       },
@@ -293,15 +285,15 @@ test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approva
         getStatus: async () => ({
           ok: true,
           supported: true,
-          currentVersion: '3.5.0',
-          latestVersion: '3.6.0',
+          currentVersion: '6.1.0',
+          latestVersion: '6.2.0',
           updateAvailable: true,
         }),
         check: async () => ({
           ok: true,
           supported: true,
-          currentVersion: '3.5.0',
-          latestVersion: '3.6.0',
+          currentVersion: '6.1.0',
+          latestVersion: '6.2.0',
           updateAvailable: true,
         }),
         requestUpdate: async () => ({
@@ -321,7 +313,7 @@ test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approva
       doc,
       translator: {
         getStatus: () => ({
-          version: '3.5.0',
+          version: '6.1.0',
           enabled: true,
           translateStaticUi: true,
           translateThinking: true,
@@ -331,7 +323,7 @@ test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approva
           lastError: null,
         }),
         getConfigSnapshot: () => ({
-          version: '3.5.0',
+          version: '6.1.0',
           enabled: true,
           translateStaticUi: true,
           translateThinking: true,
@@ -353,16 +345,15 @@ test('Extenra v3.8.3 UI & update contract: new error codes, trusted host-approva
     ui.openModal();
     await flushMicrotasks();
 
-    const root = ui.getOpenModalRoot();
-    const statusEl = root.querySelector('[data-testid="ko-qs-update-status"]');
-    const applyBtn = root.querySelector('[data-testid="ko-qs-update-apply"]');
-    assert.equal(applyBtn.hidden, false);
+    const modal = declUi.getLatestModal();
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateApplyBtn), true);
 
-    applyBtn.click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(statusEl.getAttribute('data-kind'), 'warn');
-    assert.match(statusEl.textContent, /Extenra 설정/);
-    assert.equal(applyBtn.hidden, true);
+    const statusNode = modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus);
+    assert.equal(statusNode.tone, 'warn');
+    assert.match(statusNode.text, /Extenra 설정/);
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateApplyBtn), false);
     ui.dispose();
   } finally {
     happyWin.close();
@@ -403,7 +394,7 @@ test(
       );
 
       const mgr = createUpdateManager({
-        hostVersion: '6.0.0',
+        hostVersion: '6.1.0',
         hostDataDir,
         addonsDir,
         pluginsRootDir: path.join(tmpDir, 'plugins'),

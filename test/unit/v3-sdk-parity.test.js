@@ -31,6 +31,8 @@ const {
   QUICK_SETTINGS_TAB_ID,
   HOST_ACTION_IDS,
 } = require('../../src/index');
+const { QUICK_SETTINGS_ACTION_IDS } = require('../../src/adapters/antigravity/quick-settings-ui');
+const { createDeclarativeOverlayController, walkUiNodes } = require('./_declarative-ui-helper');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
@@ -52,20 +54,21 @@ function createMockV3Context(doc, win, { surface = 'desktop', hasStatusbarServic
   const storageMap = new Map();
   const storageListeners = new Set();
   const statusItems = new Map();
-  const settingsPages = new Map();
+  const declUi = createDeclarativeOverlayController();
+  const settingsPages = declUi.settingsPages;
   const commands = new Map();
   const injectedStyles = new Map();
   const disposers = [];
-  const openedModals = [];
+  const openedModals = declUi.openedModals;
 
   const ctx = Object.freeze({
     apiVersion: 3,
     meta: Object.freeze({
       pluginId: 'ko-thought-translator',
       displayName: 'Antigravity Korean Thought & UI Translator',
-      version: '3.0.0',
+      version: '6.1.0',
       trustLevel: 'trusted',
-      sourceSchemaVersion: 3,
+      sourceSchemaVersion: 4,
     }),
     env: Object.freeze({
       surface,
@@ -103,29 +106,7 @@ function createMockV3Context(doc, win, { surface = 'desktop', hasStatusbarServic
         });
       },
       registerSettingsPage(spec) {
-        settingsPages.set(spec.id, spec);
-        return Object.freeze({
-          id: spec.id,
-          open() {
-            const dlg = doc.createElement('dialog');
-            const bodyEl = doc.createElement('div');
-            dlg.appendChild(bodyEl);
-            doc.body.appendChild(dlg);
-            const handle = {
-              element: dlg,
-              bodyEl,
-              close() {
-                if (dlg.parentNode) dlg.parentNode.removeChild(dlg);
-                if (typeof spec.onClose === 'function') spec.onClose();
-              },
-            };
-            spec.render(bodyEl, handle);
-            return handle;
-          },
-          dispose() {
-            settingsPages.delete(spec.id);
-          },
-        });
+        return declUi.registerSettingsPage(spec);
       },
       registerCommand(commandId, spec) {
         commands.set(commandId, spec);
@@ -139,28 +120,7 @@ function createMockV3Context(doc, win, { surface = 'desktop', hasStatusbarServic
         });
       },
       openModal(opts = {}) {
-        const dlg = doc.createElement('dialog');
-        dlg.setAttribute('data-addon-host-v3-overlay', 'modal');
-        const bodyEl = doc.createElement('div');
-        dlg.appendChild(bodyEl);
-        doc.body.appendChild(dlg);
-        let closed = false;
-        const rec = Object.freeze({
-          opts,
-          element: dlg,
-          bodyEl,
-          get closed() {
-            return closed;
-          },
-          close() {
-            if (closed) return;
-            closed = true;
-            if (dlg.parentNode) dlg.parentNode.removeChild(dlg);
-            if (typeof opts.onClose === 'function') opts.onClose();
-          },
-        });
-        openedModals.push(rec);
-        return rec;
+        return declUi.openModal(opts);
       },
       injectStyle(styleId, cssText) {
         injectedStyles.set(styleId, cssText);
@@ -268,25 +228,25 @@ test('AddonContextV3 full lifecycle (Desktop & Remote Web): Tier-1 statusItem/se
       assert.equal(mock.commands.has(HOST_ACTION_IDS.openQuickSettings), true);
       assert.equal(mock.commands.has(HOST_ACTION_IDS.toggleEngine), true);
 
-      // Open modal via Tier-1 statusItem click -> uses v3 ui.openModal in embedded mode (no duplicate header!)
+      // Open modal via Tier-1 statusItem click -> uses v3 ui.openModal in Tier-2 declarative mode
       mock.statusItems.get(STATUSBAR_ADDON_ID).onClick({ shiftKey: false });
       assert.equal(mock.openedModals.length, 1);
-      assert.equal(mock.openedModals[0].opts.title, '한국어 번역 설정');
-      const card = mock.openedModals[0].bodyEl.querySelector('[data-testid="ko-qs-card"]');
-      assert.ok(card);
-      assert.equal(card.getAttribute('data-embedded'), 'true');
-      assert.equal(card.querySelector('.ko-qs-header'), null, 'Embedded v3 modal must not render duplicate header');
-      assert.equal(card.querySelectorAll('input[role="switch"]').length, 4);
+      const modal = mock.openedModals[0];
+      assert.equal(modal.opts.title, '한국어 번역 설정');
+      assert.equal(modal.opts.render, undefined, 'Tier-2 modal must not pass raw canvas render()');
+      const toggleNodes = [];
+      walkUiNodes(modal.getTree(), (n) => {
+        if (n.type === 'toggle') toggleNodes.push(n);
+      });
+      assert.equal(toggleNodes.length, 4);
 
       // Toggle UI localization OFF & Save -> persists via ctx.storage, restores UI text, updates status item label
-      const staticSwitch = card.querySelector('[data-testid="ko-qs-opt-static-ui"]');
-      const thinkingSwitch = card.querySelector('[data-testid="ko-qs-opt-thinking"]');
-      staticSwitch.checked = false;
-      thinkingSwitch.checked = false;
-      card.querySelector('[data-testid="ko-qs-save"]').click();
+      modal.triggerChange('translateStaticUi', false);
+      modal.triggerChange('translateThinking', false);
+      modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.saveSettings);
       await new Promise((r) => setTimeout(r, 20));
 
-      assert.equal(mock.openedModals[0].closed, true);
+      assert.equal(modal.closed, true);
       assert.equal(uiBtn.textContent, 'Settings', 'Disabling merged UI switch must restore original English UI');
       assert.equal(mock.statusItems.get(STATUSBAR_ADDON_ID).label, '번역:꺼짐');
       const savedInStorage = await mock.ctx.storage.get('ko_translator_settings_v1');
@@ -340,11 +300,11 @@ test(
     const { createTestHost } = require(SDK_TEST_HOST_PATH);
     const manifest = JSON.parse(fs.readFileSync(MANIFEST_V3_PATH, 'utf8'));
 
-    // 1. Validate real addon-manifest.v4.json against Extenra v6.0.1 schema validator
+    // 1. Validate real addon-manifest.v4.json against Extenra v6.1.0 schema validator
     for (const profile of ['antigravity-desktop', 'antigravity-remote-web']) {
       const res = validateAddonManifest(manifest, {
         hostProfileId: profile,
-        hostVersion: '6.0.0',
+        hostVersion: '6.1.0',
         checkFilesExist: false,
       });
       assert.equal(res.ok, true, `Manifest must validate on ${profile}: ${JSON.stringify(res)}`);

@@ -13,6 +13,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { Window } = require('happy-dom');
+const {
+  createDeclarativeOverlayController,
+  findNodeById,
+} = require('./_declarative-ui-helper');
 
 const { validateAddonManifestContract, loadSourceAddonManifest } = require('../../host/addon-registry');
 const {
@@ -76,15 +80,15 @@ function resolveExtenraRoot() {
 // ============================================================================
 test('TC-V410-01: addon-manifest.v4.json declares settingsBridge.rejectSecrets: true and addon-registry rejects non-boolean values', () => {
   const manifest = loadSourceAddonManifest(MANIFEST_PATH);
-  assert.equal(manifest.version, '6.0.0');
-  assert.equal(manifest.compatibility.minHostVersion, '6.0.0');
+  assert.equal(manifest.version, '6.1.0');
+  assert.equal(manifest.compatibility.minHostVersion, '6.1.0');
   assert.equal(manifest.settingsBridge.rejectSecrets, true);
 
   for (const okVal of [true, false, undefined]) {
     const sb = { fileName: 'ko_translator_settings.json', maxBytes: 65536 };
     if (okVal !== undefined) sb.rejectSecrets = okVal;
     const res = validateAddonManifestContract({ ...manifest, settingsBridge: sb }, null, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, true, `rejectSecrets=${String(okVal)} should be accepted`);
@@ -94,7 +98,7 @@ test('TC-V410-01: addon-manifest.v4.json declares settingsBridge.rejectSecrets: 
     const res = validateAddonManifestContract(
       { ...manifest, settingsBridge: { fileName: 'ko_translator_settings.json', maxBytes: 65536, rejectSecrets: badVal } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `non-boolean rejectSecrets=${JSON.stringify(badVal)} must fail`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE_REJECT_SECRETS');
@@ -558,15 +562,16 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
   const doc = win.document;
   try {
     const toasts = [];
+    const overlayCtrl = createDeclarativeOverlayController();
     let fetchHandler = async () => {
       throw new Error(`network fail ${RAW_LEAK}`);
     };
     const mockHostCap = createHostCapabilityAdapter({
       apiVersion: 3,
-      meta: { pluginId: 'ko-thought-translator', version: '4.1.0', trustLevel: 'trusted' },
+      meta: { pluginId: 'ko-thought-translator', version: '6.1.0', trustLevel: 'trusted' },
       env: {
         surface: 'remote-web',
-        hostVersion: '5.0.0',
+        hostVersion: '6.1.0',
         capabilities: { hasStructuredDiagnostics: true, hasSecrets: true },
         getRemoteBridgeState: () => ({ available: true, connected: false, baseUrl: null }),
         onRemoteBridgeChange: () => () => {},
@@ -587,8 +592,8 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
           ok: true,
           supported: true,
           updateAvailable: true,
-          latestVersion: '4.2.0',
-          releaseUrl: 'https://github.com/jaeseongs95/antigravity-ko-translator/releases/tag/v4.2.0',
+          latestVersion: '6.2.0',
+          releaseUrl: 'https://github.com/jaeseongs95/antigravity-ko-translator/releases/tag/v6.2.0',
         }),
         check: async () => {
           throw new Error(`check boom ${RAW_LEAK}`);
@@ -612,17 +617,7 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
         registerStatusItem: () => () => {},
         registerSettingsPage: () => () => {},
         registerCommand: () => () => {},
-        openModal: () => {
-          const el = doc.createElement('div');
-          doc.body.appendChild(el);
-          return {
-            element: el,
-            bodyEl: el,
-            close() {
-              if (el.parentNode) el.parentNode.removeChild(el);
-            },
-          };
-        },
+        openModal: (opts) => overlayCtrl.openModal(opts),
         injectStyle: () => {},
         removeStyle: () => {},
       },
@@ -632,7 +627,7 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
 
     const translator = {
       getStatus: () => ({
-        version: '4.1.0',
+        version: '6.1.0',
         enabled: false,
         translateThinking: true,
         showThinking: true,
@@ -682,67 +677,72 @@ test('TC-V410-05: quick-settings-ui 3 formatters, formatUiInputOrProbeError, and
       fetchFn: (...args) => fetchHandler(...args),
     });
     ui.openModal();
-    const root = ui.getOpenModalRoot();
 
-    // L1978 corrupted banner must NEVER leak raw secret
-    const banner = root.querySelector('[data-testid="ko-qs-corrupt-banner"]');
-    assert.equal(banner.textContent.includes(RAW_LEAK), false);
-    assert.match(banner.textContent, /SETTINGS_FILE_CORRUPTED/);
+    // Corrupted banner must NEVER leak raw secret
+    const banner = findNodeById(overlayCtrl.getTree(), 'qs-error-banner');
+    assert.ok(banner);
+    assert.equal(String(banner.text || '').includes(RAW_LEAK), false);
+    assert.match(String(banner.text || ''), /SETTINGS_FILE_CORRUPTED/);
 
-    // L2040 remote bridge dialog fail
-    root.querySelector('[data-testid="ko-qs-bridge-connect"]').click();
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').textContent.includes(RAW_LEAK), false);
-    assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE/);
+    // Remote bridge dialog fail
+    overlayCtrl.triggerAction('open-host-bridge');
+    const feedback1 = findNodeById(overlayCtrl.getTree(), 'qs-feedback-alert');
+    assert.equal(String(feedback1.text || '').includes(RAW_LEAK), false);
+    assert.match(String(feedback1.text || ''), /ERR_HOST_BRIDGE_DIALOG_UNAVAILABLE/);
 
-    // L3033 LLM test connection raw error throw -> Zero-Raw-Echo
-    root.querySelector('[data-testid="ko-qs-llm-test"]').click();
+    // LLM test connection raw error throw -> Zero-Raw-Echo
+    overlayCtrl.triggerAction('test-llm');
     await new Promise((r) => setTimeout(r, 20));
-    const llmResEl = root.querySelector('[data-testid="ko-qs-llm-test-result"]');
-    assert.equal(llmResEl.textContent.includes(RAW_LEAK), false);
-    assert.match(llmResEl.textContent, /ERR_NET_REQUEST_FAILED/);
+    const llmResNode = findNodeById(overlayCtrl.getTree(), 'qs-llm-test-result');
+    assert.equal(String(llmResNode.text || '').includes(RAW_LEAK), false);
+    assert.match(String(llmResNode.text || ''), /ERR_NET_REQUEST_FAILED/);
 
-    // L2975 save fail with raw secret -> Zero-Raw-Echo
-    root.querySelector('[data-testid="ko-qs-save"]').click();
+    // Save fail with raw secret -> Zero-Raw-Echo
+    overlayCtrl.triggerAction('save-settings');
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').textContent.includes(RAW_LEAK), false);
-    assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /ERR_SETTINGS_SAVE_FAILED/);
+    const feedback2 = findNodeById(overlayCtrl.getTree(), 'qs-feedback-alert');
+    assert.equal(String(feedback2.text || '').includes(RAW_LEAK), false);
+    assert.match(String(feedback2.text || ''), /ERR_SETTINGS_SAVE_FAILED/);
 
-    // Switch to Cloud API -> test L2584 (models fail), L3090 (probe fail), AND L3086 (probe ok sample keeps redactUiText!)
-    root.querySelector('[data-testid="ko-qs-engine-cloud-api"]').click();
+    // Switch to Cloud API -> test models fail, probe fail, AND probe ok sample keeps redactUiText!
+    overlayCtrl.triggerChange('provider', 'cloud-api');
     await new Promise((r) => setTimeout(r, 20));
-    const cloudResEl = root.querySelector('[data-testid="ko-qs-cloud-test-result"]');
 
-    root.querySelector('[data-testid="ko-qs-cloud-models-refresh"]').click();
+    overlayCtrl.triggerAction('fetch-cloud-models');
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(cloudResEl.textContent.includes(RAW_LEAK), false);
-    assert.match(cloudResEl.textContent, /모델 목록 불러오기 실패/);
+    let cloudResNode = findNodeById(overlayCtrl.getTree(), 'qs-cloud-test-result');
+    assert.equal(String(cloudResNode.text || '').includes(RAW_LEAK), false);
+    assert.match(String(cloudResNode.text || ''), /모델 목록 불러오기 실패/);
 
-    root.querySelector('[data-testid="ko-qs-cloud-test"]').click();
+    overlayCtrl.triggerAction('test-cloud');
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(cloudResEl.textContent.includes(RAW_LEAK), false);
-    assert.match(cloudResEl.textContent, /연결 실패/);
+    cloudResNode = findNodeById(overlayCtrl.getTree(), 'qs-cloud-test-result');
+    assert.equal(String(cloudResNode.text || '').includes(RAW_LEAK), false);
+    assert.match(String(cloudResNode.text || ''), /연결 실패/);
 
-    // L3086: probe.ok sample output keeps redactUiText (NOT Zero-Raw-Echo)
+    // Probe ok sample output keeps redactUiText (NOT Zero-Raw-Echo)
     fetchHandler = async () => ({
       ok: true,
       status: 200,
       json: async () => ({ choices: [{ message: { content: '준비됨 SAMPLE_SECRET_12345' } }] }),
     });
-    root.querySelector('[data-testid="ko-qs-cloud-test"]').click();
+    overlayCtrl.triggerAction('test-cloud');
     await new Promise((r) => setTimeout(r, 20));
-    assert.match(cloudResEl.textContent, /연결 성공 · 응답: 준비됨 \[HOST_MASKED\]/);
+    cloudResNode = findNodeById(overlayCtrl.getTree(), 'qs-cloud-test-result');
+    assert.match(String(cloudResNode.text || ''), /연결 성공 · 응답: 준비됨 \[HOST_MASKED\]/);
 
-    // L1179, L1200, L1236 update bar + release link + export/import/clipboard raw failures
-    root.querySelector('[data-testid="ko-qs-update-release"]').click();
-    root.querySelector('[data-testid="ko-qs-update-check"]').click();
+    // Update bar + release link + export/import/clipboard raw failures
+    overlayCtrl.triggerAction('open-release');
+    overlayCtrl.triggerAction('check-update');
     await new Promise((r) => setTimeout(r, 20));
-    root.querySelector('[data-testid="ko-qs-update-apply"]').click();
-    root.querySelector('[data-testid="ko-qs-export-settings"]').click();
-    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
-    root.querySelector('[data-testid="ko-qs-copy-diag"]').click();
+    overlayCtrl.triggerAction('apply-update');
+    overlayCtrl.triggerAction('export-settings');
+    overlayCtrl.triggerAction('import-settings');
+    overlayCtrl.triggerAction('copy-diagnostics');
     await new Promise((r) => setTimeout(r, 30));
 
-    assert.equal(root.querySelector('[data-testid="ko-qs-update-status"]').textContent.includes(RAW_LEAK), false);
+    const updateStatusNode = findNodeById(overlayCtrl.getTree(), 'qs-update-status');
+    assert.equal(String(updateStatusNode && updateStatusNode.text || '').includes(RAW_LEAK), false);
     for (const toast of toasts) {
       assert.equal(String(toast.message || '').includes(RAW_LEAK), false, `Toast leaked raw secret: ${toast.message}`);
     }
@@ -825,7 +825,7 @@ test(
     // 1. Real Extenra createTestHost Desktop parity
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       themeMode: 'dark',
       initialSettings: {
         'ko-thought-translator': {

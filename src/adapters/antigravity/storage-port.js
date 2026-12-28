@@ -60,7 +60,7 @@ function isDurableHostStorage(hostStorage) {
   try {
     const mode = hostStorage.getPersistenceMode();
     return typeof mode === 'string' && mode !== '' && mode !== 'local-storage';
-  } catch (_err) {
+  } catch {
     return false;
   }
 }
@@ -117,7 +117,7 @@ function trimCacheJsonToBudget(rawJson, budgetBytes, { doubleEncoded = false } =
   let parsed;
   try {
     parsed = JSON.parse(str);
-  } catch (_err) {
+  } catch {
     return null;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -132,7 +132,7 @@ function createSafeLocalStorage(targetWin) {
     if (ls && typeof ls.getItem === 'function' && typeof ls.setItem === 'function') {
       return ls;
     }
-  } catch (_err) {}
+  } catch {}
 
   const map = new Map();
   return {
@@ -200,7 +200,7 @@ function createStoragePort({
         pendingCacheEntries = null;
       }
       lastPersistedCacheBytes = measurePersistedCacheBytes(bounded);
-    } catch (_err) {}
+    } catch {}
   }
 
   if (useDurableHostStorage) {
@@ -218,7 +218,7 @@ function createStoragePort({
         if (typeof onCacheHydrated === 'function') {
           try {
             onCacheHydrated(stored);
-          } catch (_err) {}
+          } catch {}
         }
       } else if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
         const serialized = JSON.stringify(stored);
@@ -227,7 +227,7 @@ function createStoragePort({
         if (typeof onCacheHydrated === 'function') {
           try {
             onCacheHydrated(serialized);
-          } catch (_err) {}
+          } catch {}
         }
       }
     };
@@ -253,7 +253,7 @@ function createStoragePort({
     }
     try {
       return ls.getItem(key);
-    } catch (_err) {
+    } catch {
       return null;
     }
   }
@@ -271,7 +271,7 @@ function createStoragePort({
     try {
       ls.setItem(key, str);
       return true;
-    } catch (_err) {
+    } catch {
       return false;
     }
   }
@@ -295,7 +295,7 @@ function createStoragePort({
     try {
       ls.setItem(key, JSON.stringify(obj));
       return true;
-    } catch (_err) {
+    } catch {
       return false;
     }
   }
@@ -315,7 +315,7 @@ function createStoragePort({
     try {
       ls.removeItem(key);
       return true;
-    } catch (_err) {
+    } catch {
       return false;
     }
   }
@@ -326,7 +326,7 @@ function createStoragePort({
     if (!raw) return fallback;
     try {
       return JSON.parse(raw);
-    } catch (_err) {
+    } catch {
       return fallback;
     }
   }
@@ -335,7 +335,7 @@ function createStoragePort({
     if (!isAllowedCacheKey(key)) return false;
     try {
       return setItem(key, JSON.stringify(value));
-    } catch (_err) {
+    } catch {
       return false;
     }
   }

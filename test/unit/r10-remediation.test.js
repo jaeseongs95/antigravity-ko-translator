@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
+const { findNodeById, isNodeDisabled } = require('./_declarative-ui-helper');
 
 const {
   createFrozenMembershipSet,
@@ -468,48 +469,41 @@ test('R10 I-0220 & I-0221: non-canonical loopback rejected, manifest metadata is
 
     ui.openModal();
     await flushMicrotasks(12);
-    const root = ui.getOpenModalRoot();
-
-    // spellcheck="false" on model/URL fields
-    for (const tid of ['ko-qs-llm-model', 'ko-qs-llm-url', 'ko-qs-cloud-model', 'ko-qs-cloud-url']) {
-      assert.equal(root.querySelector(`[data-testid="${tid}"]`).getAttribute('spellcheck'), 'false', tid);
-    }
-
-    // Fallback <dialog> srTitle uses clip-path instead of deprecated clip
-    const dlg = doc.querySelector('dialog[data-addon-host-modal-dialog="1"]');
-    assert.equal(dlg.querySelector('#ko-qs-modal-title').style.clipPath, 'inset(50%)');
+    const handle = ui.getActiveOverlayHandle();
 
     // Slow A -> fast B model fetch race: resolving A MUST NOT re-enable refresh button while B is in flight
-    const refreshBtn = root.querySelector('[data-testid="ko-qs-cloud-models-refresh"]');
-    const presetSel = root.querySelector('[data-testid="ko-qs-cloud-preset"]');
-    refreshBtn.click();
-    presetSel.value = 'anthropic';
-    presetSel.dispatchEvent(new win.Event('change'));
+    handle.triggerAction('fetch-cloud-models');
+    handle.triggerChange('cloudPreset', 'anthropic');
     await flushMicrotasks(6);
-    refreshBtn.click();
-    assert.equal(refreshBtn.disabled, true);
+    handle.triggerAction('fetch-cloud-models');
+    assert.equal(isNodeDisabled(findNodeById(handle.getTree(), 'qs-cloud-models-refresh'), handle.getState()), true);
     deferredA({ ok: true, status: 200, json: async () => ({ data: [{ id: 'gpt-4o-mini' }] }) });
     await flushMicrotasks(8);
-    assert.equal(refreshBtn.disabled, true, 'stale model fetch finally must not re-enable refresh button');
+    assert.equal(
+      isNodeDisabled(findNodeById(handle.getTree(), 'qs-cloud-models-refresh'), handle.getState()),
+      true,
+      'stale model fetch finally must not re-enable refresh button'
+    );
     deferredB({ ok: true, status: 200, json: async () => ({ data: [{ id: 'claude-3-5-sonnet' }] }) });
     await flushMicrotasks(8);
-    assert.equal(refreshBtn.disabled, false);
+    assert.equal(isNodeDisabled(findNodeById(handle.getTree(), 'qs-cloud-models-refresh'), handle.getState()), false);
 
     // Partial save: secret save succeeds, saveSettings fails -> explicit partial completion notice
-    root.querySelector('[data-testid="ko-qs-cloud-apikey"]').value = 'sk-test-1234567890';
-    root.querySelector('[data-testid="ko-qs-save"]').click();
+    handle.triggerChange('cloudApiKeyDraft', 'sk-test-1234567890');
+    handle.triggerAction('save-settings');
     await flushMicrotasks(10);
     assert.equal(savedSecrets.length, 1);
-    const fb = root.querySelector('[data-testid="ko-qs-feedback"]').textContent;
+    const fb = findNodeById(handle.getTree(), 'qs-feedback-alert').text;
     assert.match(fb, /API 키는 안전하게 저장되었으나 설정 저장에 실패했습니다/);
 
     // Clear cache error check
-    root.querySelector('[data-testid="ko-qs-clear-cache"]').click();
-    assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /오류가 발생했습니다/);
+    handle.triggerAction('clear-cache');
+    await flushMicrotasks(6);
+    assert.match(findNodeById(handle.getTree(), 'qs-feedback-alert').text, /오류가 발생했습니다/);
 
     // Export after close MUST NOT emit toast
     const beforeToasts = toasts.length;
-    root.querySelector('[data-testid="ko-qs-export-settings"]').click();
+    handle.triggerAction('export-settings');
     ui.closeModal();
     resolveExport({ ok: true });
     await flushMicrotasks(8);
@@ -523,52 +517,19 @@ test('R10 I-0220 & I-0221: non-canonical loopback rejected, manifest metadata is
       });
     ui.openModal();
     await flushMicrotasks(10);
-    const root3 = ui.getOpenModalRoot();
-    const presetSel3 = root3.querySelector('[data-testid="ko-qs-cloud-preset"]');
-    const delBtn3 = root3.querySelector('[data-testid="ko-qs-cloud-key-delete"]');
-    presetSel3.value = 'openai';
-    presetSel3.dispatchEvent(new win.Event('change'));
+    const handle3 = ui.getActiveOverlayHandle();
+    handle3.triggerChange('cloudPreset', 'openai');
     await flushMicrotasks(8);
-    delBtn3.click();
-    presetSel3.value = 'anthropic';
-    presetSel3.dispatchEvent(new win.Event('change'));
+    handle3.triggerAction('delete-cloud-key');
+    handle3.triggerChange('cloudPreset', 'anthropic');
     await flushMicrotasks(6);
-    const keyInput3 = root3.querySelector('[data-testid="ko-qs-cloud-apikey"]');
-    keyInput3.value = 'sk-ant-unsaved-draft';
+    handle3.triggerChange('cloudApiKeyDraft', 'sk-ant-unsaved-draft');
     resolveDel(true);
     await flushMicrotasks(8);
-    assert.equal(keyInput3.value, 'sk-ant-unsaved-draft', 'stale key delete must not clear new preset draft');
-    assert.equal(presetSel3.value, 'anthropic');
+    assert.equal(handle3.getState().cloudApiKeyDraft, 'sk-ant-unsaved-draft', 'stale key delete must not clear new preset draft');
+    assert.equal(handle3.getState().cloudPreset, 'anthropic');
     ui.closeModal();
-
-    // Verify fallback <dialog> JS Tab focus trap wraps cleanly
-    ui.openModal();
-    await flushMicrotasks(6);
-    const dlg2 = doc.querySelector('dialog[data-addon-host-modal-dialog="1"]');
-    const rootTrap = ui.getOpenModalRoot();
-    const focusables = Array.from(rootTrap.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled])')).filter(
-      (el) => !el.hidden && !(typeof el.closest === 'function' && el.closest('[hidden]'))
-    );
-    assert.ok(focusables.length >= 2);
-    const firstEl = focusables[0];
-    const lastEl = focusables[focusables.length - 1];
-    firstEl.focus();
-    const shiftTabEv = new win.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true, bubbles: true });
-    let preventedShift = false;
-    shiftTabEv.preventDefault = () => {
-      preventedShift = true;
-    };
-    win.dispatchEvent(shiftTabEv);
-    assert.equal(preventedShift, true, 'fallback dialog must trap Shift+Tab from first element');
-    lastEl.focus();
-    const fwdTabEv = new win.KeyboardEvent('keydown', { key: 'Tab', shiftKey: false, cancelable: true, bubbles: true });
-    let preventedFwd = false;
-    fwdTabEv.preventDefault = () => {
-      preventedFwd = true;
-    };
-    win.dispatchEvent(fwdTabEv);
-    assert.equal(preventedFwd, true, 'fallback dialog must trap Tab from last element');
-    assert.ok(dlg2);
+    assert.equal(ui.isModalOpen(), false);
     ui.dispose();
   } finally {
     win.close();

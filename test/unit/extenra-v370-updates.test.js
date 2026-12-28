@@ -14,7 +14,10 @@ const {
   formatUpdateErrorMessage,
   summarizePluginUpdateInfo,
   createQuickSettingsUi,
+  QUICK_SETTINGS_NODE_IDS,
+  QUICK_SETTINGS_ACTION_IDS,
 } = require('../../src/adapters/antigravity/quick-settings-ui');
+const { createDeclarativeOverlayController } = require('./_declarative-ui-helper');
 const { createKoTranslator } = require('../../src/index');
 const {
   sha256Hex,
@@ -95,7 +98,7 @@ function makeMinimalV3Ctx(overrides = {}) {
 
 test('host/addon-registry validates optional AddonManifest.v3.update metadata and rejects unsafe shapes', () => {
   const base = loadSourceAddonManifest(MANIFEST_V3_PATH);
-  const okRes = validateAddonManifestContract(base, null, { hostVersion: '6.0.0', checkFilesExist: false });
+  const okRes = validateAddonManifestContract(base, null, { hostVersion: '6.1.0', checkFilesExist: false });
   assert.equal(okRes.ok, true);
 
   const okWithAsset = validateAddonManifestContract(
@@ -109,7 +112,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
       },
     },
     null,
-    { hostVersion: '6.0.0', checkFilesExist: false }
+    { hostVersion: '6.1.0', checkFilesExist: false }
   );
   assert.equal(okWithAsset.ok, true);
 
@@ -126,7 +129,7 @@ test('host/addon-registry validates optional AddonManifest.v3.update metadata an
   ];
   for (const badUpdate of invalidCases) {
     const res = validateAddonManifestContract({ ...base, update: badUpdate }, null, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: false,
     });
     assert.equal(res.ok, false, `must reject update=${JSON.stringify(badUpdate)}`);
@@ -247,22 +250,13 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
       requiresTrustApproval: true,
     };
 
+    const declUi = createDeclarativeOverlayController();
     const desktopV3Ctx = makeMinimalV3Ctx({
       ui: {
         registerStatusItem: () => () => {},
-        registerSettingsPage: () => () => {},
+        registerSettingsPage: (spec) => declUi.registerSettingsPage(spec),
         registerCommand: () => () => {},
-        openModal: ({ onClose } = {}) => {
-          const bodyEl = doc.createElement('div');
-          doc.body.appendChild(bodyEl);
-          return {
-            bodyEl,
-            close() {
-              if (bodyEl.parentNode) bodyEl.parentNode.removeChild(bodyEl);
-              if (typeof onClose === 'function') onClose();
-            },
-          };
-        },
+        openModal: (opts) => declUi.openModal(opts),
         injectStyle: () => {},
         removeStyle: () => {},
       },
@@ -296,32 +290,26 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
     ui.openModal();
     await flushMicrotasks();
 
-    const root = ui.getOpenModalRoot();
-    const bar = root.querySelector('[data-testid="ko-qs-update-bar"]');
-    const statusEl = root.querySelector('[data-testid="ko-qs-update-status"]');
-    const hostHintEl = root.querySelector('[data-testid="ko-qs-update-host-hint"]');
-    const checkBtn = root.querySelector('[data-testid="ko-qs-update-check"]');
-    const applyBtn = root.querySelector('[data-testid="ko-qs-update-apply"]');
-
-    assert.equal(bar.hidden, false);
-    assert.match(statusEl.textContent, /v3\.4\.0 · 최신 버전/);
-    assert.equal(applyBtn.hidden, true);
-    assert.equal(hostHintEl.hidden, true);
+    const modal = declUi.getLatestModal();
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updatesSection), true);
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /v3\.4\.0 · 최신 버전/);
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateApplyBtn), false);
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateHostHint), false);
 
     // Click check -> update available + host update hint
-    checkBtn.click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.checkUpdate);
     await flushMicrotasks();
-    assert.match(statusEl.textContent, /새 버전 v3\.5\.0 사용 가능/);
-    assert.equal(applyBtn.hidden, false);
-    assert.equal(hostHintEl.hidden, false);
-    assert.match(hostHintEl.textContent, /Extenra 호스트 v3\.7\.1/);
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /새 버전 v3\.5\.0 사용 가능/);
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateApplyBtn), true);
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateHostHint), true);
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateHostHint).text, /Extenra 호스트 v3\.7\.1/);
 
     // Click apply -> requiresTrustApproval warning (never falsely reported as active)
-    applyBtn.click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(applyBtn.hidden, true);
-    assert.equal(statusEl.getAttribute('data-kind'), 'warn');
-    assert.match(statusEl.textContent, /신뢰 승인 후 적용됩니다/);
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateApplyBtn), false);
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'warn');
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /신뢰 승인 후 적용됩니다/);
 
     // Live onStatusChange event pushes new update & host restart banner
     assert.equal(typeof updateListener, 'function');
@@ -330,9 +318,9 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
       plugin: { currentVersion: '3.4.0', latestVersion: '3.6.0', updateAvailable: true },
       host: { restartRequired: true, stagedVersion: '3.8.0' },
     });
-    assert.match(statusEl.textContent, /v3\.6\.0/);
-    assert.equal(applyBtn.hidden, false);
-    assert.match(hostHintEl.textContent, /재시작해 주세요/);
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /v3\.6\.0/);
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateApplyBtn), true);
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateHostHint).text, /재시작해 주세요/);
 
     // Host-only event updates host hint
     updateListener({
@@ -340,29 +328,29 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
       plugin: null,
       host: { restartRequired: false, updateAvailable: false },
     });
-    assert.equal(hostHintEl.hidden, true);
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateHostHint), false);
 
     // Apply without trust approval required -> ok
     applyRes = { ok: true, supported: true, applied: true, version: '3.6.0', requiresTrustApproval: false };
-    applyBtn.click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(statusEl.getAttribute('data-kind'), 'ok');
-    assert.match(statusEl.textContent, /v3\.6\.0 업데이트 적용 완료/);
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'ok');
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /v3\.6\.0 업데이트 적용 완료/);
 
     // Apply returning ERR_ALREADY_UP_TO_DATE and error
     updateListener({ kind: 'updates-checked', plugin: { currentVersion: '3.6.0', latestVersion: '3.6.1', updateAvailable: true } });
     applyRes = { ok: false, supported: true, applied: false, reason: 'ERR_ALREADY_UP_TO_DATE' };
-    applyBtn.click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(statusEl.getAttribute('data-kind'), 'ok');
-    assert.equal(applyBtn.hidden, true);
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'ok');
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.updateApplyBtn), false);
 
     updateListener({ kind: 'updates-checked', plugin: { currentVersion: '3.6.0', latestVersion: '3.6.1', updateAvailable: true } });
     applyRes = { ok: false, supported: true, applied: false, reason: 'ERR_ASSET_CHECKSUM_MISMATCH' };
-    applyBtn.click();
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(statusEl.getAttribute('data-kind'), 'err');
-    assert.match(statusEl.textContent, /SHA-256/);
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'danger');
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /SHA-256/);
 
     // Closing modal unsubscribes onStatusChange cleanly
     ui.closeModal();
@@ -370,22 +358,13 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
     ui.dispose();
 
     // Error resilience: throwing check() / requestUpdate() and desktop-only response on apply + raw v3Ctx without pre-adapted updates
+    const errDeclUi = createDeclarativeOverlayController();
     const errV3Ctx = makeMinimalV3Ctx({
       ui: {
         registerStatusItem: () => () => {},
-        registerSettingsPage: () => () => {},
+        registerSettingsPage: (spec) => errDeclUi.registerSettingsPage(spec),
         registerCommand: () => () => {},
-        openModal: ({ onClose } = {}) => {
-          const bodyEl = doc.createElement('div');
-          doc.body.appendChild(bodyEl);
-          return {
-            bodyEl,
-            close() {
-              if (bodyEl.parentNode) bodyEl.parentNode.removeChild(bodyEl);
-              if (typeof onClose === 'function') onClose();
-            },
-          };
-        },
+        openModal: (opts) => errDeclUi.openModal(opts),
         injectStyle: () => {},
         removeStyle: () => {},
       },
@@ -414,18 +393,15 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
     });
     errUi.openModal();
     await flushMicrotasks();
-    const errRoot = errUi.getOpenModalRoot();
-    const errStatusEl = errRoot.querySelector('[data-testid="ko-qs-update-status"]');
-    const errCheckBtn = errRoot.querySelector('[data-testid="ko-qs-update-check"]');
-    const errApplyBtn = errRoot.querySelector('[data-testid="ko-qs-update-apply"]');
-    errCheckBtn.click();
+    const errModal = errDeclUi.getLatestModal();
+    errModal.triggerAction(QUICK_SETTINGS_ACTION_IDS.checkUpdate);
     await flushMicrotasks();
-    assert.equal(errStatusEl.getAttribute('data-kind'), 'err');
-    assert.match(errStatusEl.textContent, /ERR_UPDATE_CHECK_FAILED/);
-    errApplyBtn.click();
+    assert.equal(errModal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'danger');
+    assert.match(errModal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /ERR_UPDATE_CHECK_FAILED/);
+    errModal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(errStatusEl.getAttribute('data-kind'), 'err');
-    assert.match(errStatusEl.textContent, /ERR_PLUGIN_UPDATE_FAILED/);
+    assert.equal(errModal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).tone, 'danger');
+    assert.match(errModal.findNode(QUICK_SETTINGS_NODE_IDS.updateStatus).text, /ERR_PLUGIN_UPDATE_FAILED/);
     errUi.dispose();
 
     // Desktop-only response returned on requestUpdate hides bar cleanly
@@ -444,31 +420,21 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
     });
     desktopOnlyUi.openModal();
     await flushMicrotasks();
-    const doRoot = desktopOnlyUi.getOpenModalRoot();
-    const doBar = doRoot.querySelector('[data-testid="ko-qs-update-bar"]');
-    doRoot.querySelector('[data-testid="ko-qs-update-apply"]').click();
+    const doModal = errDeclUi.getLatestModal();
+    doModal.triggerAction(QUICK_SETTINGS_ACTION_IDS.applyUpdate);
     await flushMicrotasks();
-    assert.equal(doBar.hidden, true);
+    assert.equal(doModal.isVisible(QUICK_SETTINGS_NODE_IDS.updatesSection), false);
     desktopOnlyUi.dispose();
 
     // Remote Web guard: supported: false / ERR_UPDATE_DESKTOP_ONLY keeps update bar hidden
+    const remoteDeclUi = createDeclarativeOverlayController();
     const remoteV3Ctx = makeMinimalV3Ctx({
       env: { surface: 'remote-web', hostVersion: '3.9.0', capabilities: {} },
       ui: {
         registerStatusItem: () => () => {},
-        registerSettingsPage: () => () => {},
+        registerSettingsPage: (spec) => remoteDeclUi.registerSettingsPage(spec),
         registerCommand: () => () => {},
-        openModal: ({ onClose } = {}) => {
-          const bodyEl = doc.createElement('div');
-          doc.body.appendChild(bodyEl);
-          return {
-            bodyEl,
-            close() {
-              if (bodyEl.parentNode) bodyEl.parentNode.removeChild(bodyEl);
-              if (typeof onClose === 'function') onClose();
-            },
-          };
-        },
+        openModal: (opts) => remoteDeclUi.openModal(opts),
         injectStyle: () => {},
         removeStyle: () => {},
       },
@@ -492,8 +458,7 @@ test('quick-settings-ui desktop ctx.updates bar supports check, apply, trust-app
     });
     remoteUi.openModal();
     await flushMicrotasks();
-    const remoteBar = remoteUi.getOpenModalRoot().querySelector('[data-testid="ko-qs-update-bar"]');
-    assert.equal(remoteBar.hidden, true);
+    assert.equal(remoteDeclUi.getLatestModal().isVisible(QUICK_SETTINGS_NODE_IDS.updatesSection), false);
     remoteUi.dispose();
   } finally {
     happyWin.close();
@@ -666,7 +631,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '6.0.0',
+        hostVersion: '6.1.0',
         minVersionExclusive: '3.3.0',
         fetchJson,
         fetchBuffer,
@@ -694,7 +659,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '6.0.0',
+        hostVersion: '6.1.0',
         minVersionExclusive: packed.version,
         fetchJson,
         fetchBuffer,
@@ -714,7 +679,7 @@ test(
           compatibleHostProfiles: ['antigravity-desktop'],
           supportedCapabilities: ['renderer'],
         },
-        hostVersion: '6.0.0',
+        hostVersion: '6.1.0',
         fetchJson: async () => ({
           ok: true,
           status: 200,
@@ -742,7 +707,7 @@ test(
     let updateApplyCalls = 0;
     const desktopHost = createTestHost({
       surface: 'desktop',
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       initialSettings: {
         'ko-thought-translator': {
           status: 'ok',
@@ -759,7 +724,7 @@ test(
       },
       onPluginUpdateRequest: async () => {
         updateApplyCalls += 1;
-        return { ok: true, applied: true, version: '3.5.0', requiresTrustApproval: true };
+        return { ok: true, applied: true, version: '6.2.0', requiresTrustApproval: true };
       },
     });
 
@@ -782,27 +747,27 @@ test(
       desktopUi.start();
     });
     try {
-      const portal = desktopUi.openModal();
+      assert.equal(desktopUi.openModal(), true);
       await flushMicrotasks();
-      const bar = portal.bodyEl.querySelector('[data-testid="ko-qs-update-bar"]');
-      const statusEl = portal.bodyEl.querySelector('[data-testid="ko-qs-update-status"]');
-      const applyBtn = portal.bodyEl.querySelector('[data-testid="ko-qs-update-apply"]');
-      assert.equal(bar.hidden, false);
-      assert.match(statusEl.textContent, /최신 버전/);
-      assert.equal(applyBtn.hidden, true);
+      const overlays = desktopHost.getOverlays({ pluginId: 'ko-thought-translator' });
+      assert.equal(overlays.length, 1);
+      const ovId = overlays[0].id;
+      assert.equal(desktopHost.getOverlayNode(ovId, QUICK_SETTINGS_NODE_IDS.updatesSection).hidden, false);
+      assert.match(desktopHost.getOverlayNode(ovId, QUICK_SETTINGS_NODE_IDS.updateStatus).textContent, /최신 버전/);
+      assert.equal(desktopHost.getOverlayNode(ovId, QUICK_SETTINGS_NODE_IDS.updateApplyBtn).hidden, true);
 
       desktopHost.emitUpdateStatus('ko-thought-translator', {
         currentVersion: manifest.version,
-        latestVersion: '3.5.0',
+        latestVersion: '6.2.0',
         updateAvailable: true,
       });
-      assert.equal(applyBtn.hidden, false);
-      assert.match(statusEl.textContent, /v3\.5\.0/);
+      assert.equal(desktopHost.getOverlayNode(ovId, QUICK_SETTINGS_NODE_IDS.updateApplyBtn).hidden, false);
+      assert.match(desktopHost.getOverlayNode(ovId, QUICK_SETTINGS_NODE_IDS.updateStatus).textContent, /v6\.2\.0/);
 
-      applyBtn.click();
+      desktopHost.triggerOverlayNode(ovId, QUICK_SETTINGS_NODE_IDS.updateApplyBtn, { type: 'click' });
       await flushMicrotasks();
       assert.equal(updateApplyCalls, 1);
-      assert.match(statusEl.textContent, /신뢰 승인/);
+      assert.match(desktopHost.getOverlayNode(ovId, QUICK_SETTINGS_NODE_IDS.updateStatus).textContent, /신뢰 승인/);
     } finally {
       desktopUi.dispose();
       desktopTranslator.dispose();
@@ -810,7 +775,7 @@ test(
 
     const remoteHost = createTestHost({
       surface: 'remote-web',
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
     });
     let remoteTranslator = null;
     let remoteUi = null;
@@ -831,10 +796,14 @@ test(
       remoteUi.start();
     });
     try {
-      const portal = remoteUi.openModal();
+      assert.equal(remoteUi.openModal(), true);
       await flushMicrotasks();
-      const bar = portal.bodyEl.querySelector('[data-testid="ko-qs-update-bar"]');
-      assert.equal(bar.hidden, true);
+      const remoteOverlays = remoteHost.getOverlays({ pluginId: 'ko-thought-translator' });
+      assert.equal(remoteOverlays.length, 1);
+      assert.equal(
+        remoteHost.getOverlayNode(remoteOverlays[0].id, QUICK_SETTINGS_NODE_IDS.updatesSection).hidden,
+        true
+      );
     } finally {
       remoteUi.dispose();
       remoteTranslator.dispose();

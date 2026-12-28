@@ -12,7 +12,8 @@ const { createLocalLlmAdapter } = require('../../src/adapters/translators/local-
 const { createTranslationService } = require('../../src/core/translation-service');
 const { createProviderRegistry } = require('../../src/core/provider-registry');
 const { createHostCapabilityAdapter } = require('../../src/adapters/antigravity/host-capability-adapter');
-const { createQuickSettingsUi } = require('../../src/adapters/antigravity/quick-settings-ui');
+const { createQuickSettingsUi, QUICK_SETTINGS_NODE_IDS, QUICK_SETTINGS_ACTION_IDS } = require('../../src/adapters/antigravity/quick-settings-ui');
+const { createDeclarativeOverlayController } = require('./_declarative-ui-helper');
 const { validateAddonManifestContract, loadSourceAddonManifest } = require('../../host/addon-registry');
 const { buildUserscriptArgs } = require('../../scripts/build-userscript');
 const { assertSafeRelativeEntryPath } = require('../../scripts/pack-release');
@@ -311,30 +312,22 @@ test('I-0076: Quick Settings handleSave acquires saving lock synchronously befor
   let resolveSecretSet = null;
   let secretSetCalls = 0;
   let saveSettingsCalls = 0;
-  let modalOpenFn = null;
+  const declUi = createDeclarativeOverlayController();
 
   const v3Ctx = {
     apiVersion: 3,
-    meta: { pluginId: 'ko-thought-translator', version: '3.10.1' },
-    env: { surface: 'desktop', hostVersion: '3.9.3', capabilities: {} },
+    meta: { pluginId: 'ko-thought-translator', version: '6.1.0' },
+    env: { surface: 'desktop', hostVersion: '6.1.0', capabilities: {} },
     ui: {
       registerStatusItem: () => () => {},
-      registerSettingsPage: (def) => {
-        modalOpenFn = def.render;
-        return () => {};
-      },
+      registerSettingsPage: (def) => declUi.registerSettingsPage(def),
       registerCommand: () => () => {},
-      openModal: (opts) => {
-        const host = doc.createElement('div');
-        doc.body.appendChild(host);
-        if (typeof opts.render === 'function') opts.render(host);
-        return { close: () => host.remove() };
-      },
+      openModal: (opts) => declUi.openModal(opts),
       injectStyle: () => {},
       removeStyle: () => {},
     },
     secrets: {
-      getPersistenceMode: () => 'os-keychain',
+      getPersistenceMode: () => 'os-encrypted',
       has: async () => false,
       set: () => {
         secretSetCalls += 1;
@@ -380,25 +373,18 @@ test('I-0076: Quick Settings handleSave acquires saving lock synchronously befor
   const ui = createQuickSettingsUi({ win, doc, translator, hostCapability: hostCap });
   ui.start();
   try {
-    assert.equal(typeof modalOpenFn, 'function');
-    const container = doc.createElement('div');
-    doc.body.appendChild(container);
-    modalOpenFn(container);
+    const page = declUi.settingsPages.get('ko-translator.quick-settings');
+    assert.ok(page, 'declarative settings page must be registered');
+    page.open();
 
-    const apiKeyInput = container.querySelector('[data-testid="ko-qs-cloud-apikey"]');
-    const saveBtn = container.querySelector('[data-testid="ko-qs-save"]');
-    const recoverBtn = container.querySelector('[data-testid="ko-qs-recover"]');
-    assert.ok(apiKeyInput && saveBtn && recoverBtn);
+    page.triggerChange('cloudApiKeyDraft', 'sk-test-1234567890abcdef');
+    // Trigger duplicate actions while secretsFacade.set() is still pending
+    page.triggerAction(QUICK_SETTINGS_ACTION_IDS.saveSettings);
+    assert.equal(page.isDisabled(QUICK_SETTINGS_NODE_IDS.saveBtn), true, 'saveBtn must be disabled synchronously before first await');
+    assert.equal(page.getState().saveInProgress, true, 'saveInProgress state must flip synchronously before first await');
+    page.triggerAction(QUICK_SETTINGS_ACTION_IDS.saveSettings);
 
-    apiKeyInput.value = 'sk-test-1234567890abcdef';
-    // Trigger duplicate clicks while secretsFacade.set() is still pending
-    saveBtn.click();
-    assert.equal(saveBtn.disabled, true, 'saveBtn must be disabled synchronously before first await');
-    assert.equal(recoverBtn.disabled, true, 'recoverBtn must be disabled synchronously before first await');
-    saveBtn.click();
-    apiKeyInput.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-
-    assert.equal(secretSetCalls, 1, 'Duplicate clicks/Enter during pending secret save must not re-enter handleSave');
+    assert.equal(secretSetCalls, 1, 'Duplicate save actions during pending secret save must not re-enter handleSave');
     assert.equal(saveSettingsCalls, 0);
 
     // Resolve secret save and verify single saveSettings call + lock release
@@ -406,8 +392,7 @@ test('I-0076: Quick Settings handleSave acquires saving lock synchronously befor
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(secretSetCalls, 1);
     assert.equal(saveSettingsCalls, 1);
-    assert.equal(saveBtn.disabled, false, 'saveBtn must be re-enabled in finally');
-    assert.equal(recoverBtn.disabled, false, 'recoverBtn must be re-enabled in finally');
+    assert.equal(page.isDisabled(QUICK_SETTINGS_NODE_IDS.saveBtn), false, 'saveBtn must be re-enabled in finally');
   } finally {
     ui.dispose();
     await win.happyDOM.close();

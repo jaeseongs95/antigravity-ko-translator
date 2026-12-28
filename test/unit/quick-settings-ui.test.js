@@ -12,6 +12,11 @@ const {
   QUICK_SETTINGS_TAB_ID,
   HOST_ACTION_IDS,
 } = require('../../src/index');
+const {
+  QUICK_SETTINGS_NODE_IDS,
+  QUICK_SETTINGS_ACTION_IDS,
+} = require('../../src/adapters/antigravity/quick-settings-ui');
+const { createDeclarativeOverlayController, walkUiNodes } = require('./_declarative-ui-helper');
 
 function createMockStatusbarApi() {
   const registered = new Map();
@@ -38,10 +43,11 @@ function createMockHostCapability(
   let currentSnap = initialData;
   const listeners = new Set();
   const savedPayloads = [];
-  const openedModals = [];
+  const declUi = createDeclarativeOverlayController();
+  const openedModals = declUi.openedModals;
   const statusItems = new Map();
   const disposedStatusItems = [];
-  const settingsPages = new Map();
+  const settingsPages = declUi.settingsPages;
   const disposedSettingsPages = [];
   const commands = new Map();
   const disposedCommands = [];
@@ -53,14 +59,14 @@ function createMockHostCapability(
     meta: {
       pluginId: 'ko-thought-translator',
       displayName: 'ko-thought-translator',
-      version: '5.0.0',
+      version: '6.1.0',
       trustLevel: 'trusted',
-      sourceSchemaVersion: 3,
+      sourceSchemaVersion: 4,
     },
     env: {
       surface,
       hostProfileId: surface === 'remote-web' ? 'antigravity-remote-web' : 'antigravity-desktop',
-      hostVersion: '5.0.0',
+      hostVersion: '6.1.0',
       capabilities: { hasSettingsBridge: true },
     },
     settingsBridge: {
@@ -116,12 +122,12 @@ function createMockHostCapability(
         };
       },
       registerSettingsPage(spec) {
-        settingsPages.set(spec.id, spec);
+        const reg = declUi.registerSettingsPage(spec);
         return {
-          id: spec.id,
+          ...reg,
           dispose() {
             disposedSettingsPages.push(spec.id);
-            settingsPages.delete(spec.id);
+            reg.dispose();
           },
         };
       },
@@ -141,36 +147,7 @@ function createMockHostCapability(
       ...(includeV3Modal
         ? {
             openModal(opts = {}) {
-              const doc = opts._doc || globalThis.__testDoc;
-              const dlg = doc.createElement('dialog');
-              dlg.setAttribute('data-addon-host-modal-dialog', '1');
-              dlg.setAttribute('data-addon-host-placement', (opts.placement && opts.placement.zone) || 'surface-center');
-              const wrap = doc.createElement('div');
-              dlg.appendChild(wrap);
-              const sr = wrap.attachShadow({ mode: 'open' });
-              const bodyEl = doc.createElement('div');
-              bodyEl.className = 'addon-host-slot-root';
-              sr.appendChild(bodyEl);
-              doc.body.appendChild(dlg);
-              const entry = {
-                opts,
-                closed: false,
-                element: dlg,
-                bodyEl,
-                close() {
-                  if (entry.closed) return;
-                  entry.closed = true;
-                  if (dlg.parentNode) dlg.parentNode.removeChild(dlg);
-                  if (typeof opts.onClose === 'function') opts.onClose();
-                },
-              };
-              openedModals.push(entry);
-              return Object.freeze({
-                id: `mock-modal-${openedModals.length}`,
-                element: dlg,
-                bodyEl,
-                close: () => entry.close(),
-              });
+              return declUi.openModal(opts);
             },
           }
         : {}),
@@ -321,48 +298,47 @@ test('Quick Settings Shadow DOM modal opens via ctx.ui.openModal (plus fallback 
     translator.start();
     ui.start();
 
-    // Normal click opens Shadow DOM modal via ctx.ui.openModal
+    // Normal click opens Tier-2 Declarative Closed Shadow DOM modal via ctx.ui.openModal
     mockHost.statusItems.get(STATUSBAR_ADDON_ID).onClick({ sessionId: 'sess-1' });
     assert.equal(ui.isModalOpen(), true);
     assert.equal(mockHost.openedModals.length, 1);
-    assert.equal(mockHost.openedModals[0].opts.title, '한국어 번역 설정');
-    assert.deepEqual(mockHost.openedModals[0].opts.placement, { zone: 'surface-center', width: 516 });
-
-    const root = ui.getOpenModalRoot();
-    assert.ok(root);
+    const modal = mockHost.openedModals[0];
+    assert.equal(modal.opts.title, '한국어 번역 설정');
+    assert.equal(modal.opts.showLocaleSwitch, false);
+    assert.deepEqual(modal.opts.placement, { zone: 'surface-center', width: 516 });
+    assert.equal(ui.getOpenModalRoot(), null, 'Tier-2 Closed Shadow DOM never exposes raw DOM root');
 
     // Switch to Local LLM -> LLM config panel becomes visible
-    const llmSection = root.querySelector('[data-testid="ko-qs-llm-section"]');
-    assert.equal(llmSection.hidden, true);
-    root.querySelector('[data-testid="ko-qs-engine-local-llm"]').click();
-    assert.equal(llmSection.hidden, false);
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.llmSection), false);
+    modal.triggerChange('provider', 'local-llm');
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.llmSection), true);
 
     // Invalid remote HTTP URL MUST be rejected inline without saving
-    const urlInput = root.querySelector('[data-testid="ko-qs-llm-url"]');
-    urlInput.value = 'http://169.254.169.254/latest/meta-data';
-    root.querySelector('[data-testid="ko-qs-save"]').click();
+    modal.triggerChange('llmBaseUrl', 'http://169.254.169.254/latest/meta-data');
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.saveSettings);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mockHost.savedPayloads.length, 0, 'Forbidden SSRF URL must never be saved');
     assert.equal(ui.isModalOpen(), true, 'Modal must stay open on validation error');
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').getAttribute('data-kind'), 'err');
+    assert.equal(modal.findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).variant, 'danger');
 
     // Valid loopback Ollama URL + connection test
-    urlInput.value = 'http://127.0.0.1:11434';
-    root.querySelector('[data-testid="ko-qs-llm-model"]').value = 'qwen3:8b';
-    root.querySelector('[data-testid="ko-qs-llm-test"]').click();
+    modal.triggerChange('llmBaseUrl', 'http://127.0.0.1:11434');
+    modal.triggerChange('llmModel', 'qwen3:8b');
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.testLlm);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(probedUrls.includes('http://127.0.0.1:11434/api/tags'), true);
-    assert.match(root.querySelector('[data-testid="ko-qs-llm-test-result"]').textContent, /연결 성공.*2개/);
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.llmTestResult).text, /연결 성공.*2개/);
 
     // Retranslate Now & Clear Cache actions work cleanly
-    root.querySelector('[data-testid="ko-qs-retranslate"]').click();
-    assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /다시 번역/);
-    root.querySelector('[data-testid="ko-qs-clear-cache"]').click();
-    assert.match(root.querySelector('[data-testid="ko-qs-feedback"]').textContent, /캐시/);
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.retranslate);
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).text, /다시 번역/);
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.clearCache);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.feedbackAlert).text, /캐시/);
 
     // Save & Apply persists via ctx.settingsBridge.save and closes modal
-    root.querySelector('[data-testid="ko-qs-opt-show-thinking"]').checked = false;
-    root.querySelector('[data-testid="ko-qs-save"]').click();
+    modal.triggerChange('showThinking', false);
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.saveSettings);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mockHost.savedPayloads.length, 1);
     assert.equal(mockHost.savedPayloads[0].provider, 'local-llm');
@@ -371,24 +347,18 @@ test('Quick Settings Shadow DOM modal opens via ctx.ui.openModal (plus fallback 
     assert.equal(ui.isModalOpen(), false);
     assert.equal(mockHost.statusItems.get(STATUSBAR_ADDON_ID).label, '번역:LLM');
 
-    // Standalone fallback portal centering invariant (when ctx.ui.openModal is absent)
+    // When ctx.ui.openModal is absent, Tier-2 declarative UI uses headless declarative handle with zero raw DOM
     const fallbackHost = createMockHostCapability(mockHost.hostCapability.settingsBridge.get(), {
       includeV3Modal: false,
     });
     const fallbackUi = createQuickSettingsUi({ win, doc, translator, hostCapability: fallbackHost.hostCapability });
     try {
-      const fbPortal = fallbackUi.openModal();
-      const dlgEl = fbPortal.element;
-      assert.equal(dlgEl.getAttribute('data-addon-host-slot'), QUICK_SETTINGS_MODAL_SLOT_ID);
-      assert.equal(dlgEl.style.position, 'fixed');
-      assert.equal(dlgEl.style.margin, 'auto');
-      assert.equal(dlgEl.style.marginTop, 'auto');
-      assert.ok(
-        dlgEl.style.top === '36px' || dlgEl.style.top === 'max(env(titlebar-area-height, 36px), 36px)',
-        `expected titlebar-safe top inset, got ${dlgEl.style.top}`
-      );
-      assert.equal(dlgEl.style.width, 'fit-content');
-      assert.equal(dlgEl.style.height, 'fit-content');
+      assert.equal(fallbackUi.openModal(), true);
+      const fbHandle = fallbackUi.getActiveOverlayHandle();
+      assert.ok(fbHandle);
+      assert.equal(fbHandle.element, null);
+      assert.equal(fbHandle.bodyEl, null);
+      assert.equal(doc.querySelector('dialog'), null);
     } finally {
       fallbackUi.dispose();
     }
@@ -441,11 +411,11 @@ test('Quick Settings modal handles delayed host.statusbar service event and corr
     );
     assert.equal(mockHost.statusItems.get(STATUSBAR_ADDON_ID).label, '번역:꺼짐');
 
-    // Open modal -> corrupted banner visible -> click recover
+    // Open modal -> corrupted banner visible -> trigger recover action
     ui.openModal();
-    const root = ui.getOpenModalRoot();
-    assert.equal(root.querySelector('[data-testid="ko-qs-corrupt-banner"]').hidden, false);
-    root.querySelector('[data-testid="ko-qs-recover"]').click();
+    const modal = mockHost.openedModals[0];
+    assert.equal(modal.isVisible(QUICK_SETTINGS_NODE_IDS.errorSection), true);
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.recoverDefaults);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(mockHost.savedPayloads.length, 1);
     assert.equal(mockHost.savedPayloads[0].enabled, true);
@@ -490,14 +460,12 @@ test('Extenra v5.0.0 Remote Web integration: registers ctx.ui.registerSettingsPa
     assert.equal(mockHost.commands.has(HOST_ACTION_IDS.openQuickSettings), true, 'Must register open-quick-settings command');
     assert.equal(mockHost.commands.has(HOST_ACTION_IDS.toggleEngine), true, 'Must register toggle-engine command');
 
-    // Render Quick Settings inside registered Settings Page
-    const pageSpec = mockHost.settingsPages.get(QUICK_SETTINGS_TAB_ID);
-    const canvasRoot = doc.createElement('div');
-    doc.body.appendChild(canvasRoot);
-    pageSpec.render(canvasRoot, { close: () => pageSpec.onClose() });
-    assert.equal(ui.isModalOpen(), true, 'Settings page render must mount Quick Settings card');
-    pageSpec.onClose();
-    assert.equal(ui.isModalOpen(), false);
+    // Open declarative Quick Settings inside registered Settings Page
+    const pageEntry = mockHost.settingsPages.get(QUICK_SETTINGS_TAB_ID);
+    assert.equal(pageEntry.spec.render, undefined, 'Tier-2 settings page must be purely declarative without canvas render()');
+    pageEntry.open();
+    assert.ok(pageEntry.findNode(QUICK_SETTINGS_NODE_IDS.saveBtn), 'Settings page schema must contain Save button');
+    pageEntry.close();
 
     // Open Quick Settings Modal via registered Host Command
     mockHost.commands.get(HOST_ACTION_IDS.openQuickSettings).run();
@@ -559,40 +527,27 @@ test('v3.0.0 UX redesign: merges checkbox #1 & #4 into 1 clear slide ON/OFF swit
     translator.start();
     ui.start();
     ui.openModal();
+    const modal = mockHost.openedModals[0];
+    assert.ok(modal);
 
-    const root = ui.getOpenModalRoot();
-    assert.ok(root);
+    // 1. Declarative schema uses exactly 4 `toggle` nodes (3 main + 1 LLM remote) and 0 duplicate enabled toggle
+    const toggles = [];
+    walkUiNodes(modal.getTree(), (n) => {
+      if (n.type === 'toggle') toggles.push(n);
+    });
+    assert.equal(toggles.length, 4, 'All 4 toggles (3 main + 1 LLM remote) must be declarative toggle nodes');
+    assert.equal(toggles.some((n) => n.field === 'enabled'), false, 'Duplicate enabled toggle must remain merged');
 
-    // 1. Old duplicate #1 checkbox ('ko-qs-opt-enabled') MUST NOT exist; legacy .ko-qs-checkbox MUST be 0
-    assert.equal(root.querySelector('[data-testid="ko-qs-opt-enabled"]'), null);
-    assert.equal(root.querySelectorAll('.ko-qs-checkbox').length, 0, 'Zero legacy checkboxes allowed');
+    const initState = modal.getState();
+    assert.equal(initState.translateStaticUi, true);
+    assert.equal(initState.translateThinking, false);
+    assert.equal(initState.showThinking, false);
 
-    // 2. Exactly 3 main option switches + 1 LLM remote switch, ALL using role="switch" + slide track/thumb
-    const mainToggles = root.querySelector('[data-testid="ko-qs-toggles"]');
-    const mainSwitches = mainToggles.querySelectorAll('input[role="switch"]');
-    assert.equal(mainSwitches.length, 3, 'Main options must have exactly 3 merged slide ON/OFF switches');
-    assert.equal(root.querySelectorAll('input[role="switch"]').length, 4, 'All 4 toggles (3 main + 1 LLM remote) must be slide switches');
-    assert.equal(root.querySelectorAll('.ko-qs-switch-track .ko-qs-switch-thumb').length, 4);
-
-    const staticSwitch = root.querySelector('[data-testid="ko-qs-opt-static-ui"]');
-    const thinkingSwitch = root.querySelector('[data-testid="ko-qs-opt-thinking"]');
-    const showThinkingSwitch = root.querySelector('[data-testid="ko-qs-opt-show-thinking"]');
-
-    assert.equal(staticSwitch.getAttribute('data-merged-enabled'), 'true');
-    assert.equal(staticSwitch.checked, true);
-    assert.equal(staticSwitch.getAttribute('aria-checked'), 'true');
-    assert.equal(thinkingSwitch.checked, false);
-    assert.equal(thinkingSwitch.getAttribute('aria-checked'), 'false');
-    assert.equal(showThinkingSwitch.checked, false);
-    assert.equal(showThinkingSwitch.getAttribute('aria-checked'), 'false');
-
-    // 3. Turn OFF merged UI localization switch while Thinking block stays hidden ->
+    // 2. Turn OFF merged UI localization switch while Thinking block stays hidden ->
     //    saves translateStaticUi:false, translateThinking:false, showThinking:false, enabled:true (so hiding still works!)
     //    AND statusbar truthfully shows 번역:꺼짐!
-    staticSwitch.checked = false;
-    staticSwitch.dispatchEvent(new win.Event('change'));
-    assert.equal(staticSwitch.getAttribute('aria-checked'), 'false');
-    root.querySelector('[data-testid="ko-qs-save"]').click();
+    modal.triggerChange('translateStaticUi', false);
+    modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.saveSettings);
     await new Promise((r) => setTimeout(r, 20));
 
     assert.equal(mockHost.savedPayloads.length, 1);
@@ -602,14 +557,12 @@ test('v3.0.0 UX redesign: merges checkbox #1 & #4 into 1 clear slide ON/OFF swit
     assert.equal(mockHost.savedPayloads[0].enabled, true, 'Keep runtime active to honor showThinking:false');
     assert.equal(mockHost.statusItems.get(STATUSBAR_ADDON_ID).label, '번역:꺼짐', 'Statusbar must show 번역:꺼짐 when both translation switches are OFF');
 
-    // 4. Reopen modal -> badge shows 번역 꺼짐 -> turn showThinking ON -> now ALL features are idle -> enabled becomes false!
+    // 3. Reopen modal -> badge shows 번역 꺼짐 -> turn showThinking ON -> now ALL features are idle -> enabled becomes false!
     ui.openModal();
-    const root2 = ui.getOpenModalRoot();
-    assert.equal(root2.querySelector('[data-testid="ko-qs-status-badge"]').textContent, '번역 꺼짐');
-    const showSwitch2 = root2.querySelector('[data-testid="ko-qs-opt-show-thinking"]');
-    showSwitch2.checked = true;
-    showSwitch2.dispatchEvent(new win.Event('change'));
-    root2.querySelector('[data-testid="ko-qs-save"]').click();
+    const modal2 = mockHost.openedModals[1];
+    assert.equal(modal2.findNode(QUICK_SETTINGS_NODE_IDS.statusBadge).text, '번역 꺼짐');
+    modal2.triggerChange('showThinking', true);
+    modal2.triggerAction(QUICK_SETTINGS_ACTION_IDS.saveSettings);
     await new Promise((r) => setTimeout(r, 20));
 
     assert.equal(mockHost.savedPayloads.length, 2);

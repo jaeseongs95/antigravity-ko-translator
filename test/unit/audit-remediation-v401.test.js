@@ -21,6 +21,7 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { Window } = require('happy-dom');
 const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
+const { findNodeById } = require('./_declarative-ui-helper');
 
 const {
   hasForbiddenSecretUrlParam,
@@ -241,15 +242,13 @@ test('v4.0.1: quoted bracket and triple percent-encoded secret URL params are re
         runtime.start();
         qs.start();
         qs.openModal();
-        const modalRoot = qs.getOpenModalRoot();
-        const urlInput = modalRoot.querySelector('[data-testid="ko-qs-llm-url"]');
-        const saveBtn = modalRoot.querySelector('[data-testid="ko-qs-save"]');
-        const feedback = modalRoot.querySelector('.ko-qs-feedback');
-        urlInput.value = badUrl;
-        saveBtn.click();
+        const handle = qs.getActiveOverlayHandle();
+        handle.triggerChange('llmBaseUrl', badUrl);
+        handle.triggerAction('save-settings');
         await new Promise((r) => setTimeout(r, 20));
-        assert.equal(feedback.getAttribute('data-kind'), 'err');
-        assert.match(feedback.textContent, /비밀 쿼리/);
+        const feedback = findNodeById(handle.getTree(), 'qs-feedback-alert');
+        assert.equal(feedback && feedback.variant, 'danger');
+        assert.match(String(feedback && feedback.text || ''), /비밀 쿼리/);
         assert.equal(hostWrites, 0);
         qs.dispose();
         runtime.dispose();
@@ -458,7 +457,7 @@ test('v4.0.1: all 6 CLI/script entrypoints fail fast with ERR_UNSUPPORTED_NODE_V
       encoding: 'utf8',
     });
     const parsedStatus = JSON.parse(statusJson);
-    assert.equal(parsedStatus.version, '6.0.0');
+    assert.equal(parsedStatus.version, '6.1.0');
     const helpOut = execFileSync(process.execPath, [path.join(REPO_ROOT, 'host', 'cli.js'), '--help'], {
       cwd: REPO_ROOT,
       encoding: 'utf8',

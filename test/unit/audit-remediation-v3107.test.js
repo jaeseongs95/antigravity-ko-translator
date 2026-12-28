@@ -26,6 +26,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
+const { findNodeById } = require('./_declarative-ui-helper');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -627,15 +628,13 @@ test('I-0129 & I-0119: all 6 settings persistence validators reject percent-enco
     tr.start();
     ui.start();
     ui.openModal();
-    const root = ui.getOpenModalRoot();
-    const urlInput = root.querySelector('[data-testid="ko-qs-llm-url"]');
-    const saveBtn = root.querySelector('[data-testid="ko-qs-save"]');
-    const feedback = root.querySelector('.ko-qs-feedback');
-    urlInput.value = 'http://127.0.0.1:11434/v1?%70assword=UI_ENC_SECRET';
-    saveBtn.click();
+    const handle = ui.getActiveOverlayHandle();
+    handle.triggerChange('llmBaseUrl', 'http://127.0.0.1:11434/v1?%70assword=UI_ENC_SECRET');
+    handle.triggerAction('save-settings');
     await new Promise((r) => setTimeout(r, 20));
-    assert.equal(feedback.getAttribute('data-kind'), 'err');
-    assert.match(feedback.textContent, /비밀 쿼리/);
+    const feedback = findNodeById(handle.getTree(), 'qs-feedback-alert');
+    assert.equal(feedback && feedback.variant, 'danger');
+    assert.match(String(feedback && feedback.text || ''), /비밀 쿼리/);
     ui.dispose();
     tr.dispose();
   } finally {

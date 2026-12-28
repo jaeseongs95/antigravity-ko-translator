@@ -42,7 +42,7 @@ function createDisposableRegistry() {
       stack.push(() => {
         try {
           clearFn(id);
-        } catch (_err) {
+        } catch {
           // Best-effort timer teardown so remaining disposables still run.
         }
       });
@@ -55,7 +55,7 @@ function createDisposableRegistry() {
       stack.push(() => {
         try {
           clearFn(id);
-        } catch (_err) {
+        } catch {
           // Best-effort timer teardown so remaining disposables still run.
         }
       });
@@ -76,7 +76,7 @@ function createDisposableRegistry() {
         if (typeof target.removeEventListener === 'function') {
           target.removeEventListener(type, listener, options);
         }
-      } catch (_err) {
+      } catch {
         // Best-effort listener detach on potentially destroyed DOM targets.
       }
     };

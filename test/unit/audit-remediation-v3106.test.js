@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { Window } = require('happy-dom');
+const { findNodeById } = require('./_declarative-ui-helper');
 
 const {
   CANONICAL_SECRET_KEY_NAMES,
@@ -571,19 +572,17 @@ test('I-0119: all 6 settings persistence validators reject all 9 canonical secre
       });
       try {
         ui.openModal();
-        const root = ui.getOpenModalRoot();
-        const urlInput = root.querySelector('[data-testid="ko-qs-llm-url"]');
-        const saveBtn = root.querySelector('[data-testid="ko-qs-save"]');
-        const feedback = root.querySelector('[data-testid="ko-qs-feedback"]');
-        assert.ok(urlInput && saveBtn && feedback);
+        const handle = ui.getActiveOverlayHandle();
+        assert.ok(handle);
 
         for (const name of SECRET_QUERY_PARAM_NAMES) {
           for (const sep of separators) {
             const prefix = sep === '&' ? '?a=1&' : sep;
-            urlInput.value = `http://127.0.0.1:11434/v1${prefix}${name}=plainUISECRET`;
-            saveBtn.click();
+            handle.triggerChange('llmBaseUrl', `http://127.0.0.1:11434/v1${prefix}${name}=plainUISECRET`);
+            handle.triggerAction('save-settings');
             await new Promise((r) => setTimeout(r, 0));
-            assert.equal(feedback.getAttribute('data-kind'), 'err', `Quick Settings UI must reject ${sep}${name}=`);
+            const feedback = findNodeById(handle.getTree(), 'qs-feedback-alert');
+            assert.equal(feedback && feedback.variant, 'danger', `Quick Settings UI must reject ${sep}${name}=`);
           }
         }
         assert.equal(uiSaveCalls, 0, 'Quick Settings UI must never call runtime.saveSettings for secret query URLs');

@@ -14,102 +14,61 @@
  * @param {WeakSet<object>} [seen]
  * @returns {T}
  */
-function deepFreeze(value, seen = new WeakSet()) {
+function deepFreeze(value) {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) {
     return value;
   }
-  if (seen.has(value)) return value;
-  seen.add(value);
-  const children = Array.isArray(value) ? value : Object.values(value);
-  for (const child of children) {
-    deepFreeze(child, seen);
+  const seen = new WeakSet();
+  const stack = [value];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (cur === null || (typeof cur !== 'object' && typeof cur !== 'function') || seen.has(cur)) {
+      continue;
+    }
+    seen.add(cur);
+    const children = Array.isArray(cur) ? cur : Object.values(cur);
+    for (const child of children) {
+      if (child !== null && (typeof child === 'object' || typeof child === 'function')) {
+        stack.push(child);
+      }
+    }
+    Object.freeze(cur);
   }
-  return Object.freeze(value);
+  return value;
 }
 
-const OWN_HAS_PROP = Object.prototype.hasOwnProperty;
-const BOUND_HAS_OWN = OWN_HAS_PROP.call.bind(OWN_HAS_PROP);
-const CAPTURED_SYMBOL_ITERATOR = Symbol.iterator;
-const CAPTURED_OBJECT_FREEZE = Object.freeze;
-const CAPTURED_OBJECT_FROM_ENTRIES = Object.fromEntries;
-const CAPTURED_DEFINE_PROPERTY = Object.defineProperty;
-
 /**
- * Creates a genuinely immutable membership set backed by a private frozen null-prototype lookup
- * table and frozen array (zero `[[SetData]]` internal slot, zero mutator methods, and captured
- * intrinsics immune to `Array.prototype.values` / `Function.prototype.call` tampering).
+ * Creates a genuinely immutable membership set backed by a private `Set` and frozen array
+ * (zero mutator methods exposed, ES2020-compatible, and free of dynamic descriptor mutations).
  *
  * @param {Iterable<string | number>} values
  * @returns {Readonly<{ size: number, has: (value: unknown) => boolean, values: () => IterableIterator<string | number>, [Symbol.iterator]: () => IterableIterator<string | number> }>}
  */
 function createFrozenMembershipSet(values) {
-  const strEntries = [];
-  const numEntries = [];
-  const items = [];
-  const seenStr = new Set();
-  const seenNum = new Set();
+  const backing = new Set();
   for (const raw of values) {
-    if (typeof raw === 'string') {
-      if (!seenStr.has(raw)) {
-        seenStr.add(raw);
-        strEntries.push([raw, true]);
-        items.push(raw);
-      }
-    } else if (typeof raw === 'number') {
-      const key = String(raw);
-      if (!seenNum.has(key)) {
-        seenNum.add(key);
-        numEntries.push([key, true]);
-        items.push(raw);
-      }
-    } else {
+    if (typeof raw !== 'string' && typeof raw !== 'number') {
       throw new TypeError('createFrozenMembershipSet only accepts string or number values');
     }
+    backing.add(raw);
   }
-  const strTable = CAPTURED_OBJECT_FREEZE(CAPTURED_OBJECT_FROM_ENTRIES(strEntries));
-  const numTable = CAPTURED_OBJECT_FREEZE(CAPTURED_OBJECT_FROM_ENTRIES(numEntries));
-  const frozenItems = CAPTURED_OBJECT_FREEZE(items);
-  const itemCount = frozenItems.length;
-  function createIterator() {
-    let idx = 0;
-    const iter = {
-      __proto__: null,
-      next() {
-        if (idx < itemCount) {
-          const value = frozenItems[idx];
-          idx += 1;
-          return { value, done: false };
-        }
-        return { value: undefined, done: true };
-      },
-    };
-    CAPTURED_DEFINE_PROPERTY(iter, CAPTURED_SYMBOL_ITERATOR, {
-      value: () => iter,
-      enumerable: false,
-      writable: false,
-      configurable: false,
-    });
-    return CAPTURED_OBJECT_FREEZE(iter);
-  }
+  const itemCount = backing.size;
   const facade = {
     __proto__: null,
     get size() {
       return itemCount;
     },
     has(value) {
-      if (typeof value === 'string') return BOUND_HAS_OWN(strTable, value);
-      if (typeof value === 'number') return BOUND_HAS_OWN(numTable, String(value));
-      return false;
+      return (typeof value === 'string' || typeof value === 'number') && backing.has(value);
     },
-    values: createIterator,
+    values() {
+      return backing.values();
+    },
+    [Symbol.iterator]() {
+      return backing.values();
+    },
   };
-  CAPTURED_DEFINE_PROPERTY(facade, CAPTURED_SYMBOL_ITERATOR, {
-    value: createIterator,
-    enumerable: false,
-    writable: false,
-    configurable: false,
-  });
-  return CAPTURED_OBJECT_FREEZE(facade);
+  return Object.freeze(facade);
 }
 
 const BUILTIN_PROVIDER_ID = Object.freeze({

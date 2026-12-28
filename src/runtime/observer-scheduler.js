@@ -77,25 +77,25 @@ function createObserverScheduler({
     typeof setTimeoutFn === 'function'
       ? setTimeoutFn
       : win && typeof win.setTimeout === 'function'
-        ? win.setTimeout.bind(win)
+        ? (fn, ms) => win.setTimeout(() => fn(), ms)
         : setTimeout;
   const clearTimer =
     typeof clearTimeoutFn === 'function'
       ? clearTimeoutFn
       : win && typeof win.clearTimeout === 'function'
-        ? win.clearTimeout.bind(win)
+        ? (id) => win.clearTimeout(id)
         : clearTimeout;
   const setPeriodic =
     typeof setIntervalFn === 'function'
       ? setIntervalFn
       : win && typeof win.setInterval === 'function'
-        ? win.setInterval.bind(win)
+        ? (fn, ms) => win.setInterval(() => fn(), ms)
         : setInterval;
   const clearPeriodic =
     typeof clearIntervalFn === 'function'
       ? clearIntervalFn
       : win && typeof win.clearInterval === 'function'
-        ? win.clearInterval.bind(win)
+        ? (id) => win.clearInterval(id)
         : clearInterval;
 
   let disposed = false;
@@ -120,7 +120,7 @@ function createObserverScheduler({
     if (typeof onError === 'function') {
       try {
         onError(err);
-      } catch (_ignored) {}
+      } catch {}
     }
   }
 
@@ -128,7 +128,7 @@ function createObserverScheduler({
     if (observer && typeof observer.takeRecords === 'function') {
       try {
         observer.takeRecords();
-      } catch (_err) {}
+      } catch {}
     }
   }
 
@@ -164,7 +164,7 @@ function createObserverScheduler({
         if (anchored) {
           views.push(anchored);
         }
-      } catch (_err) {}
+      } catch {}
     }
     return views;
   }
@@ -261,7 +261,7 @@ function createObserverScheduler({
               }
             }
             drainObserverRecords();
-          } catch (_err) {}
+          } catch {}
         }, remainingMs);
       };
 
@@ -295,7 +295,7 @@ function createObserverScheduler({
           }
         }
       }
-    } catch (_err) {}
+    } catch {}
   }
 
   function runFastPass() {
@@ -405,7 +405,7 @@ function createObserverScheduler({
         if (el.closest('textarea, input, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]')) {
           return true;
         }
-      } catch (_err) {}
+      } catch {}
     }
     return false;
   }
@@ -431,7 +431,7 @@ function createObserverScheduler({
           imeListenerCleanups.push(unsub);
           return;
         }
-      } catch (_err) {}
+      } catch {}
     }
     doc.addEventListener(type, fn, true);
     imeListenerCleanups.push(() => {
@@ -439,7 +439,7 @@ function createObserverScheduler({
         if (typeof doc.removeEventListener === 'function') {
           doc.removeEventListener(type, fn, true);
         }
-      } catch (_err) {}
+      } catch {}
     });
   }
 
@@ -451,7 +451,7 @@ function createObserverScheduler({
       attachImeListener('compositioncancel', onCompositionEnd);
       attachImeListener('blur', onCompositionEnd);
       imeListenersAttached = true;
-    } catch (_err) {}
+    } catch {}
   }
 
   function detachImeListeners() {
@@ -459,7 +459,7 @@ function createObserverScheduler({
       const cleanup = imeListenerCleanups.pop();
       try {
         cleanup();
-      } catch (_err) {}
+      } catch {}
     }
     imeListenersAttached = false;
     imeComposing = false;
@@ -471,7 +471,7 @@ function createObserverScheduler({
     if (typeof isHostIgnoredElement === 'function') {
       try {
         if (isHostIgnoredElement(el)) return true;
-      } catch (_err) {}
+      } catch {}
     }
     if (typeof el.closest !== 'function' || !sel.noTranslateSubtree) return false;
     return Boolean(el.closest(sel.noTranslateSubtree));
@@ -540,12 +540,16 @@ function createObserverScheduler({
         return;
       }
       if (m.type === 'characterData') {
-        const parent = m.target.parentElement;
+        const parentEl = m.target.parentElement;
+        const appliedText =
+          uiLocalizer && typeof uiLocalizer.getAppliedText === 'function'
+            ? uiLocalizer.getAppliedText(m.target)
+            : m.target[sel.appliedTextProp];
         if (
-          parent &&
-          !isTriggerLabelElement(parent) &&
-          !isIgnoredSubtree(parent) &&
-          m.target[sel.appliedTextProp] !== String(m.target.nodeValue || '').trim()
+          parentEl &&
+          !isTriggerLabelElement(parentEl) &&
+          !isIgnoredSubtree(parentEl) &&
+          appliedText !== String(m.target.nodeValue || '').trim()
         ) {
           scheduleCoalescedScan();
           return;
@@ -562,7 +566,7 @@ function createObserverScheduler({
 
   function startPeriodicScan() {
     if (disposed || !running || periodicTimer || effectiveIntervalMs <= 0) return;
-    periodicTimer = setPeriodic(scanAll, effectiveIntervalMs);
+    periodicTimer = setPeriodic(() => scanAll(), effectiveIntervalMs);
   }
 
   function stopPeriodicScan() {
@@ -576,7 +580,7 @@ function createObserverScheduler({
     if (typeof isVisible === 'function') {
       try {
         return Boolean(isVisible());
-      } catch (_err) {}
+      } catch {}
     }
     return doc ? !doc.hidden : true;
   }
@@ -599,7 +603,7 @@ function createObserverScheduler({
           .catch(() => {
             waitingForDomReady = false;
           });
-      } else if (win && disposables && typeof disposables.registerEvent === 'function') {
+      } else if (disposables && typeof disposables.registerEvent === 'function') {
         disposables.registerEvent(
           win,
           'DOMContentLoaded',
@@ -609,6 +613,17 @@ function createObserverScheduler({
           },
           { once: true }
         );
+      } else if (win && typeof win.addEventListener === 'function' && disposables && typeof disposables.register === 'function') {
+        const onDomReady = () => {
+          waitingForDomReady = false;
+          start();
+        };
+        win.addEventListener('DOMContentLoaded', onDomReady, { once: true });
+        disposables.register(() => {
+          if (typeof win.removeEventListener === 'function') {
+            win.removeEventListener('DOMContentLoaded', onDomReady);
+          }
+        });
       } else {
         waitingForDomReady = false;
       }
@@ -641,23 +656,24 @@ function createObserverScheduler({
           observer = hostHandle;
           hostManagedObserver = true;
         }
-      } catch (_err) {
+      } catch {
         observer = null;
         hostManagedObserver = false;
       }
     }
     if (!observer) {
-      observer = createMutationObserver();
+      const nativeObserver = createMutationObserver();
       hostManagedObserver = false;
-    }
-    if (!hostManagedObserver && observer && typeof observer.observe === 'function') {
-      observer.observe(root, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-        attributes: true,
-        attributeFilter,
-      });
+      if (nativeObserver && typeof nativeObserver.observe === 'function') {
+        nativeObserver.observe(root, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter,
+        });
+      }
+      observer = nativeObserver;
     }
     if (typeof onVisibilityChange === 'function' && !unsubVisibility) {
       try {
@@ -674,7 +690,7 @@ function createObserverScheduler({
         if (typeof unsub === 'function') {
           unsubVisibility = unsub;
         }
-      } catch (_err) {}
+      } catch {}
     }
     scanAll();
     if (checkIsDocumentVisible()) {
@@ -705,7 +721,7 @@ function createObserverScheduler({
           }
         }
       }
-    } catch (_err) {}
+    } catch {}
   }
 
   function stop() {
@@ -726,13 +742,13 @@ function createObserverScheduler({
     if (typeof unsubVisibility === 'function') {
       try {
         unsubVisibility();
-      } catch (_err) {}
+      } catch {}
       unsubVisibility = null;
     }
     if (observer && typeof observer.disconnect === 'function') {
       try {
         observer.disconnect();
-      } catch (_err) {}
+      } catch {}
     }
     if (hostManagedObserver) {
       observer = null;

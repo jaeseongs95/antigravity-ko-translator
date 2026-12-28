@@ -30,6 +30,8 @@ const { createFrozenMembershipSet } = require('../src/core/enums');
 const { hasDangerousProtoKey } = require('../src/core/secret-redactor');
 const {
   WINDOWS_RESERVED_NAME_RE,
+  hasControlChar,
+  isEscapingRelativePath,
   lstatNoFollow,
   isStrictlyInsideDir,
   assertSafeLocalPath,
@@ -123,18 +125,19 @@ function trimTrailingSlashes(value) {
 
 function normalizePosixRel(raw) {
   if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim().replaceAll('\\', '/');
-  if (!trimmed || trimmed.startsWith('/') || /^[A-Za-z]:/.test(trimmed) || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+  if (!raw || raw !== raw.trim() || hasControlChar(raw)) return null;
+  const normalizedInput = raw.replaceAll('\\', '/');
+  if (normalizedInput.startsWith('/') || /^[A-Za-z]:/.test(normalizedInput)) {
     return null;
   }
-  const clean = trimTrailingSlashes(path.posix.normalize(trimmed));
-  if (!clean || clean === '.' || clean === '..' || clean.startsWith('../') || clean.includes('/../')) {
+  const clean = trimTrailingSlashes(path.posix.normalize(normalizedInput));
+  if (!clean || clean === '.' || isEscapingRelativePath(clean, '/') || clean.includes('/../')) {
     return null;
   }
   const segs = clean.split('/');
   for (const seg of segs) {
     if (!seg || seg === '.' || seg === '..' || seg !== seg.normalize('NFC')) return null;
-    if (/[. ]$/.test(seg) || seg.includes(':') || WINDOWS_RESERVED_NAME_RE.test(seg)) return null;
+    if (seg.startsWith(' ') || /[. ]$/.test(seg) || seg.includes(':') || WINDOWS_RESERVED_NAME_RE.test(seg)) return null;
   }
   return clean;
 }
@@ -163,7 +166,15 @@ function computeModularBundleSha256(files, format, entryKey) {
 }
 
 function validateModuleSegment(name, fullPath) {
-  if (!name || name !== name.normalize('NFC') || /[. ]$/.test(name) || name.includes(':') || WINDOWS_RESERVED_NAME_RE.test(name)) {
+  if (
+    !name ||
+    name !== name.normalize('NFC') ||
+    name.startsWith(' ') ||
+    /[. ]$/.test(name) ||
+    name.includes(':') ||
+    hasControlChar(name) ||
+    WINDOWS_RESERVED_NAME_RE.test(name)
+  ) {
     throw createBundleError('ERR_BUNDLE_UNSAFE_PATH', fullPath);
   }
 }

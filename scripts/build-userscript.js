@@ -3,7 +3,7 @@
 
 /**
  * Reproducible Public HTTPS SRI-Pinned Modular Userscript Builder
- * (`ko-thought-translator.user.js` + `.meta.js` — Extenra v6.0.0+ / `AddonManifest.v4`).
+ * (`ko-thought-translator.user.js` + `.meta.js` — Extenra v6.1.0+ / `AddonManifest.v4`).
  *
  * Reads all declared `permissions.net.httpsHosts` from `addon-manifest.v4.json` and invokes
  * Extenra's `addon-host --build-addon-userscript` with `--grant-xhr`, every declared `--connect` host,
@@ -42,9 +42,9 @@ const DEFAULT_MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const DEFAULT_UPDATE_BASE_URL =
   'https://github.com/jaeseongs95/antigravity-ko-translator/releases/latest/download';
 const DEFAULT_HOST_LIB_URL =
-  'https://github.com/jaeseongs95/extenra/releases/download/v6.0.1/antigravity-remote-host.lib.js';
+  'https://github.com/jaeseongs95/extenra/releases/download/v6.1.0/antigravity-remote-host.lib.js';
 const DEFAULT_HOST_LIB_SHA256 =
-  '2e8297ef8281167b5b547691e64012f21283233fc827d9207ebf64db4aa32359';
+  '5ae561fcc73a8e09ac5b8e0307d59f648c54e0865bd7c4740b04bd549d3d7a44';
 
 const RFC_HOST_LABEL_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
 const CONTROL_OR_WHITESPACE_RE = /[\s\u0000-\u001f\u007f]/;

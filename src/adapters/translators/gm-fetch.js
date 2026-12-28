@@ -24,35 +24,35 @@ const { safeParseUrl } = require('./endpoint-validator');
 function detectGmXhr(globalScope) {
   try {
     if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest;
-  } catch (_err) {
+  } catch {
     // Fail safe: blocked/throwing GM_xmlhttpRequest getter must not prevent fallback checks.
   }
   try {
     if (typeof GM === 'object' && GM && typeof GM.xmlHttpRequest === 'function') {
-      return GM.xmlHttpRequest.bind(GM);
+      return (req) => GM.xmlHttpRequest(req);
     }
-  } catch (_err) {
+  } catch {
     // Fail safe: blocked/throwing GM getter must not crash detection.
   }
   let scope = null;
   try {
     scope = globalScope || (typeof globalThis !== 'undefined' ? globalThis : null);
-  } catch (_err) {
+  } catch {
     return null;
   }
   if (!scope || typeof scope !== 'object') return null;
   try {
     if (typeof scope.GM_xmlhttpRequest === 'function') {
-      return scope.GM_xmlhttpRequest.bind(scope);
+      return (req) => scope.GM_xmlhttpRequest(req);
     }
-  } catch (_err) {
+  } catch {
     // Fail safe: hostile globalScope.GM_xmlhttpRequest getter must fall through cleanly.
   }
   try {
     if (scope.GM && typeof scope.GM.xmlHttpRequest === 'function') {
-      return scope.GM.xmlHttpRequest.bind(scope.GM);
+      return (req) => scope.GM.xmlHttpRequest(req);
     }
-  } catch (_err) {
+  } catch {
     // Fail safe: hostile globalScope.GM getter must fall back to null/standard fetch.
   }
   return null;
@@ -91,7 +91,7 @@ function makeAbortError() {
  * @returns {Function | null}
  */
 function createUserscriptFetch({
-  fallbackFetch = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
+  fallbackFetch = typeof fetch === 'function' ? (url, init) => fetch(url, init) : null,
   gmXhr = null,
   globalScope = null,
 } = {}) {
@@ -104,12 +104,12 @@ function createUserscriptFetch({
     const targetUrl = typeof url === 'string' ? url : String(url || '');
     if (!isHttpsUrl(targetUrl)) {
       if (typeof fallbackFetch === 'function') {
-        return fallbackFetch(targetUrl, init);
+        return fallbackFetch(targetUrl, init && typeof init === 'object' ? { ...init } : init);
       }
       return Promise.reject(new Error('ERR_NON_HTTPS_WITHOUT_FALLBACK_FETCH'));
     }
 
-    const opts = init && typeof init === 'object' ? init : {};
+    const opts = init && typeof init === 'object' ? { ...init } : {};
     const signal = opts.signal || null;
     if (signal && signal.aborted) {
       return Promise.reject(makeAbortError());
@@ -132,7 +132,7 @@ function createUserscriptFetch({
           if (reqHandle && typeof reqHandle.abort === 'function') {
             reqHandle.abort();
           }
-        } catch (_err) {
+        } catch {
           // Best-effort abort during cancellation; promise still rejects with AbortError below.
         }
         reject(makeAbortError());
@@ -142,7 +142,7 @@ function createUserscriptFetch({
         if (signal && typeof signal.removeEventListener === 'function') {
           try {
             signal.removeEventListener('abort', onAbort);
-          } catch (_err) {
+          } catch {
             // Best-effort listener detach during settlement teardown.
           }
         }

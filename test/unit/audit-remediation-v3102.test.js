@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Window } = require('happy-dom');
+const { findNodeById, isNodeVisible, isNodeDisabled } = require('./_declarative-ui-helper');
 
 const { redactSensitiveText } = require('../../src/core/secret-redactor');
 const {
@@ -276,14 +277,14 @@ test('Quick Settings shares single mutual-exclusion save lock across handleSave,
   try {
     ui.start();
     ui.openModal();
-    const root = ui.getOpenModalRoot();
+    const handle = ui.getActiveOverlayHandle();
 
     // 1. Start import -> blocks at confirm dialog
-    root.querySelector('[data-testid="ko-qs-import-settings"]').click();
+    handle.triggerAction('import-settings');
     await new Promise((r) => setTimeout(r, 15));
 
     // 2. While import confirm is open, trigger handleSave -> acquires saving lock and awaits saveGate
-    root.querySelector('[data-testid="ko-qs-save"]').click();
+    handle.triggerAction('save-settings');
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(totalSaves, 1);
     assert.equal(maxConcurrentSaves, 1);
@@ -293,7 +294,11 @@ test('Quick Settings shares single mutual-exclusion save lock across handleSave,
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(totalSaves, 1, 'import must not concurrently call saveSettings while handleSave holds the lock');
     assert.equal(maxConcurrentSaves, 1);
-    assert.equal(root.querySelector('[data-testid="ko-qs-save"]').disabled, true, 'saveBtn must remain locked until handleSave completes');
+    assert.equal(
+      isNodeDisabled(findNodeById(handle.getTree(), 'qs-save-btn'), handle.getState()),
+      true,
+      'saveBtn must remain locked until handleSave completes'
+    );
 
     // 4. Finish handleSave cleanly
     saveGate.resolve();
@@ -389,9 +394,9 @@ test('createExternalNavFacade and wireUpdatesBar block userinfo spoofing, contro
     ui.start();
     ui.openModal();
     await new Promise((r) => setTimeout(r, 20));
-    const root = ui.getOpenModalRoot();
-    const releaseBtn = root.querySelector('[data-testid="ko-qs-update-release"]');
-    assert.equal(releaseBtn.hidden, true, 'spoofed userinfo releaseUrl must hide release button');
+    const handle = ui.getActiveOverlayHandle();
+    const isReleaseVisible = () => isNodeVisible(findNodeById(handle.getTree(), 'qs-update-release'), handle.getState());
+    assert.equal(isReleaseVisible(), false, 'spoofed userinfo releaseUrl must hide release button');
 
     updateListener({
       plugin: {
@@ -403,7 +408,7 @@ test('createExternalNavFacade and wireUpdatesBar block userinfo spoofing, contro
         releaseUrl: 'https://evil.example/jaeseongs95/antigravity-ko-translator/releases/tag/v3.10.2',
       },
     });
-    assert.equal(releaseBtn.hidden, true, 'non-github origin releaseUrl must hide release button');
+    assert.equal(isReleaseVisible(), false, 'non-github origin releaseUrl must hide release button');
 
     updateListener({
       plugin: {
@@ -415,7 +420,7 @@ test('createExternalNavFacade and wireUpdatesBar block userinfo spoofing, contro
         releaseUrl: 'https://github.com/other/repo/releases/tag/v1.0.0',
       },
     });
-    assert.equal(releaseBtn.hidden, true, 'other GitHub repo releaseUrl must hide release button');
+    assert.equal(isReleaseVisible(), false, 'other GitHub repo releaseUrl must hide release button');
 
     updateListener({
       plugin: {
@@ -427,7 +432,7 @@ test('createExternalNavFacade and wireUpdatesBar block userinfo spoofing, contro
         releaseUrl: 'https://github.com:8443/jaeseongs95/antigravity-ko-translator/releases/tag/v3.10.2',
       },
     });
-    assert.equal(releaseBtn.hidden, true, 'non-standard port releaseUrl must hide release button');
+    assert.equal(isReleaseVisible(), false, 'non-standard port releaseUrl must hide release button');
 
     updateListener({
       plugin: {
@@ -439,7 +444,7 @@ test('createExternalNavFacade and wireUpdatesBar block userinfo spoofing, contro
         releaseUrl: 'https://[invalid-release-url',
       },
     });
-    assert.equal(releaseBtn.hidden, true, 'malformed releaseUrl must hide release button');
+    assert.equal(isReleaseVisible(), false, 'malformed releaseUrl must hide release button');
 
     updateListener({
       plugin: {
@@ -451,7 +456,7 @@ test('createExternalNavFacade and wireUpdatesBar block userinfo spoofing, contro
         releaseUrl: 'https://github.com/jaeseongs95/antigravity-ko-translator/releases/tag/v3.10.2',
       },
     });
-    assert.equal(releaseBtn.hidden, false, 'official repo releaseUrl must enable release button');
+    assert.equal(isReleaseVisible(), true, 'official repo releaseUrl must enable release button');
   } finally {
     ui.dispose();
     win.happyDOM.close();
@@ -587,32 +592,25 @@ test('CustomProviderAdapter rejects dropped ⟦T#⟧ placeholder tokens and over
   }
 });
 
-test('Quick Settings applyThemeToCard recreates validated style element via createStyleElementSafe and clears CSS on empty token', () => {
+test('Quick Settings Tier-2 declarative modal injects zero raw <style> elements and delegates theme rendering to Extenra Closed Shadow DOM', () => {
   const win = new Window({ url: 'http://127.0.0.1:4242/' });
   const doc = win.document;
-  const styleSafeCalls = [];
-  let currentTokenCss = ':host { --ag-surface: #111111; }';
-  let themeCb = null;
+  let styleSafeCalls = 0;
 
   const v3Ctx = {
     apiVersion: 3,
-    version: '3.9.3',
+    version: '6.1.0',
     lifecycle: { onDispose: () => () => {} },
-    meta: { pluginId: 'ko-thought-translator', version: '3.10.2', surface: 'desktop' },
+    meta: { pluginId: 'ko-thought-translator', version: '6.1.0', surface: 'desktop' },
     theme: {
       getMode: () => 'dark',
-      getTokenCss: () => currentTokenCss,
-      onDidChange: (cb) => {
-        themeCb = cb;
-        return () => {};
-      },
+      getTokenCss: () => ':host { --ag-surface: #111111; }',
+      onDidChange: () => () => {},
     },
     ui: {
-      createStyleElementSafe: (cssText) => {
-        styleSafeCalls.push(String(cssText || ''));
-        const el = doc.createElement('style');
-        el.textContent = String(cssText || '');
-        return el;
+      createStyleElementSafe: () => {
+        styleSafeCalls += 1;
+        return doc.createElement('style');
       },
     },
   };
@@ -633,21 +631,10 @@ test('Quick Settings applyThemeToCard recreates validated style element via crea
   });
   try {
     ui.start();
-    ui.openModal();
-    const root = ui.getOpenModalRoot();
-    const firstStyleEl = root.querySelector('style[data-ko-theme-tokens="1"]');
-    assert.ok(firstStyleEl);
-    assert.match(firstStyleEl.textContent, /#111111/);
-    assert.ok(styleSafeCalls.some((css) => css.includes('#111111')));
-
-    // Switch to empty token CSS -> must call createStyleElementSafe('') and replaceChild so old CSS does not remain
-    currentTokenCss = '';
-    themeCb({ mode: 'light' });
-    const secondStyleEl = root.querySelector('style[data-ko-theme-tokens="1"]');
-    assert.ok(secondStyleEl);
-    assert.notEqual(secondStyleEl, firstStyleEl, 'applyThemeToCard must replaceChild with a newly validated style element');
-    assert.equal(secondStyleEl.textContent, '', 'empty token CSS must clear previously applied styles');
-    assert.equal(styleSafeCalls.at(-1), '');
+    assert.equal(ui.openModal(), true);
+    assert.equal(ui.getOpenModalRoot(), null);
+    assert.equal(styleSafeCalls, 0, 'Tier-2 declarative modal must never construct raw <style> elements');
+    assert.equal(doc.querySelectorAll('style').length, 0);
   } finally {
     ui.dispose();
     win.happyDOM.close();
@@ -661,9 +648,9 @@ test('Quick Settings recover and clear-cache buttons guard against rapid double-
   const confirmGates = [];
   const v3Ctx = {
     apiVersion: 3,
-    version: '3.9.3',
+    version: '6.1.0',
     lifecycle: { onDispose: () => () => {} },
-    meta: { pluginId: 'ko-thought-translator', version: '3.10.2', surface: 'desktop' },
+    meta: { pluginId: 'ko-thought-translator', version: '6.1.0', surface: 'desktop' },
     ui: {
       confirm: async () => {
         const d = makeDeferred();
@@ -693,25 +680,23 @@ test('Quick Settings recover and clear-cache buttons guard against rapid double-
   try {
     ui.start();
     ui.openModal();
-    const root = ui.getOpenModalRoot();
-    const recoverBtn = root.querySelector('[data-testid="ko-qs-recover"]');
-    const clearBtn = root.querySelector('[data-testid="ko-qs-clear-cache"]');
+    const handle = ui.getActiveOverlayHandle();
 
-    recoverBtn.click();
-    recoverBtn.click();
-    clearBtn.click();
-    clearBtn.click();
+    handle.triggerAction('recover-defaults');
+    handle.triggerAction('recover-defaults');
+    handle.triggerAction('clear-cache');
+    handle.triggerAction('clear-cache');
     await new Promise((r) => setTimeout(r, 15));
 
     assert.equal(confirmGates.length, 2, 'each action must spawn at most 1 confirm dialog under double-click');
-    assert.equal(recoverBtn.disabled, true);
-    assert.equal(clearBtn.disabled, true);
+    assert.equal(isNodeDisabled(findNodeById(handle.getTree(), 'qs-recover-btn'), handle.getState()), true);
+    assert.equal(isNodeDisabled(findNodeById(handle.getTree(), 'qs-clear-cache-btn'), handle.getState()), true);
 
     confirmGates[0].resolve(false);
     confirmGates[1].resolve(false);
     await new Promise((r) => setTimeout(r, 15));
-    assert.equal(recoverBtn.disabled, false);
-    assert.equal(clearBtn.disabled, false);
+    assert.equal(isNodeDisabled(findNodeById(handle.getTree(), 'qs-recover-btn'), handle.getState()), false);
+    assert.equal(isNodeDisabled(findNodeById(handle.getTree(), 'qs-clear-cache-btn'), handle.getState()), false);
   } finally {
     ui.dispose();
     win.happyDOM.close();

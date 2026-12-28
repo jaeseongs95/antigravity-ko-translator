@@ -18,8 +18,8 @@ const { SNAPSHOT_STATUS, UI_THEME, HOST_SURFACE, DANGEROUS_PROTO_KEYS, hasOwn } 
  */
 
 const { createDisposableRegistry } = require('../core/disposable-registry');
-const { createProviderRegistry } = require('../core/provider-registry');
-const { createTranslationService } = require('../core/translation-service');
+const providerRegistryMod = require('../core/provider-registry');
+const translationServiceMod = require('../core/translation-service');
 const {
   isAllowedDiagnosticCode,
   sanitizeErrorLocal,
@@ -113,7 +113,7 @@ function createTranslatorRuntime({
   providerBundle = null,
   hostCapability = null,
   settings = null,
-  version = '6.0.0',
+  version = '6.1.0',
   fetchFn = null,
   onStatus = null,
 } = {}) {
@@ -133,9 +133,9 @@ function createTranslatorRuntime({
     typeof fetchFn === 'function'
       ? fetchFn
       : typeof targetWin.fetch === 'function'
-        ? targetWin.fetch.bind(targetWin)
+        ? (url, init) => targetWin.fetch(url, init)
         : typeof fetch === 'function'
-          ? fetch.bind(globalThis)
+          ? (url, init) => fetch(url, init)
           : null;
 
   const storageKeys = hostAdapter.storageKeys || {};
@@ -159,7 +159,7 @@ function createTranslatorRuntime({
     let rawSnap = null;
     try {
       rawSnap = hostCapability.getSettings();
-    } catch (_err) {
+    } catch {
       rawSnap = { status: SNAPSHOT_STATUS.ERROR, reason: 'ERR_SETTINGS_BRIDGE_READ_FAILED', data: null };
     }
     const unwrapped = unwrapHostSettingsSnapshot(rawSnap);
@@ -203,15 +203,21 @@ function createTranslatorRuntime({
   const managedSetTimer =
     hostLifecycle && typeof hostLifecycle.setTimeout === 'function'
       ? hostLifecycle.setTimeout
-      : targetWin.setTimeout
-        ? targetWin.setTimeout.bind(targetWin)
-        : setTimeout;
+      : typeof targetWin.setTimeout === 'function'
+        ? (fn, ms) =>
+            targetWin.setTimeout(() => {
+              if (typeof fn === 'function') fn();
+            }, ms)
+        : (fn, ms) =>
+            setTimeout(() => {
+              if (typeof fn === 'function') fn();
+            }, ms);
   const managedClearTimer =
     hostLifecycle && typeof hostLifecycle.clearTimeout === 'function'
       ? hostLifecycle.clearTimeout
-      : targetWin.clearTimeout
-        ? targetWin.clearTimeout.bind(targetWin)
-        : clearTimeout;
+      : typeof targetWin.clearTimeout === 'function'
+        ? (id) => targetWin.clearTimeout(id)
+        : (id) => clearTimeout(id);
   const managedSetInterval =
     hostLifecycle && typeof hostLifecycle.setInterval === 'function'
       ? hostLifecycle.setInterval
@@ -327,7 +333,7 @@ function createTranslatorRuntime({
   const disposables = createDisposableRegistry();
   const statusListeners = new Set();
   const catalog = hostAdapter.createDictionaryCatalog();
-  const providerRegistry = createProviderRegistry({ aliasMap });
+  const providerRegistry = providerRegistryMod.createProviderRegistry({ aliasMap });
   const customProviderSpecFingerprints = new Map();
   const imperativeCustomProviders = new Map();
   const llmConfigSubscribers = new Set();
@@ -337,7 +343,7 @@ function createTranslatorRuntime({
     for (const fn of Array.from(llmConfigSubscribers)) {
       try {
         fn(state.llmConfig);
-      } catch (_err) {
+      } catch {
         // Isolate throwing config subscriber from sibling listeners
       }
     }
@@ -347,7 +353,7 @@ function createTranslatorRuntime({
     for (const fn of Array.from(cloudApiConfigSubscribers)) {
       try {
         fn(state.cloudApiConfig);
-      } catch (_err) {
+      } catch {
         // Isolate throwing config subscriber from sibling listeners
       }
     }
@@ -456,7 +462,7 @@ function createTranslatorRuntime({
     state.customProviders = syncDeclarativeCustomProviders(state.customProviders);
   }
 
-  translationService = createTranslationService({
+  translationService = translationServiceMod.createTranslationService({
     registry: providerRegistry,
     storage,
     defaultProviderId,
@@ -495,7 +501,7 @@ function createTranslatorRuntime({
       ? (el) => {
           try {
             return Boolean(hostCapability.isElementInsideIgnored(el));
-          } catch (_err) {
+          } catch {
             return false;
           }
         }
@@ -506,7 +512,7 @@ function createTranslatorRuntime({
       ? (anchorKey) => {
           try {
             return hostCapability.queryAnchor(anchorKey);
-          } catch (_err) {
+          } catch {
             return null;
           }
         }
@@ -561,14 +567,14 @@ function createTranslatorRuntime({
     if (typeof onStatus === 'function') {
       try {
         onStatus(snap);
-      } catch (_err) {
+      } catch {
         // Isolate throwing external status callback
       }
     }
     for (const fn of Array.from(statusListeners)) {
       try {
         fn(snap);
-      } catch (_err) {
+      } catch {
         // Isolate throwing status subscriber from sibling listeners
       }
     }
@@ -588,9 +594,9 @@ function createTranslatorRuntime({
       : null;
   let activeThemeMode = hostThemeFacade
     ? hostThemeFacade.getMode() === UI_THEME.LIGHT
-      ? UI_THEME.LIGHT
-      : UI_THEME.DARK
-    : UI_THEME.DARK;
+      ? 'light'
+      : 'dark'
+    : 'dark';
 
   function redactRuntimeError(raw) {
     if (!raw) return null;
@@ -600,7 +606,7 @@ function createTranslatorRuntime({
         if (diag && typeof diag.code === 'string' && isAllowedDiagnosticCode(diag.code)) {
           return diag.code;
         }
-      } catch (_err) {
+      } catch {
         // Fall back to local error redactor when host sanitizer throws
       }
     }
@@ -628,12 +634,12 @@ function createTranslatorRuntime({
       }
       return;
     }
-    const parent = targetDoc.head || targetDoc.documentElement;
-    if (!parent || typeof targetDoc.createElement !== 'function') return;
+    const styleParent = targetDoc.head || targetDoc.documentElement;
+    if (!styleParent || typeof targetDoc.createElement !== 'function') return;
     const styleEl = targetDoc.createElement('style');
     styleEl.id = hostAdapter.styleId;
     styleEl.textContent = cachedOverlayCss;
-    parent.appendChild(styleEl);
+    styleParent.appendChild(styleEl);
   }
 
   function restoreThoughtBlocks() {
@@ -795,7 +801,7 @@ function createTranslatorRuntime({
       if (typeof unsubscribeSettings === 'function') {
         disposables.register(unsubscribeSettings);
       }
-    } catch (_err) {
+    } catch {
       applyFailClosed('ERR_SETTINGS_BRIDGE_READ_FAILED', { corrupted: false });
     }
   }
@@ -812,12 +818,12 @@ function createTranslatorRuntime({
         if (typeof hostLifecycleSignal.removeEventListener === 'function') {
           try {
             hostLifecycleSignal.removeEventListener('abort', onLifecycleAbort);
-          } catch (_err) {
+          } catch {
             // Best-effort abort listener cleanup
           }
         }
       });
-    } catch (_err) {
+    } catch {
       scanError = 'ERR_LIFECYCLE_ABORT_SUBSCRIBE_FAILED';
     }
   }
@@ -839,7 +845,7 @@ function createTranslatorRuntime({
       try {
         const unsubTheme = hostThemeFacade.onDidChange((snap) => {
           if (disposed) return;
-          const nextMode = snap && snap.mode === UI_THEME.LIGHT ? UI_THEME.LIGHT : UI_THEME.DARK;
+          const nextMode = snap && snap.mode === UI_THEME.LIGHT ? 'light' : 'dark';
           if (nextMode !== activeThemeMode) {
             activeThemeMode = nextMode;
             if (runtimeActive) {
@@ -850,7 +856,7 @@ function createTranslatorRuntime({
         if (typeof unsubTheme === 'function') {
           disposables.register(unsubTheme);
         }
-      } catch (_err) {
+      } catch {
         scanError = 'ERR_THEME_SUBSCRIBE_FAILED';
       }
     }
@@ -994,7 +1000,7 @@ function createTranslatorRuntime({
     if (hostAdapter.styleId && hostCapability && typeof hostCapability.removeStyle === 'function') {
       try {
         hostCapability.removeStyle(hostAdapter.styleId);
-      } catch (_err) {
+      } catch {
         // Best-effort host style teardown during dispose
       }
     }

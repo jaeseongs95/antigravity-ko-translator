@@ -21,12 +21,12 @@ test('addon-manifest.v4.json satisfies AddonManifest.v4 native modular CJS bundl
   assert.equal(manifest.schemaVersion, 4);
   assert.equal(manifest.apiVersion, 3);
   assert.equal(manifest.pluginId, 'ko-thought-translator');
-  assert.equal(manifest.version, '6.0.0');
+  assert.equal(manifest.version, '6.1.0');
   assert.equal(manifest.trustLevel, 'trusted');
   assert.equal(manifest.compatibility.hostProfile, 'antigravity-desktop');
   assert.deepEqual(manifest.compatibility.hostProfiles, ['antigravity-desktop', 'antigravity-remote-web']);
   assert.deepEqual(manifest.compatibility.surfaces, ['desktop', 'remote-web']);
-  assert.equal(manifest.compatibility.minHostVersion, '6.0.0');
+  assert.equal(manifest.compatibility.minHostVersion, '6.1.0');
   assert.deepEqual(manifest.update, {
     github: 'jaeseongs95/antigravity-ko-translator',
     checksumAsset: 'SHA256SUMS.txt',
@@ -85,21 +85,21 @@ test('addon-manifest.v4.json satisfies AddonManifest.v4 native modular CJS bundl
 
   const checkDesktop = validateAddonManifestContract(manifest, null, {
     expectedHostProfileId: 'antigravity-desktop',
-    hostVersion: '6.0.0',
+    hostVersion: '6.1.0',
     checkFilesExist: false,
   });
   assert.equal(checkDesktop.ok, true);
 
   const checkRemoteWeb = validateAddonManifestContract(manifest, null, {
     expectedHostProfileId: 'antigravity-remote-web',
-    hostVersion: '6.0.0',
+    hostVersion: '6.1.0',
     checkFilesExist: false,
   });
   assert.equal(checkRemoteWeb.ok, true);
 
   const checkUnlistedProfile = validateAddonManifestContract(manifest, null, {
     expectedHostProfileId: 'unknown-host-profile',
-    hostVersion: '6.0.0',
+    hostVersion: '6.1.0',
     checkFilesExist: false,
   });
   assert.equal(checkUnlistedProfile.ok, false);
@@ -234,7 +234,7 @@ test('addon-registry enforces v4 bundle confinement, rejects v3 schema, mainHook
     assert.equal(tooOldHost.reason, 'ERR_HOST_VERSION_TOO_OLD');
 
     const okHost = validateAddonManifestContract(baseManifest, pluginsRoot, {
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       checkFilesExist: false,
     });
     assert.equal(okHost.ok, true);
@@ -248,7 +248,7 @@ test('addon-registry enforces v4 bundle confinement, rejects v3 schema, mainHook
         },
       },
       pluginsRoot,
-      { expectedHostProfileId: 'antigravity-remote-web', hostVersion: '6.0.0', checkFilesExist: false }
+      { expectedHostProfileId: 'antigravity-remote-web', hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(excludedProfile.ok, false);
     assert.equal(excludedProfile.reason, 'ERR_INCOMPATIBLE_HOST_PROFILE');
@@ -262,7 +262,7 @@ test('addon-registry enforces v4 bundle confinement, rejects v3 schema, mainHook
         },
       },
       pluginsRoot,
-      { expectedHostProfileId: 'antigravity-desktop', hostVersion: '6.0.0', checkFilesExist: false }
+      { expectedHostProfileId: 'antigravity-desktop', hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(invalidHostProfiles.ok, false);
     assert.equal(invalidHostProfiles.reason, 'ERR_INVALID_HOST_PROFILES');

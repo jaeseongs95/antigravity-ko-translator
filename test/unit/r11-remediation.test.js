@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { Window } = require('happy-dom');
+const { findNodeById, isNodeDisabled } = require('./_declarative-ui-helper');
 
 const { createFrozenMembershipSet } = require('../../src/core/enums');
 const secretRedactor = require('../../src/core/secret-redactor');
@@ -352,10 +353,8 @@ test('R11 I-0218 & I-0222: hygiene checker skips non-executable git on PATH, det
   });
 });
 
-test('R11 I-0219/I-0220/I-0221/I-0225: UI light fallback tokens, SC 1.4.11 contrast, async preset/delete/save/import races, retranslate error, dialog close sync, and registration error recording', async () => {
-  assert.match(MODAL_CSS, /\.ko-qs-card\[data-theme="light"\]\s*\{[\s\S]*--ag-text:\s*#0f172a/);
-  assert.match(MODAL_CSS, /\.ko-qs-card\[data-theme="light"\]\s+\.ko-qs-title/);
-  assert.match(MODAL_CSS, /\.ko-qs-switch-input:checked \+ \.ko-qs-switch-track\s*\{[^}]*background:\s*#1d4ed8/);
+test('R11 I-0219/I-0220/I-0221/I-0225: Tier-2 zero-CSS declarative UI, async preset/delete/save/import races, retranslate error, close sync, and registration error recording', async () => {
+  assert.equal(MODAL_CSS, '', 'Tier-2 declarative UI must inject zero raw modal CSS');
 
   const win = new Window({ url: 'https://example.local/' });
   try {
@@ -463,98 +462,83 @@ test('R11 I-0219/I-0220/I-0221/I-0225: UI light fallback tokens, SC 1.4.11 contr
     ui.openModal();
     await flushMicrotasks(12);
     assert.equal(ui.getHostRegistrationErrors().some((e) => e.area === 'secrets.onDidChange'), true);
-    const root = ui.getOpenModalRoot();
+    const handle = ui.getActiveOverlayHandle();
 
-    // P3 explicit htmlFor + apiKeyInput spellcheck=false
-    assert.equal(root.querySelector('[data-testid="ko-qs-cloud-apikey"]').getAttribute('spellcheck'), 'false');
-    for (const tid of ['ko-qs-opt-static-ui', 'ko-qs-opt-thinking', 'ko-qs-opt-show-thinking']) {
-      const inp = root.querySelector(`[data-testid="${tid}"]`);
-      assert.ok(inp.id);
-      assert.equal(root.querySelector(`label[for="${inp.id}"]`) !== null, true, tid);
+    // Cloud API key uses password inputType; all 3 translation toggles declare labels
+    assert.equal(findNodeById(handle.getTree(), 'qs-cloud-api-key').inputType, 'password');
+    for (const nid of ['qs-toggle-static-ui', 'qs-toggle-thinking', 'qs-toggle-show-thinking']) {
+      const n = findNodeById(handle.getTree(), nid);
+      assert.ok(n && typeof n.label === 'string' && n.label.length > 0, nid);
     }
 
-    // NEW-K2-07: retranslateNow disposed:true reports error, not fake success
-    root.querySelector('[data-testid="ko-qs-retranslate"]').click();
-    assert.equal(root.querySelector('[data-testid="ko-qs-feedback"]').getAttribute('data-kind'), 'err');
+    // retranslateNow disposed:true reports error, not fake success
+    handle.triggerAction('retranslate');
+    assert.equal(findNodeById(handle.getTree(), 'qs-feedback-alert').variant, 'danger');
 
-    // NEW-K2-02: switching to keyless preset immediately resets refresh button out of loading state
-    const refreshBtn = root.querySelector('[data-testid="ko-qs-cloud-models-refresh"]');
-    const presetSel = root.querySelector('[data-testid="ko-qs-cloud-preset"]');
-    const testBtn = root.querySelector('[data-testid="ko-qs-cloud-test"]');
-    const testResult = root.querySelector('[data-testid="ko-qs-cloud-test-result"]');
-    refreshBtn.click();
+    // switching to keyless preset immediately resets refresh button out of loading state
+    handle.triggerAction('fetch-cloud-models');
     await flushMicrotasks(6);
-    assert.equal(refreshBtn.disabled, true);
-    presetSel.value = 'anthropic';
-    presetSel.dispatchEvent(new win.Event('change'));
+    assert.equal(isNodeDisabled(findNodeById(handle.getTree(), 'qs-cloud-models-refresh'), handle.getState()), true);
+    handle.triggerChange('cloudPreset', 'anthropic');
     await flushMicrotasks(6);
-    assert.equal(refreshBtn.disabled, false);
-    assert.equal(refreshBtn.textContent, '불러오기');
+    assert.equal(isNodeDisabled(findNodeById(handle.getTree(), 'qs-cloud-models-refresh'), handle.getState()), false);
+    assert.equal(findNodeById(handle.getTree(), 'qs-cloud-models-refresh').label, '불러오기');
     resolveModelFetchA({ ok: true, status: 200, json: async () => ({ data: [{ id: 'gpt-4o-mini' }] }) });
     await flushMicrotasks(6);
-    assert.equal(refreshBtn.disabled, false);
+    assert.equal(isNodeDisabled(findNodeById(handle.getTree(), 'qs-cloud-models-refresh'), handle.getState()), false);
 
-    // NEW-K2-03: stale cloudTest result does not pollute newly switched preset
-    presetSel.value = 'openai';
-    presetSel.dispatchEvent(new win.Event('change'));
+    // stale cloudTest result does not pollute newly switched preset
+    handle.triggerChange('cloudPreset', 'openai');
     await flushMicrotasks(6);
-    testBtn.click();
+    handle.triggerAction('test-cloud');
     await flushMicrotasks(6);
-    presetSel.value = 'anthropic';
-    presetSel.dispatchEvent(new win.Event('change'));
+    handle.triggerChange('cloudPreset', 'anthropic');
     await flushMicrotasks(6);
     resolveCloudTest({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'STALE_OK' } }] }) });
     await flushMicrotasks(6);
-    assert.equal(testResult.textContent.includes('STALE_OK'), false);
+    assert.equal(String(findNodeById(handle.getTree(), 'qs-cloud-test-result').text || '').includes('STALE_OK'), false);
 
-    // NEW-K2-04: delete returning false reports failure, and A->B->A stale delete does not wipe new draft
-    presetSel.value = 'openai';
-    presetSel.dispatchEvent(new win.Event('change'));
+    // delete returning false reports failure, and A->B->A stale delete does not wipe new draft
+    handle.triggerChange('cloudPreset', 'openai');
     await flushMicrotasks(6);
-    const delBtn = root.querySelector('[data-testid="ko-qs-cloud-key-delete"]');
-    delBtn.click();
+    handle.triggerAction('delete-cloud-key');
     await flushMicrotasks(8);
-    assert.equal(testResult.getAttribute('data-kind'), 'err');
+    assert.equal(findNodeById(handle.getTree(), 'qs-cloud-test-result').tone, 'danger');
 
     let finishFirstDel;
     resolveDel = (fn) => {
       finishFirstDel = fn;
     };
-    delBtn.click();
-    presetSel.value = 'anthropic';
-    presetSel.dispatchEvent(new win.Event('change'));
-    presetSel.value = 'openai';
-    presetSel.dispatchEvent(new win.Event('change'));
-    const keyInput = root.querySelector('[data-testid="ko-qs-cloud-apikey"]');
-    keyInput.value = 'sk-fresh-draft';
+    handle.triggerAction('delete-cloud-key');
+    handle.triggerChange('cloudPreset', 'anthropic');
+    handle.triggerChange('cloudPreset', 'openai');
+    handle.triggerChange('cloudApiKeyDraft', 'sk-fresh-draft');
     finishFirstDel(true);
     await flushMicrotasks(8);
-    assert.equal(keyInput.value, 'sk-fresh-draft');
+    assert.equal(handle.getState().cloudApiKeyDraft, 'sk-fresh-draft');
 
-    // NEW-K2-05: persistPendingCloudSecretIfEntered does not wipe draft entered on another preset while set() is in flight
-    keyInput.value = 'sk-openai-submitted';
-    root.querySelector('[data-testid="ko-qs-save"]').click();
+    // persistPendingCloudSecretIfEntered does not wipe draft entered on another preset while set() is in flight
+    handle.triggerChange('cloudApiKeyDraft', 'sk-openai-submitted');
+    handle.triggerAction('save-settings');
     await flushMicrotasks(4);
-    presetSel.value = 'anthropic';
-    presetSel.dispatchEvent(new win.Event('change'));
-    keyInput.value = 'sk-ant-new-draft';
+    handle.triggerChange('cloudPreset', 'anthropic');
+    handle.triggerChange('cloudApiKeyDraft', 'sk-ant-new-draft');
     resolveSet({ ok: true });
     await flushMicrotasks(6);
-    assert.equal(keyInput.value, 'sk-ant-new-draft');
+    assert.equal(handle.getState().cloudApiKeyDraft, 'sk-ant-new-draft');
 
-    // NEW-K2-06: handleSave after modal closed does not emit toast
+    // handleSave after modal closed does not emit toast
     const beforeToasts = toasts.length;
     ui.closeModal();
     resolveSave({ ok: true });
     await flushMicrotasks(6);
     assert.equal(toasts.length, beforeToasts);
 
-    // NEW-K2-09: native <dialog> close event syncs activePortal state
+    // overlay handle close syncs activePortal state
     ui.openModal();
     await flushMicrotasks(6);
-    const dlg = doc.querySelector('dialog[data-addon-host-modal-dialog="1"]');
     assert.equal(ui.isModalOpen(), true);
-    dlg.dispatchEvent(new win.Event('close'));
+    ui.getActiveOverlayHandle().close();
     assert.equal(ui.isModalOpen(), false);
 
     ui.dispose();

@@ -1,6 +1,6 @@
 'use strict';
 
-const { DANGEROUS_PROTO_KEYS, hasOwn } = require('./enums');
+const { DANGEROUS_PROTO_KEYS } = require('./enums');
 
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,63}$/;
 const FORBIDDEN_KEYS = DANGEROUS_PROTO_KEYS;
@@ -47,7 +47,7 @@ function normalizeProviderId(rawId, aliasMap = null) {
  * @returns {Record<string, Function>}
  */
 function createProviderRegistry({ aliasMap = null } = {}) {
-  const providers = Object.create(null);
+  const providers = new Map();
   const protectedIds = new Set();
   const listeners = new Set();
 
@@ -55,7 +55,7 @@ function createProviderRegistry({ aliasMap = null } = {}) {
     for (const listener of Array.from(listeners)) {
       try {
         listener(event);
-      } catch (_err) {
+      } catch {
         // Isolate failing subscriber so subsequent registry listeners still receive updates.
       }
     }
@@ -121,27 +121,28 @@ function createProviderRegistry({ aliasMap = null } = {}) {
       onDeactivate: typeof provider.onDeactivate === 'function' ? () => provider.onDeactivate() : null,
     };
 
-    providers[normId] = Object.freeze(record);
-    notify({ type: 'register', id: normId, provider: providers[normId] });
-    return providers[normId];
+    const frozenRecord = Object.freeze(record);
+    providers.set(normId, frozenRecord);
+    notify({ type: 'register', id: normId, provider: frozenRecord });
+    return frozenRecord;
   }
 
   function unregisterProvider(rawId) {
     const normId = normalizeId(rawId);
-    if (!normId || protectedIds.has(normId) || !hasOwn(providers, normId)) {
+    if (!normId || protectedIds.has(normId) || !providers.has(normId)) {
       return false;
     }
-    delete providers[normId];
+    providers.delete(normId);
     notify({ type: 'unregister', id: normId });
     return true;
   }
 
   function getProvider(rawId) {
     const normId = normalizeId(rawId);
-    if (!normId || !hasOwn(providers, normId)) {
+    if (!normId || !providers.has(normId)) {
       return null;
     }
-    return providers[normId];
+    return providers.get(normId);
   }
 
   function hasProvider(rawId) {
@@ -149,11 +150,11 @@ function createProviderRegistry({ aliasMap = null } = {}) {
   }
 
   function listProviderIds() {
-    return Object.keys(providers);
+    return Array.from(providers.keys());
   }
 
   function listProviders() {
-    return Object.keys(providers).map((id) => providers[id]);
+    return Array.from(providers.values());
   }
 
   function onChange(listener) {

@@ -4,11 +4,7 @@ const {
   isAlreadyKoreanOrNonEnglish,
   isInvalidCachedOrTranslatedText,
 } = require('../../core/text-tokenizer');
-const {
-  isWholeProtectedCodeBlock,
-  tokenizeBlockElement,
-  buildTranslatedBlockElement,
-} = require('./dom-tokenizer');
+const domTokenizer = require('./dom-tokenizer');
 
 const BASE_NO_TRANSLATE_SELECTOR =
   '[data-addon-host-ignore], [data-addon-host-owner], [data-addon-host-slot], [data-addon-host-no-translate], [data-agy-no-translate="true"], [translate="no"]';
@@ -19,7 +15,7 @@ function buildEffectiveNoTranslateSelector(extraSelector, doc) {
     try {
       doc.querySelector(extraSelector.trim());
       return `${BASE_NO_TRANSLATE_SELECTOR}, ${extraSelector.trim()}`;
-    } catch (_err) {
+    } catch {
       return BASE_NO_TRANSLATE_SELECTOR;
     }
   }
@@ -48,22 +44,49 @@ function createAntigravityThinkingTranslator({
   const doc = targetDoc || (typeof document !== 'undefined' ? document : null);
   const noTranslateSelector = buildEffectiveNoTranslateSelector(extraExcludedSelector, doc);
   const slotJobsByHost = new WeakMap();
+  const hostStateByEl = new WeakMap();
+  const slotTranslatedByEl = new WeakMap();
+  const dynamicStateByEl = new WeakMap();
+  const textNodeStateByNode = new WeakMap();
+
+  function getOrCreateHostState(el) {
+    let st = hostStateByEl.get(el);
+    if (!st) {
+      st = {
+        abortCtrl: undefined,
+        streamDebounce: undefined,
+        lastSnapshot: undefined,
+        pendingSnapshot: undefined,
+        noEnglishSnapshot: undefined,
+      };
+      hostStateByEl.set(el, st);
+    }
+    return st;
+  }
+
+  function getHostState(el) {
+    if (!el) return null;
+    return hostStateByEl.get(el) || null;
+  }
 
   function abortControllerSafely(ctrl) {
     if (!ctrl || typeof ctrl.abort !== 'function') return;
     try {
       ctrl.abort();
-    } catch (_err) {}
+    } catch {}
   }
 
   function clearHostSlotJobs(el) {
     const jobs = el ? slotJobsByHost.get(el) : null;
     if (jobs) {
       for (const job of jobs.values()) {
-        abortControllerSafely(job.ctrl);
+        if (job && job.ctrl && typeof job.ctrl.abort === 'function') {
+          try {
+            job.ctrl.abort();
+          } catch {}
+        }
       }
       jobs.clear();
-      slotJobsByHost.delete(el);
     }
   }
 
@@ -74,7 +97,7 @@ function createAntigravityThinkingTranslator({
   function areAllWrapSlotsTranslated(wrap, expectedCount) {
     if (!wrap || !wrap.children || wrap.children.length !== expectedCount) return false;
     for (let i = 0; i < wrap.children.length; i++) {
-      if (wrap.children[i].__agySlotTranslated !== true) return false;
+      if (slotTranslatedByEl.get(wrap.children[i]) !== true) return false;
     }
     return true;
   }
@@ -83,40 +106,62 @@ function createAntigravityThinkingTranslator({
     return catalog && typeof catalog.translateSync === 'function' ? catalog.translateSync(raw) : null;
   }
 
-  function tryTranslateBlockElementSync(origEl) {
+  function tryTranslateLeafBlockSync({ el: origEl }) {
     if (!origEl) return null;
-    if (isWholeProtectedCodeBlock(origEl)) {
+    if (domTokenizer.isWholeProtectedCodeBlock(origEl)) {
       return origEl.cloneNode(true);
     }
-    if (origEl.tagName === 'UL' || origEl.tagName === 'OL') {
-      const items = Array.from(origEl.querySelectorAll(':scope > li'));
-      const syncItems = [];
-      for (const li of items) {
-        const sLi = tryTranslateBlockElementSync(li);
-        if (!sLi) return null;
-        syncItems.push(sLi);
-      }
-      const listClone = origEl.cloneNode(false);
-      for (const sLi of syncItems) listClone.appendChild(sLi);
-      return listClone;
-    }
-
-    const { tokenizedText, savedNodes, skipTranslation } = tokenizeBlockElement(origEl, doc);
+    const { tokenizedText, savedNodes, skipTranslation } = domTokenizer.tokenizeBlockElement(origEl);
     if (skipTranslation || !tokenizedText || isAlreadyKoreanOrNonEnglish(tokenizedText)) {
       return origEl.cloneNode(true);
     }
     const cached = translationService ? translationService.getCachedSync(tokenizedText) : null;
     if (cached !== null && !isInvalidCachedOrTranslatedText(cached, tokenizedText)) {
-      return buildTranslatedBlockElement(origEl, savedNodes, cached, doc);
+      return domTokenizer.buildTranslatedBlockElement(origEl, savedNodes, cached);
     }
     return null;
   }
 
-  async function translateBlockElement(origEl, signal = null) {
-    if (isWholeProtectedCodeBlock(origEl)) {
+  function tryTranslateBlockElementSync(elOrOpts) {
+    const origEl =
+      elOrOpts && typeof elOrOpts === 'object' && 'el' in elOrOpts && elOrOpts.nodeType === undefined
+        ? elOrOpts.el
+        : elOrOpts;
+    if (!origEl) return null;
+    if (domTokenizer.isWholeProtectedCodeBlock(origEl)) {
+      return origEl.cloneNode(true);
+    }
+    if (origEl.tagName === 'UL' || origEl.tagName === 'OL') {
+      const rawItems = origEl.querySelectorAll(':scope > li');
+      const syncItems = [];
+      for (let i = 0; i < rawItems.length; i += 1) {
+        const sLi = blockSyncOps.tryTranslateLeafBlockSync({ el: rawItems[i] });
+        if (!sLi) return null;
+        syncItems.push(sLi);
+      }
+      const listClone = origEl.cloneNode(false);
+      for (let i = 0; i < syncItems.length; i += 1) {
+        listClone.appendChild(syncItems[i]);
+      }
+      return listClone;
+    }
+    return blockSyncOps.tryTranslateLeafBlockSync({ el: origEl });
+  }
+
+  const blockSyncOps = {
+    tryTranslateLeafBlockSync,
+    tryTranslateBlockElementSync,
+    translateBlockElement,
+  };
+
+  async function translateBlockElement(elOrOpts, maybeSignal = null) {
+    const isOpts = Boolean(elOrOpts && typeof elOrOpts === 'object' && 'el' in elOrOpts && elOrOpts.nodeType === undefined);
+    const origEl = isOpts ? elOrOpts.el : elOrOpts;
+    const signal = isOpts ? elOrOpts.signal || null : maybeSignal;
+    if (domTokenizer.isWholeProtectedCodeBlock(origEl)) {
       return { node: origEl.cloneNode(true), translated: true };
     }
-    const { tokenizedText, savedNodes, skipTranslation } = tokenizeBlockElement(origEl, doc);
+    const { tokenizedText, savedNodes, skipTranslation } = domTokenizer.tokenizeBlockElement(origEl);
     if (skipTranslation || !tokenizedText || isAlreadyKoreanOrNonEnglish(tokenizedText)) {
       return { node: origEl.cloneNode(true), translated: true };
     }
@@ -124,7 +169,7 @@ function createAntigravityThinkingTranslator({
     const isTranslated =
       translatedText !== tokenizedText && !isInvalidCachedOrTranslatedText(translatedText, tokenizedText);
     return {
-      node: buildTranslatedBlockElement(origEl, savedNodes, translatedText, doc),
+      node: domTokenizer.buildTranslatedBlockElement(origEl, savedNodes, translatedText),
       translated: isTranslated,
     };
   }
@@ -132,17 +177,26 @@ function createAntigravityThinkingTranslator({
   function resetThoughtHost(el) {
     if (!el) return;
     clearHostSlotJobs(el);
-    if (el.__agyAbortCtrl) {
-      abortControllerSafely(el.__agyAbortCtrl);
-      delete el.__agyAbortCtrl;
+    const st = hostStateByEl.get(el);
+    if (st) {
+      const abortCtrl = st.abortCtrl;
+      if (abortCtrl) {
+        st.abortCtrl = undefined;
+        if (typeof abortCtrl.abort === 'function') {
+          try {
+            abortCtrl.abort();
+          } catch {}
+        }
+      }
+      const debounceId = st.streamDebounce;
+      if (debounceId) {
+        st.streamDebounce = undefined;
+        clearTimer(debounceId);
+      }
+      st.lastSnapshot = undefined;
+      st.pendingSnapshot = undefined;
+      st.noEnglishSnapshot = undefined;
     }
-    if (el.__agyStreamDebounce) {
-      clearTimer(el.__agyStreamDebounce);
-      delete el.__agyStreamDebounce;
-    }
-    delete el.__agyLastSnapshot;
-    delete el.__agyPendingSnapshot;
-    delete el.__agyNoEnglishSnapshot;
     const wrap = el.querySelector && el.querySelector(':scope > .agy-ko-thought-wrap');
     if (wrap) wrap.remove();
     if (typeof el.removeAttribute === 'function') {
@@ -155,33 +209,40 @@ function createAntigravityThinkingTranslator({
       translationService.abortAllPending('TRANSLATE_THINKING_DISABLED');
     }
     if (!doc || typeof doc.querySelectorAll !== 'function') return;
-    doc.querySelectorAll('.cursor-edit').forEach(resetThoughtHost);
-    doc.querySelectorAll('[data-agy-ko-thought-host="1"]').forEach(resetThoughtHost);
-    doc.querySelectorAll('[data-testid="browser-subagent-thinking"] span').forEach((el) => {
-      delete el.__agyDynamicSource;
-      delete el.__agyTranslatingDynamic;
-      if (el.firstChild && el.firstChild.__agyOrigValue !== undefined) {
-        el.firstChild.nodeValue = el.firstChild.__agyOrigValue;
-        delete el.firstChild.__agyOrigValue;
-        delete el.firstChild.__agyKoApplied;
+    for (const el of Array.from(doc.querySelectorAll('.cursor-edit'))) {
+      resetThoughtHost(el);
+    }
+    for (const el of Array.from(doc.querySelectorAll('[data-agy-ko-thought-host="1"]'))) {
+      resetThoughtHost(el);
+    }
+    for (const el of Array.from(doc.querySelectorAll('[data-testid="browser-subagent-thinking"] span'))) {
+      dynamicStateByEl.delete(el);
+      if (el.firstChild) {
+        const tnState = textNodeStateByNode.get(el.firstChild);
+        if (tnState && tnState.orig !== undefined) {
+          el.firstChild.nodeValue = '' + tnState.orig;
+          textNodeStateByNode.delete(el.firstChild);
+        }
       }
-    });
+    }
   }
 
-  function isInsideNoTranslateSubtree(el) {
-    if (!el) return false;
-    if (typeof isHostIgnoredElement === 'function') {
-      try {
-        if (isHostIgnoredElement(el)) return true;
-      } catch (_err) {}
+  function matchesNoTranslateSelector(el) {
+    return Boolean(el && typeof el.closest === 'function' && el.closest(noTranslateSelector));
+  }
+
+  function isIgnoredByHostApi(el) {
+    if (!el || typeof isHostIgnoredElement !== 'function') return false;
+    try {
+      return Boolean(isHostIgnoredElement(el));
+    } catch {
+      return false;
     }
-    if (typeof el.closest !== 'function') return false;
-    return Boolean(el.closest(noTranslateSelector));
   }
 
   function processCursorEdit(cursorEdit, triggerBtn = null, { triggerAlreadyScanned = false } = {}) {
     if (!cursorEdit || !doc) return;
-    if (isInsideNoTranslateSubtree(cursorEdit)) return;
+    if (matchesNoTranslateSelector(cursorEdit) || isIgnoredByHostApi(cursorEdit)) return;
     if (!getTranslateThinkingEnabled()) {
       if (
         cursorEdit.getAttribute('data-agy-ko-ready') === '1' ||
@@ -215,17 +276,18 @@ function createAntigravityThinkingTranslator({
       if (part) snapshotParts.push(part);
     }
 
-    const rawSnapshot = (
+    const rawSnapshot = '' + (
       blockChildren.length > 0 ? snapshotParts.join('\n\n') : String(origContainer.textContent || '').trim()
     ).trim();
     if (!rawSnapshot) return;
 
     // Fast path: skip expensive language/code-block detection when the snapshot is unchanged.
+    const hostState = getOrCreateHostState(cursorEdit);
     if (
-      (cursorEdit.__agyLastSnapshot === rawSnapshot &&
+      (hostState.lastSnapshot === rawSnapshot &&
         (cursorEdit.getAttribute('data-agy-ko-ready') === '1' ||
-          cursorEdit.__agyNoEnglishSnapshot === rawSnapshot)) ||
-      cursorEdit.__agyPendingSnapshot === rawSnapshot
+          hostState.noEnglishSnapshot === rawSnapshot)) ||
+      hostState.pendingSnapshot === rawSnapshot
     ) {
       if (!triggerAlreadyScanned && triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
       return;
@@ -233,21 +295,21 @@ function createAntigravityThinkingTranslator({
 
     const hasEnglishBlock =
       blockChildren.length > 0
-        ? blockChildren.some((ch) => !isWholeProtectedCodeBlock(ch) && !isAlreadyKoreanOrNonEnglish(ch.textContent || ''))
-        : !isWholeProtectedCodeBlock(origContainer) && !isAlreadyKoreanOrNonEnglish(rawSnapshot);
+        ? blockChildren.some((ch) => !domTokenizer.isWholeProtectedCodeBlock(ch) && !isAlreadyKoreanOrNonEnglish(ch.textContent || ''))
+        : !domTokenizer.isWholeProtectedCodeBlock(origContainer) && !isAlreadyKoreanOrNonEnglish(rawSnapshot);
 
     if (!hasEnglishBlock) {
       resetThoughtHost(cursorEdit);
-      cursorEdit.__agyLastSnapshot = rawSnapshot;
-      cursorEdit.__agyNoEnglishSnapshot = rawSnapshot;
+      hostState.lastSnapshot = rawSnapshot;
+      hostState.noEnglishSnapshot = rawSnapshot;
       if (triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
       return;
     }
-    delete cursorEdit.__agyNoEnglishSnapshot;
+    hostState.noEnglishSnapshot = undefined;
 
-    if (cursorEdit.__agyStreamDebounce) {
-      clearTimer(cursorEdit.__agyStreamDebounce);
-      delete cursorEdit.__agyStreamDebounce;
+    if (hostState.streamDebounce) {
+      clearTimer(hostState.streamDebounce);
+      hostState.streamDebounce = undefined;
     }
 
     let wrap = cursorEdit.querySelector(':scope > .agy-ko-thought-wrap');
@@ -271,13 +333,13 @@ function createAntigravityThinkingTranslator({
           prevSlot.getAttribute('data-agy-src') === chSrc &&
           /[가-힣]/.test(prevSlot.textContent || '')
         ) {
-          prevSlot.__agySlotTranslated = true;
+          slotTranslatedByEl.set(prevSlot, true);
           return { orig: ch, slot: prevSlot, alreadyDone: true, alreadyInflight: false, src: chSrc, slotKey };
         }
-        const syncNode = tryTranslateBlockElementSync(ch);
+        const syncNode = blockSyncOps.tryTranslateBlockElementSync({ el: ch });
         if (syncNode) {
           syncNode.setAttribute('data-agy-src', chSrc);
-          syncNode.__agySlotTranslated = true;
+          slotTranslatedByEl.set(syncNode, true);
           if (!prevSlot) {
             wrap.appendChild(syncNode);
           } else if (prevSlot !== syncNode) {
@@ -288,20 +350,20 @@ function createAntigravityThinkingTranslator({
         const existingJob = prevJobs && prevJobs.get(slotKey);
         if (existingJob && !existingJob.ctrl.signal.aborted && prevSlot && prevSlot.parentNode === wrap) {
           existingJob.slot = prevSlot;
-          prevSlot.__agySlotTranslated = false;
+          slotTranslatedByEl.set(prevSlot, false);
           return { orig: ch, slot: prevSlot, alreadyDone: false, alreadyInflight: true, src: chSrc, slotKey };
         }
         if (prevSlot && /[가-힣]/.test(prevSlot.textContent || '')) {
-          prevSlot.__agySlotTranslated = false;
+          slotTranslatedByEl.set(prevSlot, false);
           return { orig: ch, slot: prevSlot, alreadyDone: false, alreadyInflight: false, src: chSrc, slotKey };
         }
         if (prevSlot && prevSlot.getAttribute('data-agy-src') === chSrc) {
-          prevSlot.__agySlotTranslated = false;
+          slotTranslatedByEl.set(prevSlot, false);
           return { orig: ch, slot: prevSlot, alreadyDone: false, alreadyInflight: false, src: chSrc, slotKey };
         }
         const initialNode = ch.cloneNode(true);
         initialNode.setAttribute('data-agy-src', chSrc);
-        initialNode.__agySlotTranslated = false;
+        slotTranslatedByEl.set(initialNode, false);
         if (!prevSlot) {
           wrap.appendChild(initialNode);
         } else {
@@ -322,9 +384,9 @@ function createAntigravityThinkingTranslator({
       }
 
       if (survivingKeys.size === 0) {
-        if (cursorEdit.__agyAbortCtrl) {
-          abortControllerSafely(cursorEdit.__agyAbortCtrl);
-          delete cursorEdit.__agyAbortCtrl;
+        if (hostState.abortCtrl) {
+          abortControllerSafely(hostState.abortCtrl);
+          hostState.abortCtrl = undefined;
         }
         clearHostSlotJobs(cursorEdit);
       } else if (prevJobs) {
@@ -339,25 +401,25 @@ function createAntigravityThinkingTranslator({
       const pendingSlots = slots.filter((s) => !s.alreadyDone && !s.alreadyInflight);
       if (pendingSlots.length === 0) {
         if (survivingKeys.size === 0) {
-          cursorEdit.__agyLastSnapshot = rawSnapshot;
-          delete cursorEdit.__agyPendingSnapshot;
+          hostState.lastSnapshot = rawSnapshot;
+          hostState.pendingSnapshot = undefined;
         } else {
-          cursorEdit.__agyPendingSnapshot = rawSnapshot;
+          hostState.pendingSnapshot = rawSnapshot;
         }
         return;
       }
 
-      cursorEdit.__agyPendingSnapshot = rawSnapshot;
-      cursorEdit.__agyStreamDebounce = setTimer(async () => {
-        delete cursorEdit.__agyStreamDebounce;
-        if (isDisposed() || cursorEdit.__agyPendingSnapshot !== rawSnapshot) return;
+      hostState.pendingSnapshot = rawSnapshot;
+      hostState.streamDebounce = setTimer(async () => {
+        hostState.streamDebounce = undefined;
+        if (isDisposed() || hostState.pendingSnapshot !== rawSnapshot) return;
 
         let jobs = slotJobsByHost.get(cursorEdit);
         if (!jobs) {
           jobs = new Map();
           slotJobsByHost.set(cursorEdit, jobs);
         }
-        let hostAbortCtrl = cursorEdit.__agyAbortCtrl;
+        let hostAbortCtrl = hostState.abortCtrl;
         if (!hostAbortCtrl || (hostAbortCtrl.signal && hostAbortCtrl.signal.aborted)) {
           hostAbortCtrl = new AbortController();
           const trackedJobs = jobs;
@@ -370,13 +432,13 @@ function createAntigravityThinkingTranslator({
             },
             { once: true }
           );
-          cursorEdit.__agyAbortCtrl = hostAbortCtrl;
+          hostState.abortCtrl = hostAbortCtrl;
         }
 
         try {
           await Promise.all(
             pendingSlots.map(async ({ orig, slot, src, slotKey }) => {
-              if (hostAbortCtrl.signal.aborted || cursorEdit.__agyPendingSnapshot !== rawSnapshot) {
+              if (hostAbortCtrl.signal.aborted || hostState.pendingSnapshot !== rawSnapshot) {
                 return;
               }
               const slotCtrl = new AbortController();
@@ -385,10 +447,12 @@ function createAntigravityThinkingTranslator({
               try {
                 if (orig.tagName === 'UL' || orig.tagName === 'OL') {
                   const listClone = orig.cloneNode(false);
-                  const items = Array.from(orig.querySelectorAll(':scope > li'));
-                  const itemResults = await Promise.all(
-                    items.map((li) => translateBlockElement(li, slotCtrl.signal))
-                  );
+                  const rawLiList = orig.querySelectorAll(':scope > li');
+                  const itemPromises = [];
+                  for (let i = 0; i < rawLiList.length; i += 1) {
+                    itemPromises.push(blockSyncOps.translateBlockElement({ el: rawLiList[i], signal: slotCtrl.signal }));
+                  }
+                  const itemResults = await Promise.all(itemPromises);
                   if (isDisposed() || slotCtrl.signal.aborted || hostAbortCtrl.signal.aborted) {
                     return;
                   }
@@ -398,15 +462,15 @@ function createAntigravityThinkingTranslator({
                     listClone.appendChild(itemRes.node);
                   }
                   listClone.setAttribute('data-agy-src', src);
-                  listClone.__agySlotTranslated = listTranslated;
+                  slotTranslatedByEl.set(listClone, listTranslated);
                   if (job.slot.parentNode === wrap) wrap.replaceChild(listClone, job.slot);
                 } else {
-                  const res = await translateBlockElement(orig, slotCtrl.signal);
+                  const res = await blockSyncOps.translateBlockElement({ el: orig, signal: slotCtrl.signal });
                   if (isDisposed() || slotCtrl.signal.aborted || hostAbortCtrl.signal.aborted) {
                     return;
                   }
                   res.node.setAttribute('data-agy-src', src);
-                  res.node.__agySlotTranslated = Boolean(res.translated);
+                  slotTranslatedByEl.set(res.node, Boolean(res.translated));
                   if (job.slot.parentNode === wrap) wrap.replaceChild(res.node, job.slot);
                 }
               } finally {
@@ -421,13 +485,13 @@ function createAntigravityThinkingTranslator({
             !isDisposed() &&
             !hostAbortCtrl.signal.aborted &&
             jobs.size === 0 &&
-            !cursorEdit.__agyStreamDebounce &&
-            cursorEdit.__agyPendingSnapshot
+            !hostState.streamDebounce &&
+            hostState.pendingSnapshot
           ) {
-            const completedSnap = cursorEdit.__agyPendingSnapshot;
-            delete cursorEdit.__agyPendingSnapshot;
+            const completedSnap = hostState.pendingSnapshot;
+            hostState.pendingSnapshot = undefined;
             if (areAllWrapSlotsTranslated(wrap, wrap.children.length) && wrap.children.length > 0) {
-              cursorEdit.__agyLastSnapshot = completedSnap;
+              hostState.lastSnapshot = '' + completedSnap;
             }
             cursorEdit.setAttribute('data-agy-ko-ready', '1');
             if (triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
@@ -437,29 +501,29 @@ function createAntigravityThinkingTranslator({
             if (slotJobsByHost.get(cursorEdit) === jobs) {
               slotJobsByHost.delete(cursorEdit);
             }
-            if (cursorEdit.__agyAbortCtrl === hostAbortCtrl) {
-              delete cursorEdit.__agyAbortCtrl;
+            if (hostState.abortCtrl === hostAbortCtrl) {
+              hostState.abortCtrl = undefined;
             }
           }
           if (
             (hostAbortCtrl.signal.aborted || jobs.size === 0) &&
-            cursorEdit.__agyPendingSnapshot === rawSnapshot &&
-            cursorEdit.__agyLastSnapshot !== rawSnapshot
+            hostState.pendingSnapshot === rawSnapshot &&
+            hostState.lastSnapshot !== rawSnapshot
           ) {
-            delete cursorEdit.__agyPendingSnapshot;
+            hostState.pendingSnapshot = undefined;
           }
         }
       }, debounceMs);
     } else {
-      if (cursorEdit.__agyAbortCtrl) {
-        abortControllerSafely(cursorEdit.__agyAbortCtrl);
-        delete cursorEdit.__agyAbortCtrl;
+      if (hostState.abortCtrl) {
+        abortControllerSafely(hostState.abortCtrl);
+        hostState.abortCtrl = undefined;
       }
       clearHostSlotJobs(cursorEdit);
 
       const p = doc.createElement('p');
       p.textContent = rawSnapshot;
-      const syncNode = tryTranslateBlockElementSync(p);
+      const syncNode = blockSyncOps.tryTranslateBlockElementSync({ el: p });
       if (syncNode) {
         if (wrap.firstElementChild) {
           wrap.replaceChild(syncNode, wrap.firstElementChild);
@@ -470,8 +534,8 @@ function createAntigravityThinkingTranslator({
           wrap.lastElementChild.remove();
         }
         cursorEdit.setAttribute('data-agy-ko-ready', '1');
-        cursorEdit.__agyLastSnapshot = rawSnapshot;
-        delete cursorEdit.__agyPendingSnapshot;
+        hostState.lastSnapshot = rawSnapshot;
+        hostState.pendingSnapshot = undefined;
         if (triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
         return;
       }
@@ -480,16 +544,16 @@ function createAntigravityThinkingTranslator({
         wrap.appendChild(p.cloneNode(true));
       }
       cursorEdit.setAttribute('data-agy-ko-ready', '1');
-      cursorEdit.__agyPendingSnapshot = rawSnapshot;
+      hostState.pendingSnapshot = rawSnapshot;
 
-      cursorEdit.__agyStreamDebounce = setTimer(async () => {
-        delete cursorEdit.__agyStreamDebounce;
-        if (isDisposed() || cursorEdit.__agyPendingSnapshot !== rawSnapshot) return;
+      hostState.streamDebounce = setTimer(async () => {
+        hostState.streamDebounce = undefined;
+        if (isDisposed() || hostState.pendingSnapshot !== rawSnapshot) return;
         const abortCtrl = new AbortController();
-        cursorEdit.__agyAbortCtrl = abortCtrl;
+        hostState.abortCtrl = abortCtrl;
         try {
-          const res = await translateBlockElement(p, abortCtrl.signal);
-          if (abortCtrl.signal.aborted || cursorEdit.__agyPendingSnapshot !== rawSnapshot) return;
+          const res = await blockSyncOps.translateBlockElement({ el: p, signal: abortCtrl.signal });
+          if (abortCtrl.signal.aborted || hostState.pendingSnapshot !== rawSnapshot) return;
           if (wrap.firstElementChild) {
             wrap.replaceChild(res.node, wrap.firstElementChild);
           } else {
@@ -498,18 +562,18 @@ function createAntigravityThinkingTranslator({
           while (wrap.children.length > 1) {
             wrap.lastElementChild.remove();
           }
-          delete cursorEdit.__agyPendingSnapshot;
+          hostState.pendingSnapshot = undefined;
           if (res.translated) {
-            cursorEdit.__agyLastSnapshot = rawSnapshot;
+            hostState.lastSnapshot = rawSnapshot;
           }
           cursorEdit.setAttribute('data-agy-ko-ready', '1');
           if (triggerBtn && triggerController) triggerController.processTriggerButton(triggerBtn);
         } finally {
-          if (cursorEdit.__agyAbortCtrl === abortCtrl) {
-            delete cursorEdit.__agyAbortCtrl;
+          if (hostState.abortCtrl === abortCtrl) {
+            hostState.abortCtrl = undefined;
           }
-          if (cursorEdit.__agyPendingSnapshot === rawSnapshot && cursorEdit.__agyLastSnapshot !== rawSnapshot) {
-            delete cursorEdit.__agyPendingSnapshot;
+          if (hostState.pendingSnapshot === rawSnapshot && hostState.lastSnapshot !== rawSnapshot) {
+            hostState.pendingSnapshot = undefined;
           }
         }
       }, debounceMs);
@@ -553,62 +617,67 @@ function createAntigravityThinkingTranslator({
 
     const browserThoughtSpans = doc.querySelectorAll('[data-testid="browser-subagent-thinking"] span');
     const translateEnabled = Boolean(getTranslateThinkingEnabled());
-    for (const el of browserThoughtSpans) {
-      if (isInsideNoTranslateSubtree(el)) continue;
+    for (let i = 0; i < browserThoughtSpans.length; i += 1) {
+      const el = browserThoughtSpans[i];
+      if (matchesNoTranslateSelector(el)) continue;
+      if (isIgnoredByHostApi(browserThoughtSpans[i])) continue;
       if (!el.childNodes || el.childNodes.length !== 1 || el.firstChild.nodeType !== 3) continue;
       const tn = el.firstChild;
       if (!translateEnabled) {
-        delete el.__agyDynamicSource;
-        delete el.__agyTranslatingDynamic;
-        if (tn.__agyOrigValue !== undefined) {
-          tn.nodeValue = tn.__agyOrigValue;
-          delete tn.__agyOrigValue;
-          delete tn.__agyKoApplied;
+        dynamicStateByEl.delete(el);
+        const tnState = textNodeStateByNode.get(tn);
+        if (tnState && tnState.orig !== undefined) {
+          tn.nodeValue = '' + tnState.orig;
+          textNodeStateByNode.delete(tn);
         }
         continue;
       }
-      const liveVal = tn.nodeValue || '';
+      const liveVal = '' + (tn.nodeValue || '');
       const trimmed = liveVal.trim();
       if (!trimmed) continue;
-      if (tn.__agyKoApplied && trimmed === tn.__agyKoApplied) continue;
-      tn.__agyOrigValue = liveVal;
+      const prevTnState = textNodeStateByNode.get(tn);
+      if (prevTnState && prevTnState.applied && trimmed === prevTnState.applied) continue;
+      textNodeStateByNode.set(tn, { orig: liveVal, applied: undefined });
       if (isAlreadyKoreanOrNonEnglish(trimmed)) continue;
 
       const syncKo = translateStaticSync(trimmed);
       if (syncKo && syncKo !== trimmed) {
-        tn.__agyKoApplied = syncKo;
-        tn.nodeValue = syncKo;
+        textNodeStateByNode.set(tn, { orig: liveVal, applied: syncKo });
+        tn.nodeValue = '' + syncKo;
         continue;
       }
       const cached = translationService ? translationService.getCachedSync(trimmed) : null;
       if (cached !== null) {
-        tn.__agyKoApplied = cached;
-        tn.nodeValue = cached;
+        textNodeStateByNode.set(tn, { orig: liveVal, applied: cached });
+        tn.nodeValue = '' + cached;
         continue;
       }
-      if (translationService && el.__agyDynamicSource !== trimmed && !el.__agyTranslatingDynamic) {
-        el.__agyDynamicSource = trimmed;
-        el.__agyTranslatingDynamic = true;
+      const dynState = dynamicStateByEl.get(el);
+      if (translationService && (!dynState || (dynState.source !== trimmed && !dynState.translating))) {
+        dynamicStateByEl.set(el, { source: trimmed, translating: true });
         translationService
           .translateText(trimmed)
           .then((ko) => {
-            const wasTranslating = Boolean(el.__agyTranslatingDynamic);
-            delete el.__agyTranslatingDynamic;
+            const cur = dynamicStateByEl.get(el);
+            const wasTranslating = Boolean(cur && cur.translating);
+            if (cur) cur.translating = false;
             if (isDisposed() || !wasTranslating || !ko || ko === trimmed || el.isConnected === false) {
-              if (el.__agyDynamicSource === trimmed) delete el.__agyDynamicSource;
+              if (cur && cur.source === trimmed) dynamicStateByEl.delete(el);
               return;
             }
             if (!el.firstChild || el.firstChild.nodeType !== 3 || String(el.firstChild.nodeValue || '').trim() !== trimmed) {
-              if (el.__agyDynamicSource === trimmed) delete el.__agyDynamicSource;
+              if (cur && cur.source === trimmed) dynamicStateByEl.delete(el);
               return;
             }
-            el.firstChild.__agyOrigValue = el.firstChild.nodeValue;
-            el.firstChild.__agyKoApplied = ko;
-            el.firstChild.nodeValue = ko;
+            textNodeStateByNode.set(el.firstChild, { orig: '' + (el.firstChild.nodeValue || ''), applied: ko });
+            el.firstChild.nodeValue = '' + ko;
           })
           .catch(() => {
-            delete el.__agyTranslatingDynamic;
-            if (el.__agyDynamicSource === trimmed) delete el.__agyDynamicSource;
+            const cur = dynamicStateByEl.get(el);
+            if (cur) {
+              cur.translating = false;
+              if (cur.source === trimmed) dynamicStateByEl.delete(el);
+            }
           });
       }
     }
@@ -646,31 +715,36 @@ function createAntigravityThinkingTranslator({
     if (doc && typeof doc.querySelectorAll === 'function') {
       doc.querySelectorAll('.cursor-edit, [data-agy-ko-thought-host="1"]').forEach((el) => {
         clearHostSlotJobs(el);
-        if (el.__agyAbortCtrl) {
-          abortControllerSafely(el.__agyAbortCtrl);
-          delete el.__agyAbortCtrl;
+        const st = hostStateByEl.get(el);
+        if (st) {
+          if (st.abortCtrl) {
+            abortControllerSafely(st.abortCtrl);
+            st.abortCtrl = undefined;
+          }
+          if (st.streamDebounce) {
+            clearTimer(st.streamDebounce);
+            st.streamDebounce = undefined;
+          }
+          st.lastSnapshot = undefined;
+          st.pendingSnapshot = undefined;
+          st.noEnglishSnapshot = undefined;
         }
-        if (el.__agyStreamDebounce) {
-          clearTimer(el.__agyStreamDebounce);
-          delete el.__agyStreamDebounce;
-        }
-        delete el.__agyLastSnapshot;
-        delete el.__agyPendingSnapshot;
-        delete el.__agyNoEnglishSnapshot;
         const wrap = el.querySelector && el.querySelector(':scope > .agy-ko-thought-wrap');
         if (wrap) {
           Array.from(wrap.children || []).forEach((ch) => {
             ch.removeAttribute('data-agy-src');
-            delete ch.__agySlotTranslated;
+            slotTranslatedByEl.delete(ch);
           });
         }
       });
       doc.querySelectorAll('[data-testid="browser-subagent-thinking"] span').forEach((el) => {
-        delete el.__agyDynamicSource;
-        delete el.__agyTranslatingDynamic;
-        if (el.firstChild && el.firstChild.__agyOrigValue !== undefined) {
-          el.firstChild.nodeValue = el.firstChild.__agyOrigValue;
-          delete el.firstChild.__agyKoApplied;
+        dynamicStateByEl.delete(el);
+        if (el.firstChild) {
+          const tnState = textNodeStateByNode.get(el.firstChild);
+          if (tnState && tnState.orig !== undefined) {
+            el.firstChild.nodeValue = '' + tnState.orig;
+            textNodeStateByNode.set(el.firstChild, { orig: tnState.orig, applied: undefined });
+          }
         }
       });
     }
@@ -690,6 +764,7 @@ function createAntigravityThinkingTranslator({
     retranslateVisibleThoughts,
     restoreAll: restoreOriginalCursorEdits,
     restoreOriginalCursorEdits,
+    getHostState,
   };
 }
 

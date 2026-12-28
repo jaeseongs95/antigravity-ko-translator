@@ -13,6 +13,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Window } = require('happy-dom');
 const { runModularBundleInSubprocess } = require('../helpers/run-modular-bundle');
+const { createDeclarativeOverlayController } = require('./_declarative-ui-helper');
 
 const {
   MIN_NODE_MAJOR,
@@ -42,7 +43,7 @@ const {
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
 const CI_WORKFLOW_PATH = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
-const EXTENRA_V601_SHA = '10842a10cba5e2a33b1b8fde147fe561f3c4cf2b';
+const EXTENRA_V610_SHA = 'aa95decfa442183c738732fa7831775703945b02';
 
 function resolveExtenraRoot() {
   const candidates = [
@@ -139,7 +140,7 @@ test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail 
       null,
       null
     );
-    assert.equal(statusReport.version, '6.0.0');
+    assert.equal(statusReport.version, '6.1.0');
   } finally {
     fs.rmSync(nullOptsTmp, { recursive: true, force: true });
   }
@@ -180,12 +181,12 @@ test('TC-V400-01: node-version-guard and all CLI/build/release entrypoints fail 
 test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved settingsBridge files and entry syntax guards', () => {
   const baseManifest = loadSourceAddonManifest(MANIFEST_PATH);
 
-  // 1. Live manifest requires Extenra >= 6.0.0
-  assert.equal(baseManifest.version, '6.0.0');
-  assert.equal(baseManifest.compatibility.minHostVersion, '6.0.0');
+  // 1. Live manifest requires Extenra >= 6.1.0
+  assert.equal(baseManifest.version, '6.1.0');
+  assert.equal(baseManifest.compatibility.minHostVersion, '6.1.0');
   const oldHost = validateAddonManifestContract(baseManifest, null, {
     expectedHostProfileId: 'antigravity-desktop',
-    hostVersion: '5.0.0',
+    hostVersion: '6.0.1',
     checkFilesExist: false,
   });
   assert.equal(oldHost.ok, false);
@@ -193,7 +194,7 @@ test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved se
 
   const v6Host = validateAddonManifestContract(baseManifest, null, {
     expectedHostProfileId: 'antigravity-desktop',
-    hostVersion: '6.0.0',
+    hostVersion: '6.1.0',
     checkFilesExist: false,
   });
   assert.equal(v6Host.ok, true);
@@ -203,7 +204,7 @@ test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved se
     const res = validateAddonManifestContract(
       { ...baseManifest, settingsBridge: { fileName: reservedFile, maxBytes: 65536 } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `Expected reserved file ${reservedFile} to be rejected`);
     assert.equal(res.reason, 'ERR_INVALID_SETTINGS_BRIDGE');
@@ -214,7 +215,7 @@ test('TC-V400-02: host/addon-registry aligns 1:1 with Extenra v4.0.0 reserved se
     const res = validateAddonManifestContract(
       { ...baseManifest, entry: { rendererBundle: { rootDir: 'src', entryFile: badEntry, format: 'cjs' } } },
       null,
-      { hostVersion: '6.0.0', checkFilesExist: false }
+      { hostVersion: '6.1.0', checkFilesExist: false }
     );
     assert.equal(res.ok, false, `Expected entry "${badEntry}" to be rejected`);
     assert.equal(res.reason, 'ERR_ENTRY_ESCAPES_PLUGIN_DIR');
@@ -388,9 +389,9 @@ test('TC-V400-03: Node 24 modernized APIs preserve exact abort, URL fail-closed,
     });
     try {
       ui.openModal();
-      const root = ui.getOpenModalRoot();
-      const probeBtn = root.querySelector('[data-testid="ko-qs-llm-test"]');
-      probeBtn.click();
+      const handle = ui.getActiveOverlayHandle();
+      assert.ok(handle, 'expected headless declarative overlay handle');
+      handle.triggerAction('test-llm');
       await new Promise((r) => setTimeout(r, 10));
       assert.ok(capturedSignal, `probe must forward composed AbortSignal (${kind})`);
       if (kind === 'plain-object') {
@@ -535,14 +536,14 @@ test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and
   assert.equal(pkg.engines && pkg.engines.node, '>=24.0.0');
   assert.equal(pkgLock.packages[''].engines && pkgLock.packages[''].engines.node, '>=24.0.0');
 
-  // 2. CI workflow pinned to Node 24, Extenra v6.0.1 SHA, and 40-char Action SHAs
+  // 2. CI workflow pinned to Node 24, Extenra v6.1.0 SHA, and 40-char Action SHAs
   const ciYml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
   assert.match(ciYml, /node-version:\s*'24'/);
   assert.doesNotMatch(ciYml, /node-version:\s*'(?:18|20|22)'/);
-  assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V601_SHA}\\b`));
-  assert.match(ciYml, /Extenra v6\.0\.1/);
+  assert.match(ciYml, new RegExp(`ref:\\s*${EXTENRA_V610_SHA}\\b`));
+  assert.match(ciYml, /Extenra v6\.1\.0/);
 
-  // 3. Primary user docs aligned to Node.js >= 24.0.0 and Extenra >= 6.0.0
+  // 3. Primary user docs aligned to Node.js >= 24.0.0 and Extenra >= 6.1.0
   for (const rel of [
     'README.md',
     'SECURITY.md',
@@ -556,7 +557,7 @@ test('TC-V400-04: Node >=24.0.0 metadata, workflows, docs, node: specifiers, and
     'docs/templates/RELEASE_NOTES_TEMPLATE.md',
   ]) {
     const content = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-    assert.match(content, /6\.0\.0|6\.0\.1|6\.0\.x|6\.x/, `${rel} must reference Extenra 6.0.0 / 6.0.1 / 6.x`);
+    assert.match(content, /6\.1\.0|6\.1\.x|6\.x/, `${rel} must reference Extenra 6.1.0 / 6.1.x / 6.x`);
     assert.doesNotMatch(content, /Node\.js\s*`?>=\s*20`?/i, `${rel} must not retain stale Node.js >= 20 prerequisite`);
   }
   for (const rel of [
@@ -611,14 +612,14 @@ test(
     const { scanUnsafeSinksAst } = require(path.join(extenraRoot, 'packages', 'sdk', 'bin', 'ag-addon.js'));
     const manifest = loadSourceAddonManifest(MANIFEST_PATH);
 
-    // 1. Extenra v6.0.1 manifest validator rejects 5.0.0 and accepts 6.0.0 on both profiles
+    // 1. Extenra v6.1.0 manifest validator rejects 6.0.1 and accepts 6.1.0 on both profiles
     for (const hostProfileId of ['antigravity-desktop', 'antigravity-remote-web']) {
-      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '5.0.0', checkFilesExist: false });
+      const oldRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.0.1', checkFilesExist: false });
       assert.equal(oldRes.ok, false);
       assert.equal(oldRes.reason, 'ERR_INCOMPATIBLE_HOST_VERSION');
 
-      const okRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.0.0', checkFilesExist: false });
-      assert.equal(okRes.ok, true, `Extenra v6.0.1 manifest validation failed on ${hostProfileId}: ${JSON.stringify(okRes)}`);
+      const okRes = validateAddonManifest(manifest, { hostProfileId, hostVersion: '6.1.0', checkFilesExist: false });
+      assert.equal(okRes.ok, true, `Extenra v6.1.0 manifest validation failed on ${hostProfileId}: ${JSON.stringify(okRes)}`);
     }
 
     // 2. Extenra v6.0.1 standalone bundled Acorn AST scanner reports 0 violations on modular src/index.js
@@ -636,11 +637,11 @@ test(
     );
     assert.deepEqual(astRes.violations, []);
 
-    // 3. Real Extenra v6.0.1 createTestHost mount/dispose parity across Desktop & Remote Web
+    // 3. Real Extenra v6.1.0 createTestHost mount/dispose parity across Desktop & Remote Web
     for (const surface of ['desktop', 'remote-web']) {
       const host = createTestHost({
         surface,
-        hostVersion: '6.0.0',
+        hostVersion: '6.1.0',
         themeMode: 'dark',
         initialSettings:
           surface === 'desktop'
@@ -684,7 +685,7 @@ test(
         ui.start();
       });
       try {
-        assert.equal(mountedCtx.env.hostVersion, '6.0.0');
+        assert.equal(mountedCtx.env.hostVersion, '6.1.0');
         assert.equal(host.getSettingsPages()[0].id, QUICK_SETTINGS_TAB_ID);
         assert.equal(host.getSettingsPages()[0].showLocaleSwitch, false);
         assert.equal(host.disposePlugin('ko-thought-translator'), true);

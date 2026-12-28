@@ -5,7 +5,7 @@
   "pluginId": "ko-thought-translator",
   "displayName": "Antigravity 2.0 한국어 번역기 (Desktop & Remote Web)",
   "description": "Antigravity 2.0 데스크톱 앱과 원격 웹에서 Thinking(추론 과정)과 영문 고정 UI를 순수 읽기 전용 DOM 오버레이로 한국어 표시하는 AddonManifest.v4 네이티브 다중 파일 CJS 모듈 번들 플러그인입니다(Google 번역·로컬 LLM·Extenra ctx.secrets 기반 외부 클라우드 API 지원).",
-  "version": "6.0.0",
+  "version": "6.1.0",
   "trustLevel": "trusted",
   "compatibility": {
     "hostProfile": "antigravity-desktop",
@@ -17,7 +17,7 @@
       "desktop",
       "remote-web"
     ],
-    "minHostVersion": "6.0.0"
+    "minHostVersion": "6.1.0"
   },
   "capabilities": [
     "renderer"
@@ -30,7 +30,7 @@
     }
   },
   "integrity": {
-    "rendererBundleSha256": "b3af7c20a0a992d17afc05ace692c06e1320b1d0a97765a79ffdff24d011f4f8"
+    "rendererBundleSha256": "0b8b1e81ba6f9ad98d071012a9a2b88208bb375828518a84cd68bba2b9e4643d"
   },
   "permissions": {
     "ui": {

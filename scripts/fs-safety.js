@@ -10,11 +10,47 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { createFrozenMembershipSet } = require('../src/core/enums');
 
-// Reject Windows reserved device names including space-padded variants (`CON `, `NUL `, `AUX .txt`, `CONIN$`, `CONOUT$`).
-const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9]|lpt[0-9])(?:[\s.]|$)/i;
-const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
+// Reject Windows reserved device names including space-padded variants (`CON `, `NUL `, `AUX .txt`, `CONIN$`, `CONOUT$`, `CLOCK$`).
+const WINDOWS_RESERVED_NAME_RE = /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9]|lpt[0-9])(?:[\s.]|$)/i;
 // Standard POSIX/macOS OS-level root system alias symlinks (`/var -> /private/var`, `/tmp -> /private/tmp`, `/etc -> /private/etc`).
 const SYSTEM_ALIAS_SYMLINK_DIRS = createFrozenMembershipSet(['/var', '/tmp', '/etc']);
+
+/**
+ * Detects ASCII C0/DEL, C1 control characters, Unicode Bidi overrides/isolates, zero-width characters, and BOM
+ * matching Extenra v6.1.0 path & manifest hardening.
+ *
+ * @param {string} s
+ * @returns {boolean}
+ */
+function hasControlChar(s) {
+  for (let i = 0; i < s.length; i += 1) {
+    const code = s.charCodeAt(i);
+    if (
+      code <= 0x1f ||
+      (code >= 0x7f && code <= 0x9f) ||
+      (code >= 0x200b && code <= 0x200f) ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069) ||
+      code === 0xfeff
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Exact parent-escape check for `path.relative()` outputs without false-positively rejecting `..foo`.
+ *
+ * @param {string} rel
+ * @param {string} [sep=path.sep]
+ * @returns {boolean}
+ */
+function isEscapingRelativePath(rel, sep = path.sep) {
+  if (rel === '..') return true;
+  if (rel.startsWith('../') || rel.startsWith('..\\')) return true;
+  return Boolean(sep && rel.startsWith(`..${sep}`));
+}
 
 /**
  * Returns `fs.lstatSync(filePath)` without following symlinks, or `null` when `ENOENT`.
@@ -33,20 +69,27 @@ function lstatNoFollow(filePath) {
 
 function isStrictlyInsideDir(baseDir, candidate) {
   const rel = path.relative(baseDir, candidate);
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  return rel !== '' && !isEscapingRelativePath(rel, path.sep) && !path.isAbsolute(rel);
 }
 
 function assertSafePathSegments(segments, label, allowDotSegments) {
   for (const seg of segments) {
     if (allowDotSegments && (seg === '.' || seg === '..')) continue;
-    if (WINDOWS_RESERVED_NAME_RE.test(seg) || seg.includes(':') || /[. ]$/.test(seg) || CONTROL_CHAR_RE.test(seg)) {
+    if (
+      WINDOWS_RESERVED_NAME_RE.test(seg) ||
+      seg.includes(':') ||
+      seg.startsWith(' ') ||
+      /[. ]$/.test(seg) ||
+      hasControlChar(seg)
+    ) {
       throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:${seg}`);
     }
   }
 }
 
 /**
- * Validates that a local path contains no NUL bytes, UNC/device prefixes, drive-relative segments, or reserved Windows names.
+ * Validates that a local path contains no NUL/control/Bidi/zero-width chars, untrimmed whitespace,
+ * UNC/device prefixes, drive-relative segments, or reserved Windows names.
  *
  * @param {string} rawPath
  * @param {{ label?: string, resolveFn?: (p: string) => string }} [options]
@@ -59,7 +102,13 @@ function assertSafeLocalPath(rawPath, { label = 'path', resolveFn = path.resolve
   if (rawPath.includes('\0')) {
     throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:nul`);
   }
-  const trimmed = rawPath.trim();
+  if (rawPath !== rawPath.trim()) {
+    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:untrimmed`);
+  }
+  if (hasControlChar(rawPath)) {
+    throw new Error(`ERR_RELEASE_UNSAFE_PATH:${label}:control_char`);
+  }
+  const trimmed = rawPath;
   // Reject Windows UNC (\\host\share), POSIX UNC (//host/share), mixed-slash UNC (\/host/share, /\host\share),
   // and Win32 device / extended-length namespaces (\\.\, \\?\, //./, //?/) before path.resolve().
   if (/^[\\/]{2}/.test(rawPath) || /^[\\/]{2}/.test(trimmed) || path.win32.normalize(trimmed).startsWith('\\\\')) {
@@ -274,6 +323,8 @@ function writeRegularFileNoSymlink(safeDir, fileName, content, encoding) {
 
 module.exports = {
   WINDOWS_RESERVED_NAME_RE,
+  hasControlChar,
+  isEscapingRelativePath,
   lstatNoFollow,
   isAllowedSystemAliasSymlinkSync,
   isStrictlyInsideDir,

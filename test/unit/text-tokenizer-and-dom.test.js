@@ -61,6 +61,15 @@ function createMiniDom() {
       this.childNodes.push(child);
       return child;
     }
+    append(...items) {
+      for (const item of items) {
+        if (typeof item === 'string') {
+          this.appendChild(new MiniText(item));
+        } else if (item) {
+          this.appendChild(item);
+        }
+      }
+    }
     replaceChild(newChild, oldChild) {
       const idx = this.childNodes.indexOf(oldChild);
       if (idx < 0) throw new Error('oldChild not found');

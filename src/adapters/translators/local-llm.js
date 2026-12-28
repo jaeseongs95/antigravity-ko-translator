@@ -52,7 +52,7 @@ function buildOllamaUnloadUrl(baseUrl) {
  */
 function createLocalLlmAdapter({
   llmConfigPort,
-  fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
+  fetchFn = typeof fetch === 'function' ? (url, init) => fetch(url, init) : null,
   maxConcurrency = 2,
   maxBatchItems = 6,
   maxBatchChars = 2400,
@@ -115,7 +115,7 @@ function createLocalLlmAdapter({
       ).catch(() => {
         // Best-effort loopback Ollama unload hint must never emit an unhandled rejection.
       });
-    } catch (_err) {
+    } catch {
       // Best-effort loopback Ollama unload hint must never break provider deactivation/switching.
     }
   }
@@ -134,7 +134,7 @@ function createLocalLlmAdapter({
           sendLoopbackOllamaUnloadHint(lastActiveLoopbackOllama);
           lastActiveLoopbackOllama = null;
         }
-      } catch (_err) {
+      } catch {
         // Keep previous unload target when transient config state is temporarily invalid during editing.
       }
     });
@@ -198,7 +198,7 @@ function createLocalLlmAdapter({
       try {
         const cfg = llmConfigPort.getLlmConfig();
         return `로컬 LLM (${cfg.model || 'gemma3:4b'})`;
-      } catch (_err) {
+      } catch {
         // Safe UI fallback label if config port is momentarily unreadable.
         return '로컬 LLM (Ollama / OpenAI 호환)';
       }
@@ -208,7 +208,7 @@ function createLocalLlmAdapter({
       try {
         const cfg = llmConfigPort.getLlmConfig();
         return Boolean(cfg && cfg.allowRemoteHttps === true && isHttpsNonLoopbackEndpoint(cfg.baseUrl));
-      } catch (_err) {
+      } catch {
         // Fail closed: report non-remote if config port cannot be read.
         return false;
       }

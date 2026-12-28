@@ -27,6 +27,11 @@ const {
   STATUSBAR_ADDON_ID,
   HOST_ACTION_IDS,
 } = require('../../src/index');
+const {
+  QUICK_SETTINGS_NODE_IDS,
+  QUICK_SETTINGS_ACTION_IDS,
+} = require('../../src/adapters/antigravity/quick-settings-ui');
+const { createDeclarativeOverlayController } = require('./_declarative-ui-helper');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MANIFEST_V3_PATH = path.join(REPO_ROOT, 'addon-manifest.v4.json');
@@ -99,7 +104,8 @@ test('Extenra v3.5.0 net: canFetch delegation, 1st-party secret pinning, openai-
   assert.equal(res.ok, true);
   assert.equal(await res.text(), '{"from":"textHelper"}');
   assert.deepEqual(await res.json(), { from: 'jsonHelper' });
-  assert.equal(fetchCalls[0].init.signal, ac.signal);
+  assert.ok(fetchCalls[0].init.signal && typeof fetchCalls[0].init.signal.aborted === 'boolean');
+  assert.equal(fetchCalls[0].init.signal.aborted, false);
   assert.ok(canFetchCalls.includes('https://translate.googleapis.com/translate_a/single?q=hi'));
 
   // 2. openai-compat user-approved HTTPS host allowed when canFetch returns requiresUserApproval: true
@@ -388,6 +394,7 @@ test('Extenra v3.5.0 storage-port: durable host storage cache sync avoids window
 });
 
 test('Extenra v3.5.0 observer-scheduler & ui-localizer: observeMutations(debounceMs:0, ignoreHostOwned:true), pauseWhile, whenDomReady, onVisibilityChange (blur stays active, hidden pauses), and queryAnchor', async () => {
+  const declUi = createDeclarativeOverlayController();
   const win = new Window({ url: 'https://antigravity.local/' });
   const doc = win.document;
 
@@ -521,6 +528,7 @@ test('Extenra v3.5.0 observer-scheduler & ui-localizer: observeMutations(debounc
 });
 
 test('Extenra v3.5.0 quick-settings-ui: services.onDidChange replaces polling, lifecycle.signal cancels probes, secrets.onDidChange updates pill, registerStatusItem/Command getLabel+surfaces+update, Korean UI preserved under en locale', async () => {
+  const declUi = createDeclarativeOverlayController();
   const win = new Window({ url: 'https://antigravity.local/' });
   const doc = win.document;
 
@@ -603,18 +611,8 @@ test('Extenra v3.5.0 quick-settings-ui: services.onDidChange replaces polling, l
           dispose() {},
         };
       },
-      openModal({ onClose }) {
-        const hostEl = doc.createElement('div');
-        doc.body.appendChild(hostEl);
-        return {
-          element: hostEl,
-          bodyEl: hostEl,
-          close() {
-            hostEl.remove();
-            if (onClose) onClose();
-            return true;
-          },
-        };
+      openModal(opts) {
+        return declUi.openModal(opts);
       },
     },
     settingsBridge: {
@@ -719,19 +717,17 @@ test('Extenra v3.5.0 quick-settings-ui: services.onDidChange replaces polling, l
   // Open modal -> secrets.onDidChange updates pill, lifecycle.signal aborts in-flight probe, closeModal unsubscribes
   ui.openModal();
   await flushMicrotasks(6);
-  const root = ui.getOpenModalRoot();
-  const pill = root.querySelector('[data-testid="ko-qs-cloud-key-status"]');
-  assert.match(pill.textContent, /미등록/);
+  const modal = declUi.getLatestModal();
+  assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.cloudKeyStatus).text, /미등록/);
   assert.equal(secretListeners.size, 1);
 
   secretExists = true;
   for (const cb of secretListeners) cb({ action: 'set', key: 'cloud_api_key_openai' });
   await flushMicrotasks(6);
-  assert.match(pill.textContent, /저장됨/);
+  assert.match(modal.findNode(QUICK_SETTINGS_NODE_IDS.cloudKeyStatus).text, /저장됨/);
 
   // Trigger Local LLM connection test and abort via lifecycle.signal
-  const llmTestBtn = root.querySelector('[data-testid="ko-qs-llm-test"]');
-  llmTestBtn.click();
+  modal.triggerAction(QUICK_SETTINGS_ACTION_IDS.testLlm);
   await flushMicrotasks(4);
   assert.ok(lifecycleTimeoutCalls >= 1, 'Probe timeout must use lifecycle.setTimeout');
   assert.ok(probeSignalSeen);
@@ -755,7 +751,7 @@ test(
 
     const host = createTestHost({
       surface: 'desktop',
-      hostVersion: '6.0.0',
+      hostVersion: '6.1.0',
       uiAnchors: {
         'conversation-view': ['[data-anchor-conv="1"]'],
         'active-composer': ['[data-anchor-composer="1"]'],
@@ -803,7 +799,7 @@ test(
     });
 
     assert.ok(ctx);
-    assert.equal(adapted.hostVersion, '6.0.0');
+    assert.equal(adapted.hostVersion, '6.1.0');
     assert.ok(adapted.getNoTranslateSelector().includes('[data-addon-host-ignore]'));
     assert.equal(adapted.queryAnchor('conversation-view'), conv);
     assert.equal(typeof ctx.net.canFetch, 'function');
@@ -967,6 +963,7 @@ test('Extenra v3.5.0 error & fallback resilience: canFetch throws, compareAndSet
 });
 
 test('Extenra v3.5.0 resilience: observer-scheduler observeMutations fallback, whenDomReady=false, initial hidden visibility, ui-localizer throwing queryAnchor, and quick-settings pre-aborted lifecycle.signal + throwing clearTimeout/services', async () => {
+  const declUi = createDeclarativeOverlayController();
   const win = new Window({ url: 'https://antigravity.local/' });
   const doc = win.document;
 
@@ -1035,6 +1032,7 @@ test('Extenra v3.5.0 resilience: observer-scheduler observeMutations fallback, w
   const preAbortedAc = new AbortController();
   preAbortedAc.abort();
   let capturedSignal = null;
+  const fallbackDeclUi = createDeclarativeOverlayController();
   const fallbackV3Ctx = {
     apiVersion: 3,
     env: { surface: 'desktop', hostVersion: '3.5.0', capabilities: { hasSecrets: true } },
@@ -1073,18 +1071,8 @@ test('Extenra v3.5.0 resilience: observer-scheduler observeMutations fallback, w
         },
         dispose() {},
       }),
-      openModal({ onClose }) {
-        const el = doc.createElement('div');
-        doc.body.appendChild(el);
-        return {
-          element: el,
-          bodyEl: el,
-          close() {
-            el.remove();
-            if (onClose) onClose();
-            return true;
-          },
-        };
+      openModal(opts) {
+        return fallbackDeclUi.openModal(opts);
       },
     },
   };
@@ -1124,8 +1112,7 @@ test('Extenra v3.5.0 resilience: observer-scheduler observeMutations fallback, w
   if (statusCb) statusCb(mockTr.getStatus());
   ui.openModal();
   await flushMicrotasks(4);
-  const llmTestBtn = ui.getOpenModalRoot().querySelector('[data-testid="ko-qs-llm-test"]');
-  llmTestBtn.click();
+  fallbackDeclUi.getLatestModal().triggerAction(QUICK_SETTINGS_ACTION_IDS.testLlm);
   await flushMicrotasks(6);
   assert.ok(capturedSignal && capturedSignal.aborted === true, 'Pre-aborted lifecycle.signal must immediately mark probe signal aborted');
   ui.dispose();
